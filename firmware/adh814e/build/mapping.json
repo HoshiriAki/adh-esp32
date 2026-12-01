@@ -1,0 +1,874 @@
+{
+  "schema": "adh814e.mapping.v1",
+  "firmware_baseline": "0x0103",
+  "authority": "derived; not primary evidence",
+  "bit_to_driver": [
+    {
+      "bit": 0,
+      "uln": "U12",
+      "uln_in": 7,
+      "uln_out": 10,
+      "mos": "Q4",
+      "mos_channel": "D2",
+      "gate": 4,
+      "source": 3,
+      "drain": "5,6",
+      "path": "resistor",
+      "vgs_idle": null,
+      "vgs_active": null,
+      "evidence": "MEASURED_DIRECTED",
+      "source_ref": "E62 (changed x2, VGS 未录)",
+      "595": {
+        "bit": 0,
+        "chip": "U8",
+        "q": "QA",
+        "pin": 15
+      }
+    },
+    {
+      "bit": 1,
+      "uln": "U12",
+      "uln_in": 6,
+      "uln_out": 11,
+      "mos": "Q4",
+      "mos_channel": "D1",
+      "gate": 2,
+      "source": 1,
+      "drain": "7,8",
+      "path": "resistor",
+      "vgs_idle": 0.0,
+      "vgs_active": -1.8,
+      "evidence": "MEASURED_DIRECTED",
+      "source_ref": "E63",
+      "595": {
+        "bit": 1,
+        "chip": "U8",
+        "q": "QB",
+        "pin": 1
+      }
+    },
+    {
+      "bit": 2,
+      "uln": "U12",
+      "uln_in": 5,
+      "uln_out": 12,
+      "mos": "Q5",
+      "mos_channel": "D2",
+      "gate": 4,
+      "source": 3,
+      "drain": "5,6",
+      "path": "resistor",
+      "vgs_idle": 0.0,
+      "vgs_active": -1.8,
+      "evidence": "MEASURED_DIRECTED",
+      "source_ref": "E64",
+      "595": {
+        "bit": 2,
+        "chip": "U8",
+        "q": "QC",
+        "pin": 2
+      }
+    },
+    {
+      "bit": 3,
+      "uln": "U12",
+      "uln_in": 4,
+      "uln_out": 13,
+      "mos": "Q5",
+      "mos_channel": "D1",
+      "gate": 2,
+      "source": 1,
+      "drain": "7,8",
+      "path": "resistor",
+      "vgs_idle": 0.0,
+      "vgs_active": -1.82,
+      "evidence": "MEASURED_DIRECTED",
+      "source_ref": "E65",
+      "595": {
+        "bit": 3,
+        "chip": "U8",
+        "q": "QD",
+        "pin": 3
+      }
+    },
+    {
+      "bit": 4,
+      "uln": "U12",
+      "uln_in": 3,
+      "uln_out": 14,
+      "mos": "Q6",
+      "mos_channel": "D2",
+      "gate": 4,
+      "source": 3,
+      "drain": "5,6",
+      "path": "resistor",
+      "vgs_idle": 0.0,
+      "vgs_active": -1.82,
+      "evidence": "MEASURED_DIRECTED",
+      "source_ref": "E66",
+      "595": {
+        "bit": 4,
+        "chip": "U8",
+        "q": "QE",
+        "pin": 4
+      }
+    },
+    {
+      "bit": 5,
+      "uln": "U12",
+      "uln_in": 2,
+      "uln_out": 15,
+      "mos": "Q6",
+      "mos_channel": "D1",
+      "gate": 2,
+      "source": 1,
+      "drain": "7,8",
+      "path": "resistor",
+      "vgs_idle": 0.0,
+      "vgs_active": -1.81,
+      "evidence": "MEASURED_FULL",
+      "source_ref": "E50 (24-bit 唯一响应)",
+      "595": {
+        "bit": 5,
+        "chip": "U8",
+        "q": "QF",
+        "pin": 5
+      }
+    },
+    {
+      "bit": 6,
+      "uln": "U12",
+      "uln_in": 1,
+      "uln_out": 16,
+      "mos": "Q7",
+      "mos_channel": "D2",
+      "gate": 4,
+      "source": 3,
+      "drain": "5,6",
+      "path": "resistor",
+      "vgs_idle": 0.0,
+      "vgs_active": -1.81,
+      "evidence": "MEASURED_FULL",
+      "source_ref": "E56 (24-bit 唯一响应)",
+      "595": {
+        "bit": 6,
+        "chip": "U8",
+        "q": "QG",
+        "pin": 6
+      }
+    },
+    {
+      "bit": 7,
+      "uln": "U13",
+      "uln_in": 7,
+      "uln_out": 10,
+      "mos": "Q7",
+      "mos_channel": "D1",
+      "gate": 2,
+      "source": 1,
+      "drain": "7,8",
+      "path": "resistor",
+      "vgs_idle": 0.0,
+      "vgs_active": -1.81,
+      "evidence": "MEASURED_DIRECTED",
+      "source_ref": "E67",
+      "595": {
+        "bit": 7,
+        "chip": "U8",
+        "q": "QH",
+        "pin": 7
+      }
+    },
+    {
+      "bit": 8,
+      "uln": "U13",
+      "uln_in": 6,
+      "uln_out": 11,
+      "mos": null,
+      "mos_channel": null,
+      "gate": null,
+      "source": null,
+      "drain": null,
+      "path": null,
+      "vgs_idle": null,
+      "vgs_active": null,
+      "evidence": "MEASURED_FULL",
+      "source_ref": "E21 (U13 OUT6 唯一响应)；MOS 未追",
+      "595": {
+        "bit": 8,
+        "chip": "U9",
+        "q": "QA",
+        "pin": 15
+      }
+    },
+    {
+      "bit": 9,
+      "uln": "U13",
+      "uln_in": 5,
+      "uln_out": 12,
+      "mos": null,
+      "mos_channel": null,
+      "gate": null,
+      "source": null,
+      "drain": null,
+      "path": null,
+      "vgs_idle": null,
+      "vgs_active": null,
+      "evidence": "MEASURED_FULL",
+      "source_ref": "E20 (U13 OUT5 唯一响应)；MOS 未追",
+      "595": {
+        "bit": 9,
+        "chip": "U9",
+        "q": "QB",
+        "pin": 1
+      }
+    },
+    {
+      "bit": 10,
+      "uln": "U13",
+      "uln_in": 4,
+      "uln_out": 13,
+      "mos": "Q9",
+      "mos_channel": "D1",
+      "gate": 4,
+      "source": 3,
+      "drain": "5,6",
+      "path": "direct",
+      "vgs_idle": 2.14,
+      "vgs_active": 0.46,
+      "evidence": "MEASURED_FULL",
+      "source_ref": "E16/E45/E75",
+      "595": {
+        "bit": 10,
+        "chip": "U9",
+        "q": "QC",
+        "pin": 2
+      }
+    },
+    {
+      "bit": 11,
+      "uln": "U13",
+      "uln_in": 3,
+      "uln_out": 14,
+      "mos": "Q9",
+      "mos_channel": "D2",
+      "gate": 2,
+      "source": 1,
+      "drain": "7,8",
+      "path": "direct",
+      "vgs_idle": 2.13,
+      "vgs_active": 0.43,
+      "evidence": "MEASURED_DIRECTED",
+      "source_ref": "E69 (复测)/E75",
+      "595": {
+        "bit": 11,
+        "chip": "U9",
+        "q": "QD",
+        "pin": 3
+      }
+    },
+    {
+      "bit": 12,
+      "uln": "U13",
+      "uln_in": 2,
+      "uln_out": 15,
+      "mos": "Q10",
+      "mos_channel": "D1",
+      "gate": 4,
+      "source": 3,
+      "drain": "5,6",
+      "path": "direct",
+      "vgs_idle": 2.13,
+      "vgs_active": 0.64,
+      "evidence": "MEASURED_DIRECTED",
+      "source_ref": "E70",
+      "595": {
+        "bit": 12,
+        "chip": "U9",
+        "q": "QE",
+        "pin": 4
+      }
+    },
+    {
+      "bit": 13,
+      "uln": "U13",
+      "uln_in": 1,
+      "uln_out": 16,
+      "mos": "Q10",
+      "mos_channel": "D2",
+      "gate": 2,
+      "source": 1,
+      "drain": "7,8",
+      "path": "direct",
+      "vgs_idle": 2.13,
+      "vgs_active": 0.6,
+      "evidence": "MEASURED_DIRECTED",
+      "source_ref": "E71",
+      "595": {
+        "bit": 13,
+        "chip": "U9",
+        "q": "QF",
+        "pin": 5
+      }
+    },
+    {
+      "bit": 14,
+      "uln": "U14",
+      "uln_in": 7,
+      "uln_out": 10,
+      "mos": "Q11",
+      "mos_channel": "D1",
+      "gate": 4,
+      "source": 3,
+      "drain": "5,6",
+      "path": "direct",
+      "vgs_idle": 2.14,
+      "vgs_active": 0.65,
+      "evidence": "MEASURED_FULL",
+      "source_ref": "E48 (24-bit 唯一响应)",
+      "595": {
+        "bit": 14,
+        "chip": "U9",
+        "q": "QG",
+        "pin": 6
+      }
+    },
+    {
+      "bit": 15,
+      "uln": "U14",
+      "uln_in": 6,
+      "uln_out": 11,
+      "mos": "Q11",
+      "mos_channel": "D2",
+      "gate": 2,
+      "source": 1,
+      "drain": "7,8",
+      "path": null,
+      "vgs_idle": null,
+      "vgs_active": null,
+      "evidence": "USER_REPORTED",
+      "source_ref": "E42 (单 bit changed)；MOS 动态未独立测",
+      "595": {
+        "bit": 15,
+        "chip": "U9",
+        "q": "QH",
+        "pin": 7
+      }
+    },
+    {
+      "bit": 16,
+      "uln": "U14",
+      "uln_in": 5,
+      "uln_out": 12,
+      "mos": "Q12",
+      "mos_channel": "D1",
+      "gate": 4,
+      "source": 3,
+      "drain": "5,6",
+      "path": null,
+      "vgs_idle": null,
+      "vgs_active": null,
+      "evidence": "USER_REPORTED",
+      "source_ref": "E42 (单 bit changed)；MOS 动态未独立测",
+      "595": {
+        "bit": 16,
+        "chip": "U10",
+        "q": "QA",
+        "pin": 15
+      }
+    },
+    {
+      "bit": 17,
+      "uln": "U14",
+      "uln_in": 4,
+      "uln_out": 13,
+      "mos": "Q12",
+      "mos_channel": "D2",
+      "gate": 2,
+      "source": 1,
+      "drain": "7,8",
+      "path": null,
+      "vgs_idle": null,
+      "vgs_active": null,
+      "evidence": "USER_REPORTED",
+      "source_ref": "E42 (单 bit changed)；MOS 动态未独立测",
+      "595": {
+        "bit": 17,
+        "chip": "U10",
+        "q": "QB",
+        "pin": 1
+      }
+    },
+    {
+      "bit": 18,
+      "uln": "U14",
+      "uln_in": 3,
+      "uln_out": 14,
+      "mos": "Q13",
+      "mos_channel": "D1",
+      "gate": 4,
+      "source": 3,
+      "drain": "5,6",
+      "path": null,
+      "vgs_idle": null,
+      "vgs_active": null,
+      "evidence": "USER_REPORTED",
+      "source_ref": "E42 (单 bit changed)；MOS 动态未独立测",
+      "595": {
+        "bit": 18,
+        "chip": "U10",
+        "q": "QC",
+        "pin": 2
+      }
+    },
+    {
+      "bit": 19,
+      "uln": "U14",
+      "uln_in": 2,
+      "uln_out": 15,
+      "mos": "Q13",
+      "mos_channel": "D2",
+      "gate": 2,
+      "source": 1,
+      "drain": "7,8",
+      "path": null,
+      "vgs_idle": null,
+      "vgs_active": null,
+      "evidence": "USER_REPORTED",
+      "source_ref": "E42 (24-bit 扫描 changed)；MOS 动态未独立测",
+      "595": {
+        "bit": 19,
+        "chip": "U10",
+        "q": "QD",
+        "pin": 3
+      }
+    },
+    {
+      "bit": 23,
+      "uln": "U14",
+      "uln_in": 1,
+      "uln_out": 16,
+      "mos": null,
+      "mos_channel": null,
+      "gate": null,
+      "source": null,
+      "drain": null,
+      "path": null,
+      "vgs_idle": null,
+      "vgs_active": null,
+      "evidence": "MEASURED_DIRECTED",
+      "source_ref": "E29/E30/E31（U14 OUT1 完整扫描 + 双候选复测）",
+      "595": {
+        "bit": 23,
+        "chip": "U10",
+        "q": "QH",
+        "pin": 7
+      }
+    }
+  ],
+  "bit_to_wire": [
+    {
+      "bit": 0,
+      "connector": "W8",
+      "index": 1,
+      "color": "红",
+      "mos_endpoint": "Q4 Pin5",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E61 A1"
+    },
+    {
+      "bit": 1,
+      "connector": "W8",
+      "index": 2,
+      "color": "黑",
+      "mos_endpoint": "Q4 Pin7",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E61 A2"
+    },
+    {
+      "bit": 2,
+      "connector": "W8",
+      "index": 3,
+      "color": "灰",
+      "mos_endpoint": "Q5 Pin5",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E61 A3"
+    },
+    {
+      "bit": 3,
+      "connector": "W8",
+      "index": 4,
+      "color": "黄",
+      "mos_endpoint": "Q5 Pin7",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E61 A4"
+    },
+    {
+      "bit": 4,
+      "connector": "W8",
+      "index": 5,
+      "color": "绿",
+      "mos_endpoint": "Q6 Pin5",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E61 A5"
+    },
+    {
+      "bit": 5,
+      "connector": "W8",
+      "index": 6,
+      "color": "橙",
+      "mos_endpoint": "Q6 Pin7/8",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E07/E61"
+    },
+    {
+      "bit": 6,
+      "connector": "W8",
+      "index": 7,
+      "color": "棕",
+      "mos_endpoint": "Q7 Pin5/6",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E54/E61"
+    },
+    {
+      "bit": 7,
+      "connector": "W8",
+      "index": 8,
+      "color": "粉",
+      "mos_endpoint": "Q7 Pin7",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E61 A6"
+    },
+    {
+      "bit": 10,
+      "connector": "W5",
+      "index": 1,
+      "color": "黑白",
+      "mos_endpoint": "Q9 Pin5/6",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E06/E07"
+    },
+    {
+      "bit": 11,
+      "connector": "W5",
+      "index": 2,
+      "color": "绿白",
+      "mos_endpoint": "Q9 Pin7",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E61 A7"
+    },
+    {
+      "bit": 12,
+      "connector": "W5",
+      "index": 3,
+      "color": "紫白",
+      "mos_endpoint": "Q10 Pin5",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E61 A8"
+    },
+    {
+      "bit": 13,
+      "connector": "W5",
+      "index": 4,
+      "color": "棕白",
+      "mos_endpoint": "Q10 Pin7",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E61 A9"
+    },
+    {
+      "bit": 14,
+      "connector": "W5",
+      "index": 5,
+      "color": "蓝白",
+      "mos_endpoint": "Q11 Pin5/6",
+      "evidence": "MEASURED_CONTINUITY",
+      "source_ref": "E61/E73"
+    }
+  ],
+  "unmapped_bits": {
+    "20": "U14 OUT1 / pin16 对该 bit 记录为 no_change（E29/E30/E41）；用途未明",
+    "21": "无任何 ULN 通道响应记录；用途未明",
+    "22": "无任何 ULN 通道响应记录；用途未明"
+  },
+  "cabinet_13_bits": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "non_cabinet_bits": [
+    8,
+    9,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23
+  ],
+  "door_map": [
+    {
+      "fixed": "W5-05 蓝",
+      "varied": "W8-05 绿",
+      "candidate_bits": [
+        4,
+        12
+      ],
+      "doors": [
+        "10,1"
+      ],
+      "wire_observed": "绿",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E10"
+    },
+    {
+      "fixed": "W5-05 蓝",
+      "varied": "W8-01 红",
+      "candidate_bits": [
+        4,
+        8
+      ],
+      "doors": [
+        "10,1",
+        "?"
+      ],
+      "wire_observed": "绿,绿",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E10（第二个位置未记录坐标）"
+    },
+    {
+      "fixed": "W5-05 蓝",
+      "varied": "W8-02 黑",
+      "candidate_bits": [
+        4,
+        9
+      ],
+      "doors": [
+        "7,1"
+      ],
+      "wire_observed": "绿",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E10"
+    },
+    {
+      "fixed": "W5-05 蓝",
+      "varied": "W8-03 灰",
+      "candidate_bits": [
+        4,
+        10
+      ],
+      "doors": [
+        "10,1",
+        "7,1",
+        "5,1"
+      ],
+      "wire_observed": "绿 x3",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E10"
+    },
+    {
+      "fixed": "W5-05 蓝",
+      "varied": "W8-04 黄",
+      "candidate_bits": [
+        4,
+        11
+      ],
+      "doors": [
+        "10,1",
+        "7,1",
+        "5,1"
+      ],
+      "wire_observed": "绿",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E10"
+    },
+    {
+      "fixed": "W5-05 蓝",
+      "varied": "W8-07 棕",
+      "candidate_bits": [
+        4,
+        14
+      ],
+      "doors": [
+        "7,1",
+        "5,1"
+      ],
+      "wire_observed": "绿",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E10"
+    },
+    {
+      "fixed": "W5-05 蓝",
+      "varied": "W8-08 紫",
+      "candidate_bits": [
+        4,
+        15
+      ],
+      "doors": [
+        "7,1"
+      ],
+      "wire_observed": "绿",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E10"
+    },
+    {
+      "fixed": "W5-05 蓝",
+      "varied": "W8-06 橙",
+      "candidate_bits": [
+        4,
+        13
+      ],
+      "doors": [
+        "最下面最左"
+      ],
+      "wire_observed": "绿",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E09 锚点（无原始帧）"
+    },
+    {
+      "fixed": "W8-05 绿",
+      "varied": "W5-01 浅蓝灰",
+      "candidate_bits": [
+        0,
+        12
+      ],
+      "doors": [
+        "9,1",
+        "7,1"
+      ],
+      "wire_observed": "5线棕",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E12"
+    },
+    {
+      "fixed": "W8-05 绿",
+      "varied": "W5-02 绿",
+      "candidate_bits": [
+        1,
+        12
+      ],
+      "doors": [
+        "3,2",
+        "9,2"
+      ],
+      "wire_observed": "棕?不清楚",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E12"
+    },
+    {
+      "fixed": "W8-05 绿",
+      "varied": "W5-03 粉",
+      "candidate_bits": [
+        2,
+        12
+      ],
+      "doors": [
+        "9,3",
+        "7,3"
+      ],
+      "wire_observed": "灰线",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E12"
+    },
+    {
+      "fixed": "W8-05 绿",
+      "varied": "W5-04 棕",
+      "candidate_bits": [
+        3,
+        12
+      ],
+      "doors": [
+        "9,3",
+        "9,4",
+        "7,3",
+        "1,4"
+      ],
+      "wire_observed": "灰?/黄/灰?/黄",
+      "evidence": "USER_REPORTED",
+      "source_ref": "E12"
+    }
+  ],
+  "door_map_status": "NOT_ONE_TO_ONE：E11 已由操作员确认每轮均已复位，排除了状态残留解释。同一固定轴配不同变化轴会重复触发相同物理门，部分组合一次触发多门。因此当前 P02/P03 候选坐标不能作为柜门地址表；40 个物理坐标的具体归属仍全部 UNKNOWN。",
+  "p02_known_conflict": {
+    "case": "P02 (10,2) 曾打开最下面最左边柜门，观察到绿色导线",
+    "candidate_resolution": "5芯蓝 + 8芯橙 -> 候选 bit 4 + 13",
+    "conflict": "观察到的锁具侧线色为绿色，与候选 8 芯橙线不一致",
+    "status": "CONFLICT",
+    "source_ref": "E09/E10/E11；冲突未裁决",
+    "note": "不得因该冲突静默改写线色、线号或物理坐标中的任一项。"
+  },
+  "summary": {
+    "bits_with_595_position": 24,
+    "bits_with_uln_record": 21,
+    "uln_record_by_evidence": {
+      "MEASURED_DIRECTED": 10,
+      "MEASURED_FULL": 6,
+      "USER_REPORTED": 5
+    },
+    "bits_with_gate_dynamic": 13,
+    "gate_dynamic_bits": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "bits_with_wire_mapping": 13,
+    "cabinet_13_bits": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "non_cabinet_bits": [
+      8,
+      9,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "door_map_entries": 12,
+    "door_map_status": "NOT_ONE_TO_ONE：E11 已由操作员确认每轮均已复位，排除了状态残留解释。同一固定轴配不同变化轴会重复触发相同物理门，部分组合一次触发多门。因此当前 P02/P03 候选坐标不能作为柜门地址表；40 个物理坐标的具体归属仍全部 UNKNOWN。",
+    "unmapped_bits": [
+      20,
+      21,
+      22
+    ],
+    "total_driver_rows": 21
+  }
+}
