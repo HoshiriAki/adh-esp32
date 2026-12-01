@@ -1,0 +1,62 @@
+{
+  "serial": {
+    "port": "",
+    "baud": 9600,
+    "addr": 1,
+    "timeout": 0.4,
+    "path_note": "TTL 供 5V/GND 时 RS485 通信；port 填 USB-RS485 的 COM 号。TTL 的 TXD/RXD 必须物理断开。同一时刻只允许一条数据路径参与发送。"
+  },
+  "jog_pulse_ms": 200,
+  "raw24": {
+    "default_hold_ms": 1000,
+    "max_hold_ms": 5000,
+    "note": "RAW24 是诊断模式，不是开锁接口。bit=1 只表示 595 输出高电平。实测极性：P-MOS 组（bit0-7）激活 VGS 约 -1.8V；N-MOS 组（bit10-14）从约 2.13V 降到 0.43-0.65V。两组方向相反。"
+  },
+  "profiles": {
+    "fw-default": {
+      "note": "固件 LEGACY_10X10 (P01)：前 10 位行、后 10 位列。v1.0.1 行为，未标定。",
+      "rows": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "cols": [10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+      "row_active": 1,
+      "col_active": 1
+    },
+    "interleaved": {
+      "note": "假设：行/列在 24 位里交错排列（偶=行，奇=列）。仅本机展示用。",
+      "rows": [0, 2, 4, 6, 8, 10, 12, 14, 16, 18],
+      "cols": [1, 3, 5, 7, 9, 11, 13, 15, 17, 19],
+      "row_active": 1,
+      "col_active": 1
+    },
+    "twelve-twelve": {
+      "note": "假设：两组之间空 2 位，行 0-9、列 12-21。仅本机展示用。",
+      "rows": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "cols": [12, 13, 14, 15, 16, 17, 18, 19, 20, 21],
+      "row_active": 1,
+      "col_active": 1
+    },
+    "custom": {
+      "note": "把实测标定结果填到这里（rows/cols 各 10 个 bit 号，极性按实测填）。",
+      "rows": [],
+      "cols": [],
+      "row_active": 1,
+      "col_active": 1
+    }
+  },
+  "_boundary_note": {
+    "critical": "映射的权威事实源是 tools/adh814e_mapping.py（机器可读，每行带 E 编号）与 docs/HARDWARE_MAPPING.md。本文件的 profiles 段只用于本地备忘，不参与 cell / calibrate 的组帧；bit / bits / scan / repeat / raw 直接按 bit 号或掩码驱动 595，不读取本文件。固件不读取本文件。",
+    "not_implemented": [
+      "没有 EEPROM 持久化 profile 选择（固件刻意不实现，掉电回默认 P01）",
+      "没有反馈线路读取（反馈10 电气规格 UNKNOWN）",
+      "没有 40 门地址表（E09-E13 出现多门响应，未裁决）",
+      "本文件没有 off_pattern 字段；空闲图案由固件按极性表计算"
+    ],
+    "safety": [
+      "raw sweep 未加 --yes 时只打印计划，不下发任何命令",
+      "raw sweep 每个 bit 之后立即 release，不依赖超时",
+      "raw set 默认需要确认；掩码与保持时间越界在本地拒绝",
+      "calibrate 必须显式 --yes 才会连续点动",
+      "任何 profile 都不是已验证的硬件映射",
+      "空闲图案是否等于物理关断仍为 UNKNOWN（E01: Q9 空闲 VGS ≈2.13V）"
+    ]
+  }
+}

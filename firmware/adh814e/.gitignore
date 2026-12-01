@@ -1,0 +1,31 @@
+# 构建中间产物（可由源码重新生成）
+*.rel
+*.rst
+*.sym
+*.lst
+*.asm
+*.lk
+*.map
+*.mem
+*.ihx
+tests/run_tests
+_v/
+
+# build/ 目录本身保留：其中的 adh814e.hex 是交付物，mapping.json 是映射导出
+# 仅排除目录内的中间文件（已由上面的 *.rel / *.lst / *.sym 等规则覆盖）
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# 运行时日志（本地运行记录，不入公开仓库）
+*.log
+lab_log*.txt
+channel_probe*.log
+
+# 编辑器 / 操作系统
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
