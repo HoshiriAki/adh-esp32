@@ -18,7 +18,7 @@ source_of_truth: false
 
 | 项目 | 实际值 |
 |---|---|
-| 操作系统 | Windows（`C:\Users\Hoshi\Documents\deepseek-harness\default-workspace\ADH814E-V1.0`） |
+| 操作系统 | Windows（工程目录 `ADH814E-V1.0\`；本机绝对路径已脱敏） |
 | 固件编译器 | **SDCC 4.6.0 #16555 (MINGW64)** |
 | HEX 打包 | `packihx.exe`（同发行包） |
 | 主机测试编译器 | **gcc 13.3.0**（Ubuntu 24.04，WSL2） |
