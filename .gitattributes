@@ -1,0 +1,10 @@
+# 二进制资料：禁止任何换行/文本转换，按原字节保存
+*.pdf     binary
+*.zip     binary
+*.rar     binary
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.hex     binary
+*.PcbLib  binary
+*.SchLib  binary
