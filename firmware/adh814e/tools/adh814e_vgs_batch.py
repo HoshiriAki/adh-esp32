@@ -316,7 +316,7 @@ def record_channel(output: Path, session_id: str, fw_version: int,
     responsive = bool(decrease is not None and decrease >= RESPONSE_THRESHOLD_V)
 
     record = {
-        "schema": "protorhexis.adh814e.nmos_vgs_measurement.v1",
+        "schema": "adh814e.nmos_vgs_measurement.v1",
         "timestamp": now_iso(),
         "session_id": session_id,
         "record_source": "adh814e_vgs_batch",

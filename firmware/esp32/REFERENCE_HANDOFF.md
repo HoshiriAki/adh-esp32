@@ -1,35 +1,84 @@
-# ESP32 上位机资料交接（2026-12-01）
+# ESP32-S3 Gateway — Reference Handoff
 
-## 研究交接状态
+Updated: 2026-12-01
 
-ADH814E 柜体独立寻址研究已完成，后续 ESP32 开发交还原团队。以 [E99](https://github.com/HoshiriAki/adh-esp32/issues/1#issuecomment-7314879553) 与 [E100](https://github.com/HoshiriAki/adh-esp32/issues/1#issuecomment-7315306032) 为最终现场证据：本柜 40/40 位置正确、五组顺序一致、未报告额外开门。固件版本字 0x0105；实板 HEX 同一性、长期运行及 ESP32 硬件通信未验收。旧 P02 研究记录作为历史保留，CAL-001 (#4) 暂停耦合补偿工作。
+## Scope
 
-ADH 既有源码与协议位于 `firmware/adh814e/`；迁移 PR #3 已合并。不要把其中历史候选映射或旧验收数字误认为 E100 的最新研究状态。
+A lightweight ESP32-S3 gateway prototype for status communication with an ADH814E controller and later authenticated remote connectivity. The uploaded source is a bring-up skeleton, not a production firmware release.
 
-## 原始资料清单
+## Hardware references
 
-以下文件均已在原研究资料库 LEARN anything 中查到文件记录。原始字节导出未获授权，本次仅提交文件索引，尚未提交 PDF/ZIP 原件。大小为资料库元数据，不是本次重新计算的校验值。
+- Main development board: YN038 ESP32-S3 development board.
+- Main module candidate: ESP32-S3-WROOM-1.
+- Optional cellular hardware: YN028 carrier board with ML307R CAT1 module.
+- ESP32-S3 chip datasheet: version 1.9. The SoC family supports 2.4 GHz Wi-Fi and Bluetooth LE; exact board memory population must be checked against the actual module variant.
+- ESP32-S3-WROOM-1/WROOM-1U module datasheet: version 1.4. The family document lists up to 16 MB flash and up to 16 MB PSRAM as options; the actual fitted configuration is not yet verified.
+- ML307R source documents include a 4G-series AT reference, ML307R dial-up manual, hardware compatibility guide, carrier reference design, and YN028 board drawings.
 
-| 原文件名 | 字节数 | 建议存放位置 |
-|---|---:|---|
-| 01-YN038-esp32S3Dev-原理图.pdf | 148476 | hardware/esp32/YN038/ |
-| 02-YN038-esp32S3Dev-尺寸图.pdf | 120215 | hardware/esp32/YN038/ |
-| esp32-s3_datasheet_cn.pdf | 1718310 | hardware/esp32/espressif/ |
-| esp32-s3-wroom-1_wroom-1u_datasheet_cn.pdf | 1683468 | hardware/esp32/espressif/ |
-| 野牛-YN028-ML307R-AT.zip | 93943786 | hardware/esp32/YN028/（原包，先核查公开再分发权限） |
-| esp32-cabinet-start.zip | 19467 | firmware/esp32/（此前生成的起步工程，未验收；建议解包检查后再导入源码） |
+## Candidate interfaces
 
-硬件选型历史：YN038 开发板 / ESP32-S3-WROOM-1；YN028-ML307R CAT1 核心板。具体引脚、电气条件、AT 指令与模组规格请以原始资料及后续实测为准，不在索引中补造缺失的内容。
+| Function | Candidate | Status |
+|---|---|---|
+| ADH RS-485 | UART1 TX17 / RX18 / RTS16, external 3.3 V-compatible RS-485 transceiver | Candidate only; board routing and electrical levels not verified |
+| ML307R diagnostics | UART2 TX12 / RX11 | Candidate only; carrier pinout, voltage, and supply not verified |
+| Logging | ESP32-S3 native USB Serial/JTAG | Candidate; board connector/configuration verification pending |
+| ADH ISP | Not assigned | Not implemented |
 
-## 开发目标交接
+Do not connect RS-485 A/B directly to ESP32 GPIO. Do not connect 5 V TTL signals directly to ESP32 GPIO. Verify the actual schematic, pin numbering, voltage levels, and power requirements before wiring.
 
-- 主目标是设备与服务器之间的通信；保持上位机轻量。
-- 附加能力：离线事件记录、本地调试与受认证的无线连接；公共 Wi-Fi 环境避免影响其他网络服务。
-- 维持设备独立性，不与 TALOS / PROTORHEXIS 耦合。
-- 交接后的具体 ESP32 实现、接口选择及现场验收由原团队负责。
+## Software included
 
-## 归档状态
+- Native ESP-IDF C project with FreeRTOS.
+- Modbus RTU FC03 request/response handling, CRC16, address/length checks, and exception handling.
+- Single-owner ADH UART polling at 9600 8N1, slave address 1, read-only registers 0x0000–0x0002.
+- Wi-Fi station mode using NVS-provisioned credentials; no embedded SSID/password and no inbound service.
+- HTTPS POST transport with certificate-bundle verification and redirects disabled. No application-level server handshake or message contract is implemented.
+- ML307R diagnostic probe sends AT, AT+CSQ, and AT+CEREG? only. No cellular data session is implemented or validated.
+- A bounded 32-entry NVS diagnostic ring for connection-state changes; it is not a durable business-event outbox.
 
-REFERENCE_INDEX_COMMITTED / ORIGINAL_BINARY_IMPORT_PENDING / ADH_ADDRESSING_RESEARCH_COMPLETE / ESP32_DEVELOPMENT_HANDED_OFF
+## Validation
 
-本交接不修改 ADH 固件或设备，不生成新的控制指令，也不宣告 ESP32 已完成。
+| Item | Result |
+|---|---|
+| Host-side Modbus tests | PASS — 14 checks |
+| ESP-IDF target build | NOT RUN |
+| ESP32 flashing/boot | NOT RUN |
+| Wi-Fi hardware test | NOT RUN |
+| ML307R hardware/data session | NOT RUN |
+| ADH physical UART test | NOT RUN |
+| HTTPS server handshake | NOT RUN |
+| ESP32 OTA / ADH ISP / rollback | NOT IMPLEMENTED |
+
+## Original reference inventory
+
+The following owner-provided reference files were inventoried locally. Original vendor documents are not redistributed in this repository because their redistribution rights have not been established. SHA-256 values identify the reviewed local copies.
+
+| File | Version / description | Bytes | SHA-256 |
+|---|---|---:|---|
+| 01-YN038-esp32S3Dev-原理图.pdf | YN038 board schematic | 148,476 | 521291acc5742a1796834e033aa50f024a3201314c9cf5fff495f84aed4aba28 |
+| 02-YN038-esp32S3Dev-尺寸图.pdf | YN038 board dimensions | 120,215 | 9f76af897d40750b76873abf48e536c6b3e2f9dee23b6aae824172a9527d95b0 |
+| esp32-s3_datasheet_cn.pdf | ESP32-S3 datasheet v1.9 | 1,718,310 | 97b4b3199f87c43fb060e7f0289b49ab4ecd6058985bc76c340e95a299d4e6eb |
+| esp32-s3-wroom-1_wroom-1u_datasheet_cn.pdf | WROOM-1/WROOM-1U datasheet v1.4 | 1,683,468 | 123aaecc0ff87d4ee1715206488614424773707527d3291f702165316135f847 |
+| AT_Commands_Reference_Guide_4G_Series_V1.7.0.pdf | 4G-series AT reference v1.7.0 | 4,447,739 | 1b495204a78d4638b461c1f9ea301b235541521d06cc7711beae175a350edadb |
+| ML307R_参考设计_V001_20231012.pdf | ML307R reference design | 453,571 | 72d1cdbbabe3b1b711b1cb6e600f0f39cf277dd782fb70745f273ea0c05b0b79 |
+| ML307R_拨号上网用户手册_V1.0.0.pdf | ML307R dial-up manual v1.0.0 | 1,118,883 | 04b461f4078ad4e593d2f4125dd8cda8aa61a29aebc7c520f9dcc96eb46ba9bd |
+| 硬件兼容性手册_ML307系列适用_V3.1.0.pdf | ML307-series hardware compatibility v3.1.0 | 2,669,817 | be162546703ade935d53ccd7edf2444605662f0b6d140a31519403b5accd77fa |
+| YN028-307RM.pdf | YN028 carrier-board drawing | 143,017 | a2bfdd77198ccd9b5106185bc1b9362f17eac2c7c3d1eac004e95570ffe281a2 |
+| 野牛-YN028-ML307R-AT指令示例.pdf | Vendor AT examples, 2025-01-18 | 534,916 | a961982d23cfff4d3c6f9673563f43c1571a508de0ee18b120006da6eadd99d1 |
+| 野牛-YN028-ML307R产品说明文档.pdf | YN028-ML307R product guide v1.00 | 1,367,407 | dd0d84eb3e0def955fd77fc5810f410b0155716eec687b6a198ade8b3de4808b |
+| 野牛-YN028-ML307R-AT.zip | Original vendor bundle | 93,943,786 | 7f41601795f59182e399a923a72ea10af58d927b6007ce12104f33f77f5be4b6 |
+
+The vendor AT example PDF contains sample cloud credentials and service endpoints. It and the bundled vendor ZIP are intentionally excluded from this public repository; no credential values or sample endpoints are reproduced here. Use synthetic placeholders in any future public examples.
+
+The original bring-up ZIP had SHA-256 e2e5efcadccb99829bc2588244d18bec958fe76c18156f7a6b4df15c56753a9c (19,467 bytes). The sanitized source archive is stored alongside this handoff.
+
+## Remaining work
+
+1. Verify the exact YN038 board revision, fitted module variant, flash/PSRAM capacity, and actual UART routing.
+2. Verify RS-485 transceiver electrical levels, direction control, and ADH physical UART connection.
+3. Define a real server endpoint, authentication method, application handshake, and message contract before treating HTTPS transport as a connected service.
+4. Review ML307R AT documentation with all sample credentials and endpoint values excluded; decide and validate the cellular data-session mode on the actual carrier board.
+5. Run ESP-IDF build and bare-board bring-up tests.
+6. Design and validate ESP32 OTA and ADH ISP only after the electrical reset, power, serial, and recovery paths are established.
+
+No hardware-control write operation, OTA path, cellular data session, or production deployment is claimed by this handoff.
