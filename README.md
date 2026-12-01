@@ -16,7 +16,7 @@
 - [当前研究与验收基线](research/2026-12-01-RAW24-BASELINE.md)
 - [历史研究归档（保留历史判断）](research/archive/ADH814E_V1.0_CABINET_LOCK_MATRIX_RESEARCH.md)
 - [最新 N-MOS 测量记录](evidence/2026-12-01/nmos_vgs_measurements.jsonl)
-- [批量测量工具](firmware/adh814e/tools/adh814e_vgs_batch.py)：需配合 R1 包中的 adh814e_lab.py 和串口配置使用。
+- [批量测量工具](firmware/adh814e/tools/adh814e_vgs_batch.py)：需配合 R1.1 包中的 adh814e_lab.py 和串口配置使用。
 
 ## 工程目录与导入进度
 
@@ -24,7 +24,7 @@
 |---|---|
 | research/ | 历史研究与当前基线已迁入 |
 | evidence/ | 本轮 N-MOS JSONL 已迁入 |
-| firmware/adh814e/ | R1 完整源码、PROTOCOL.md、测试及映射数据已导入（见 `firmware/adh814e/IMPORT_NOTES.md`） |
+| firmware/adh814e/ | R1.1 完整源码、PROTOCOL.md、测试及映射数据已导入（见 `firmware/adh814e/IMPORT_NOTES.md`） |
 | firmware/esp32/ | 计划，未实现 |
 
 `firmware/adh814e/` 为 R1.1 交付包的镜像，保持原相对路径不变，含 `build/adh814e.hex`（46,268 B，SHA-256 `09255B5A…`）与 `build/mapping.json`。构建与测试命令、以及硬件验收边界（哪些已实测、哪些仍未验证）见 `firmware/adh814e/IMPORT_NOTES.md`。历史图表/资料不自动晋升为业务映射。本仓库不改写固件、driver_map、极性表或现场配置。公开仓库不提交未审查的现场照片、私密配置和运行日志。
