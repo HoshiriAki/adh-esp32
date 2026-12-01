@@ -70,7 +70,7 @@ The following owner-provided reference files were inventoried locally. Original 
 
 The vendor AT example PDF contains sample cloud credentials and service endpoints. It and the bundled vendor ZIP are intentionally excluded from this public repository; no credential values or sample endpoints are reproduced here. Use synthetic placeholders in any future public examples.
 
-The original bring-up ZIP had SHA-256 e2e5efcadccb99829bc2588244d18bec958fe76c18156f7a6b4df15c56753a9c (19,467 bytes). The sanitized source archive is stored alongside this handoff.
+The original bring-up ZIP had SHA-256 e2e5efcadccb99829bc2588244d18bec958fe76c18156f7a6b4df15c56753a9c (19,467 bytes). [Bring-up 0.1 source archive](bringup-0.1-source.tar.xz) — SHA-256 3172cab38927107758d17ec8a850490f2b572dcf71e1cdd85646c484265eadfd (6,560 bytes).
 
 ## Remaining work
 
