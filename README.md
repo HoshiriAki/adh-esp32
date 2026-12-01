@@ -4,7 +4,7 @@
 
 ## 当前基线（2026-12-01）
 
-- ADH 固件：v1.2.2 / FW_VERSION 0x0105，工程包 R1。
+- ADH 固件：v1.2.2 / FW_VERSION 0x0105，工程包 R1.1（R1.1 仅修订文档与元数据，固件源码冻结）。
 - 当前 13 路物理线束映射有历史连续性及动态响应支持；40 门业务坐标尚未标定。
 - 本轮已复测 RAW24 逻辑锚点、W8-01 无负载端子及 W5 五路 Gate 响应。
 - 继续 W8 复测；现场功率/空闲态/真实锁具及门号验收，与 ESP32 通信开发并行。
@@ -24,7 +24,7 @@
 |---|---|
 | research/ | 历史研究与当前基线已迁入 |
 | evidence/ | 本轮 N-MOS JSONL 已迁入 |
-| firmware/adh814e/ | 批量工具已迁入；R1 完整源码、原始协议、测试及映射数据待导入 |
+| firmware/adh814e/ | R1 完整源码、PROTOCOL.md、测试及映射数据已导入（见 `firmware/adh814e/IMPORT_NOTES.md`） |
 | firmware/esp32/ | 计划，未实现 |
 
-R1 原包中的 PROTOCOL.md、tools/adh814e_mapping.py、docs/HARDWARE_MAPPING.md 及测试为后续开发输入，完整导入时保持相对路径不变。历史图表/资料不自动晋升为业务映射。此迁移分支不改写固件、driver_map、极性表或现场配置。公开仓库不提交未审查的现场照片、私密配置和日志。
+`firmware/adh814e/` 为 R1.1 交付包的镜像，保持原相对路径不变，含 `build/adh814e.hex`（46,268 B，SHA-256 `09255B5A…`）与 `build/mapping.json`。构建与测试命令、以及硬件验收边界（哪些已实测、哪些仍未验证）见 `firmware/adh814e/IMPORT_NOTES.md`。历史图表/资料不自动晋升为业务映射。本仓库不改写固件、driver_map、极性表或现场配置。公开仓库不提交未审查的现场照片、私密配置和运行日志。
