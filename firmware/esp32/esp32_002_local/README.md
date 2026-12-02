@@ -32,7 +32,7 @@ python tools/make_local_nvs.py --output-dir private \
   --usb-vid "$HX118_VID" --usb-pid "$HX118_PID" --usb-interface "$HX118_INTERFACE"
 ```
 
-已有 VID/PID、接口尚待确认时，传入 `--probe-hx118 --usb-vid "$HX118_VID" --usb-pid "$HX118_PID"` 并省略接口参数。此模式将设备、接口和端点描述符写到串口。它只进行 USB 枚举，不打开 VCP，柜板 Modbus 通信保持禁用。确认接口后，重新生成带完整三元组的 NVS。
+已有 VID/PID、接口尚待确认时，传入 `--probe-hx118 --usb-vid "$HX118_VID" --usb-pid "$HX118_PID"` 并省略接口参数。此模式将设备、接口和端点描述符写到串口；认证后的网页在 HX118 USB 一栏也显示本次启动最近一次枚举的 VID/PID、接口和端点。它只进行 USB 枚举，不打开 VCP，柜板 Modbus 通信保持禁用。确认接口后，重新生成带完整三元组的 NVS。
 
 脚本读取 SSID 和 WPA2 密码，并生成每次独立的 256 位随机维护 Token。输出目录只供本机用户读取。凭据、Token 文件和私有镜像不得提交。写入 `0x110000` 会替换整个 `gateway_cfg` 分区。先将现有镜像备份至私有目录，尤其注意保留既有 ERP 设置。
 

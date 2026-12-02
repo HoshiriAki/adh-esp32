@@ -2,6 +2,7 @@
 #include "hx118_receive.h"
 
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_intr_alloc.h"
@@ -48,6 +49,8 @@ static uint16_t allowed_vid;
 static uint16_t allowed_pid;
 static uint8_t allowed_interface;
 static bool probe_only;
+static portMUX_TYPE probe_lock = portMUX_INITIALIZER_UNLOCKED;
+static hx118_probe_status_t probe_status;
 static vcp_open_fn open_driver;
 
 static vcp_open_fn driver_for(uint16_t vid, uint16_t pid)
@@ -91,19 +94,64 @@ static void handle_event(const cdc_acm_host_dev_event_data_t *event, void *ctx)
     }
 }
 
+static void remember_probe(const usb_device_desc_t *device_desc, const usb_config_desc_t *config)
+{
+    hx118_probe_status_t report = {
+        .expected_vid = allowed_vid, .expected_pid = allowed_pid,
+        .last_vid = device_desc->idVendor, .last_pid = device_desc->idProduct,
+        .seen = true,
+    };
+    if (config != NULL) {
+        int offset = 0;
+        size_t used = 0;
+        const usb_standard_desc_t *desc = (const usb_standard_desc_t *)config;
+        while ((desc = usb_parse_next_descriptor(desc, config->wTotalLength, &offset)) != NULL) {
+            size_t available = sizeof report.interfaces - used;
+            int written = 0;
+            if (desc->bLength > (size_t)(config->wTotalLength - offset)) {
+                break;
+            }
+            if (desc->bDescriptorType == USB_B_DESCRIPTOR_TYPE_INTERFACE &&
+                desc->bLength >= sizeof(usb_intf_desc_t)) {
+                const usb_intf_desc_t *interface = (const usb_intf_desc_t *)desc;
+                written = snprintf(report.interfaces + used, available, "%sIF %u alt %u:",
+                                   used ? " / " : "", interface->bInterfaceNumber, interface->bAlternateSetting);
+            } else if (desc->bDescriptorType == USB_B_DESCRIPTOR_TYPE_ENDPOINT &&
+                       desc->bLength >= sizeof(usb_ep_desc_t)) {
+                const usb_ep_desc_t *ep = (const usb_ep_desc_t *)desc;
+                written = snprintf(report.interfaces + used, available, " 0x%02X", ep->bEndpointAddress);
+            }
+            if (written < 0 || (size_t)written >= available) {
+                break;
+            }
+            used += (size_t)written;
+        }
+    }
+
+    portENTER_CRITICAL(&probe_lock);
+    probe_status = report;
+    portEXIT_CRITICAL(&probe_lock);
+}
+
 static void inspect_device(usb_device_handle_t usb_device)
 {
     const usb_device_desc_t *desc;
     if (usb_host_get_device_descriptor(usb_device, &desc) != ESP_OK) {
         return;
     }
+    const usb_config_desc_t *config = NULL;
+    if (usb_host_get_active_config_descriptor(usb_device, &config) != ESP_OK) {
+        config = NULL;
+    }
+    if (probe_only) {
+        remember_probe(desc, config);
+    }
     if (desc->idVendor != allowed_vid || desc->idProduct != allowed_pid) {
         ESP_LOGW(TAG, "Ignoring USB %04X:%04X outside the HX118 allowlist",
                  desc->idVendor, desc->idProduct);
         return;
     }
-    const usb_config_desc_t *config;
-    if (usb_host_get_active_config_descriptor(usb_device, &config) != ESP_OK) {
+    if (config == NULL) {
         ESP_LOGW(TAG, "USB %04X:%04X configuration descriptor unavailable", allowed_vid, allowed_pid);
         return;
     }
@@ -258,6 +306,11 @@ static esp_err_t start_host(uint16_t vid, uint16_t pid, uint8_t interface_number
     allowed_pid = pid;
     allowed_interface = interface_number;
     probe_only = probe;
+    if (probe) {
+        portENTER_CRITICAL(&probe_lock);
+        probe_status = (hx118_probe_status_t){.expected_vid = vid, .expected_pid = pid};
+        portEXIT_CRITICAL(&probe_lock);
+    }
     open_driver = driver;
     const cdc_acm_host_driver_config_t cdc_config = {
         .driver_task_stack_size = 4096,
@@ -292,6 +345,9 @@ static esp_err_t start_host(uint16_t vid, uint16_t pid, uint8_t interface_number
     return ESP_OK;
 
 fail:
+    portENTER_CRITICAL(&probe_lock);
+    probe_status = (hx118_probe_status_t){0};
+    portEXIT_CRITICAL(&probe_lock);
     if (connection_task != NULL) {
         vTaskDelete(connection_task);
         connection_task = NULL;
@@ -321,6 +377,14 @@ esp_err_t hx118_host_start(uint16_t vid, uint16_t pid, uint8_t interface_number)
 esp_err_t hx118_host_probe(uint16_t vid, uint16_t pid)
 {
     return start_host(vid, pid, 0, true);
+}
+
+bool hx118_host_probe_status(hx118_probe_status_t *out)
+{
+    portENTER_CRITICAL(&probe_lock);
+    *out = probe_status;
+    portEXIT_CRITICAL(&probe_lock);
+    return out->expected_vid != 0;
 }
 
 uint32_t hx118_host_generation(void)

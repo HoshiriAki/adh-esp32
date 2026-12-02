@@ -128,7 +128,17 @@ p { margin: .5rem 0; }
         const adh = status?.adh;
         const hex = value => '0x' + value.toString(16).toUpperCase().padStart(4, '0');
         field('wifi').textContent = status ? '已连接 · ' + status.wifi.ip : '—';
-        field('usb').textContent = status ? (status.hx118.connected ? '已连接' : '未连接') : '—';
+        const usb = status?.hx118;
+        const probe = usb?.probe;
+        let usbText = usb ? (usb.connected ? '已连接' : '未连接') : '—';
+        if (probe) {
+            usbText = '等待识别 ' + probe.expected;
+            if (probe.seen) {
+                usbText = (probe.last === probe.expected ? '最近识别 ' : '最近识别到其他设备 ') +
+                          probe.last + (probe.interfaces ? ' · ' + probe.interfaces : '');
+            }
+        }
+        field('usb').textContent = usbText;
         field('adh').textContent = adh
             ? (adh.online ? (adh.qualified ? '在线 · 资格匹配' : '在线 · 身份不匹配') : '离线')
             : '—';

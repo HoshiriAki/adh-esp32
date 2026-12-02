@@ -239,14 +239,24 @@ static esp_err_t status_get(httpd_req_t *request)
                  last.result, json_bool(last.ack));
     }
 
+    hx118_probe_status_t usb_probe;
+    char probe[300] = "null";
+    if (hx118_host_probe_status(&usb_probe)) {
+        // The interface text is built only from formatted descriptor numbers.
+        snprintf(probe, sizeof(probe),
+                 "{\"expected\":\"%04X:%04X\",\"seen\":%s,\"last\":\"%04X:%04X\",\"interfaces\":\"%s\"}",
+                 usb_probe.expected_vid, usb_probe.expected_pid, json_bool(usb_probe.seen),
+                 usb_probe.last_vid, usb_probe.last_pid, usb_probe.interfaces);
+    }
+
     int64_t remaining_us = maintenance_lease.expires_us - esp_timer_get_time();
-    char body[620];
+    char body[960];
     snprintf(body, sizeof(body),
              "{\"request_id\":%" PRIu32 ",\"wifi\":{\"connected\":true,\"ip\":\"%s\"},"
-             "\"hx118\":{\"connected\":%s},\"adh\":{\"online\":%s,\"qualified\":%s,"
+             "\"hx118\":{\"connected\":%s,\"probe\":%s},\"adh\":{\"online\":%s,\"qualified\":%s,"
              "\"fw_version\":%u,\"model_code\":%u,\"capability\":%u},"
              "\"busy\":%s,\"session_remaining_ms\":%" PRIi64 ",\"last_open\":%s}",
-             id, ip, json_bool(usb_connected), json_bool(usb_connected && adh.online),
+             id, ip, json_bool(usb_connected), probe, json_bool(usb_connected && adh.online),
              json_bool(usb_connected && adh.qualified), (unsigned int)adh.fw_version,
              (unsigned int)adh.model_code, (unsigned int)adh.capability,
              json_bool(adh.busy || uxSemaphoreGetCount(open_slot) == 0),

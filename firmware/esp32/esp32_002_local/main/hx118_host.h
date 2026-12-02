@@ -10,6 +10,15 @@
 esp_err_t hx118_host_start(uint16_t vid, uint16_t pid, uint8_t interface_number);
 /* Enumerate and report matching descriptors without opening a VCP. */
 esp_err_t hx118_host_probe(uint16_t vid, uint16_t pid);
+typedef struct {
+    uint16_t expected_vid, expected_pid;
+    uint16_t last_vid, last_pid;
+    bool seen;
+    char interfaces[160];
+} hx118_probe_status_t;
+
+/* A snapshot of the latest USB enumeration in this boot's probe session. */
+bool hx118_host_probe_status(hx118_probe_status_t *out);
 bool hx118_host_connected(void);
 /* Zero while offline. Each opened connection has a different generation. */
 uint32_t hx118_host_generation(void);
