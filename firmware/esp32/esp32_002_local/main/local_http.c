@@ -440,6 +440,8 @@ esp_err_t local_http_start(const char *token)
         memcpy(maintenance_token, token, strlen(token) + 1);
 
         httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+        // Status formatting shares this stack with the lwIP send path under USB load.
+        config.stack_size = 6144;
         config.max_open_sockets = 4;
         config.max_uri_handlers = 3;
         config.recv_wait_timeout = 2;

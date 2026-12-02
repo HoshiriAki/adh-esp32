@@ -251,12 +251,13 @@ static void maintain_connection(void *ctx)
         if (++next_generation == 0) {
             ++next_generation;
         }
-        atomic_store(&session_generation, next_generation);
         cdc_acm_host_desc_print(device);
         ESP_LOGI(TAG, "HX118 USB open %04X:%04X interface %u, 9600 8N1, generation %lu",
                  allowed_vid, allowed_pid, allowed_interface, (unsigned long)next_generation);
         led_status_post(LED_USB_CONNECTED);
         xSemaphoreGive(session_lock);
+        // Publish only after the transport lock is available to the first identity read.
+        atomic_store(&session_generation, next_generation);
 
         while (!atomic_load(&disconnected)) {
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
