@@ -3,6 +3,7 @@
 /sdkconfig.*
 !/sdkconfig.defaults
 !/sdkconfig.lab.defaults
+!/sdkconfig.erp.defaults
 /managed_components/
 /private/
 __pycache__/

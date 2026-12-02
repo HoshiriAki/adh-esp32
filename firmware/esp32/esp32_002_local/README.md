@@ -70,3 +70,20 @@ LED 由事件队列驱动。白色表示启动，红绿蓝紫为取得 Wi-Fi IP�
 - 默认与实验配置均通过 ESP-IDF 5.5.6 交叉编译。主机测试通过 40 格 E100 原始帧、FC03/FC10 协议、6 项 USB 分片及断开情况和 HTTP 规则。
 - YN038 使用 Wi-Fi / Web 专用 NVS 启动，实板获取 DHCP 地址。Mac Chrome 以 390 px 视口打开 40 格页面并完成认证。刷新没有发出 POST。实际 API 验证拒绝未授权、异源、错误内容类型及非法坐标；USB 未配置时合法请求返回 503 和 `not_sent`。
 - GPIO48 获取 IP 事件的 RMT 彩灯序列在实板串口报告完成。实际 HX118 描述符、ESP32 USB 枚举与拔插、ADH 读回与原始 TX/RX、其他通信灯效和单格门动作仍待接入实物验收。
+
+## ERP 网关
+
+ERP 选项通过 HTTPS 主动领取黄浦站点的指令并回报结果。它和本地网页共用 HX118、E100 校验及同一个 Modbus 事务锁。本地 HTTP 可单独开启，ERP-only 构建只加载出站网关。柜板身份通过核验且网络时间有效后，网关才开始取单。设备重启后只补报未完成的结果，开门帧不会重发。
+
+构建现场联调版时叠加 ERP 配置。只需要出站 ERP 网关时，从默认文件列表省略 `sdkconfig.lab.defaults`。
+
+```sh
+idf.py -B build-erp -D SDKCONFIG=sdkconfig.erp-build \
+  -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.lab.defaults;sdkconfig.erp.defaults' build
+```
+
+私有 NVS 配置添加 `--erp-base-url`、`--erp-site-id` 和 `--erp-token-file`。可用 `--maintenance-token-file` 保留已有的本地 Token。网关与维护 Token 分别保存。生成的新配置仍写入 `gateway_cfg`，先保留该分区现有备份。
+
+ERP 分区表保留 `factory` 和当前 NVS。把新应用写到 `ota_0` 的 `0x120000`，验证写入后再安装新分区表并切换到 slot 0。保留 `0x10000` 的原局域网应用。切回时清除 `otadata` 的启动选择，或恢复原分区表。此布局升级使用明确的分区地址，不使用 `idf.py flash` 写入 factory。
+
+启动后核对 USB VCP、ADH 三项身份及网络时间同步。线上只读状态接口报告柜机在线后，用获授权的测试订单验收取还、开门、结果回报和柜存变化。

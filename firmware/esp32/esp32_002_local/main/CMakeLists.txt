@@ -1,11 +1,17 @@
 set(sources main.c)
-if(CONFIG_CAB_LOCAL_CONTROL_LAB)
-    list(APPEND sources wifi_link.c led_status.c hx118_host.c adh_local.c modbus_rtu.c
-         local_http.c local_http_policy.c)
-    idf_component_register(SRCS ${sources}
-                           PRIV_REQUIRES esp_driver_rmt esp_event esp_http_server esp_netif
-                                         esp_timer esp_wifi nvs_flash usb
-                           EMBED_TXTFILES local_control.html)
+if(CONFIG_CAB_LOCAL_CONTROL_LAB OR CONFIG_CAB_ERP_GATEWAY)
+    list(APPEND sources wifi_link.c led_status.c hx118_host.c adh_local.c modbus_rtu.c)
+    set(requires esp_driver_rmt esp_event esp_netif esp_timer esp_wifi nvs_flash usb)
+    if(CONFIG_CAB_LOCAL_CONTROL_LAB)
+        list(APPEND sources local_http.c local_http_policy.c)
+        list(APPEND requires esp_http_server)
+        set(assets EMBED_TXTFILES local_control.html)
+    endif()
+    if(CONFIG_CAB_ERP_GATEWAY)
+        list(APPEND sources erp_worker.c erp_gateway.c erp_https.c erp_journal.c)
+        list(APPEND requires esp_http_client json mbedtls)
+    endif()
+    idf_component_register(SRCS ${sources} PRIV_REQUIRES ${requires} ${assets})
 else()
     idf_component_register(SRCS ${sources})
 endif()

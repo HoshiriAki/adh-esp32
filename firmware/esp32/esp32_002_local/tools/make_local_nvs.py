@@ -5,6 +5,7 @@ import argparse
 import csv
 import getpass
 import os
+import re
 from pathlib import Path
 import secrets
 import subprocess
@@ -42,6 +43,10 @@ def check_wifi(parser, ssid, password):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True, help="new private directory")
+    parser.add_argument("--maintenance-token-file", type=Path, help="preserve an existing local token")
+    parser.add_argument("--erp-base-url")
+    parser.add_argument("--erp-site-id")
+    parser.add_argument("--erp-token-file", type=Path)
     parser.add_argument("--usb-vid", type=usb_id)
     parser.add_argument("--usb-pid", type=usb_id)
     parser.add_argument("--usb-interface", type=usb_interface)
@@ -60,6 +65,18 @@ def main():
             parser.error("--probe-hx118 requires VID/PID only")
     elif not have_ids or args.usb_interface is None:
         parser.error("supply VID/PID/interface, or explicitly choose a diagnostic mode")
+    erp_options = (args.erp_base_url, args.erp_site_id, args.erp_token_file)
+    erp_token = None
+    if any(erp_options):
+        if not all(erp_options) or args.probe_hx118 or args.without_hx118:
+            parser.error("ERP provisioning requires a complete HX118 tuple and all ERP settings")
+        if not re.fullmatch(r"https://[A-Za-z0-9.-]+/?", args.erp_base_url):
+            parser.error("enter an ERP HTTPS origin without a path or port")
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,32}", args.erp_site_id):
+            parser.error("invalid ERP site ID")
+        erp_token = args.erp_token_file.read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", erp_token):
+            parser.error("invalid ERP gateway token")
     idf = os.environ.get("IDF_PATH")
     if not idf:
         parser.error("run from an activated ESP-IDF environment")
@@ -73,7 +90,12 @@ def main():
     ssid = input("Wi-Fi SSID: ")
     password = getpass.getpass("Wi-Fi password: ")
     check_wifi(parser, ssid, password)
-    token = secrets.token_hex(32)
+    token = (args.maintenance_token_file.read_text(encoding="ascii").strip()
+             if args.maintenance_token_file else secrets.token_hex(32))
+    if not re.fullmatch(r"[0-9a-f]{64}", token):
+        parser.error("invalid local maintenance token")
+    if erp_token == token:
+        parser.error("use separate ERP and local maintenance tokens")
     rows = [
         ("key", "type", "encoding", "value"),
         ("wifi_cfg", "namespace", "", ""),
@@ -91,6 +113,14 @@ def main():
             rows.append(("usb_probe", "data", "u8", 1))
         else:
             rows.append(("usb_if", "data", "u8", args.usb_interface))
+
+    if erp_token:
+        rows.extend([
+            ("erp_cfg", "namespace", "", ""),
+            ("base_url", "data", "string", args.erp_base_url.rstrip("/")),
+            ("site_id", "data", "string", args.erp_site_id),
+            ("token", "data", "string", erp_token),
+        ])
 
     os.umask(0o077)
     output.mkdir(mode=0o700)
