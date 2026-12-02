@@ -1,0 +1,9 @@
+/build*/
+/sdkconfig
+/sdkconfig.*
+!/sdkconfig.defaults
+!/sdkconfig.lab.defaults
+/managed_components/
+/private/
+__pycache__/
+*.bin
