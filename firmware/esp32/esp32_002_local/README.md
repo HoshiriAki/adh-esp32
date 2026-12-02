@@ -6,7 +6,7 @@
 
 ## HX118 识别和台架接线
 
-1. 将 HX118 的 USB-A 接电脑，逐一拔插识别新增器件。记录 VID、PID、Manufacturer、Product、接口号和端点描述符。macOS 用 `system_profiler SPUSBDataType` 或 USB 描述符工具，Linux 用 `lsusb -v`。如果 Mac 也连着 YN038 USB1，板载 CH340 是另一台设备。
+1. 用电脑记录 HX118 的 VID/PID，或采用可与实际 ADH 通信记录对应的历史枚举证据。只有 VID/PID 时，可用 ESP32 的描述符探测模式读取接口号及端点。Mac 同时连接 YN038 USB1 时，要按物理端口区别两台设备，板载 CH340 也可能使用相同 VID/PID。
 2. 断电，使用短的 USB-A 母座 breakout。将 D− 接 YN038 GPIO19，将 D+ 接 GPIO20，GND 接 YN038 GND。HX118 插入该母座，其 VBUS 由独立稳压、有过流保护的限流 5 V 电源供给，电源负端与 breakout GND 相连。数据对尽量短并成对布线。
 3. YN038 USB1（板背 USB_UART）保留接电脑，给 ESP32 供电和提供 115200 串口日志。YN038 USB2 插座保持空置。USB2 的 CC1/CC2 为下拉，VBUS 经 D2 输入，普通 Type-C 转接头不能提供经过验证的主机角色及 VBUS。勿将 VBUS 接 GPIO 或并联两个 5 V 电源。
 4. HX118 的 RS-485 端按已经核对的端子 A/B 接原控制板，地线依照原台架与适配器隔离结构。ADH 独立供电，首次只读身份测试应断开锁具负载和其他 RS-485 主站。上电后在 USB 母座确认 VBUS 约 5 V。静态电压、枚举、方向控制和拔插均在实物上验收。
@@ -31,6 +31,8 @@ idf.py -B build-lab -D SDKCONFIG=sdkconfig.lab-build \
 python tools/make_local_nvs.py --output-dir private \
   --usb-vid "$HX118_VID" --usb-pid "$HX118_PID" --usb-interface "$HX118_INTERFACE"
 ```
+
+已有 VID/PID、接口尚待确认时，传入 `--probe-hx118 --usb-vid "$HX118_VID" --usb-pid "$HX118_PID"` 并省略接口参数。此模式将设备、接口和端点描述符写到串口。它只进行 USB 枚举，不打开 VCP，柜板 Modbus 通信保持禁用。确认接口后，重新生成带完整三元组的 NVS。
 
 脚本读取 SSID 和 WPA2 密码，并生成每次独立的 256 位随机维护 Token。输出目录只供本机用户读取。凭据、Token 文件和私有镜像不得提交。写入 `0x110000` 会替换整个 `gateway_cfg` 分区。先将现有镜像备份至私有目录，尤其注意保留既有 ERP 设置。
 

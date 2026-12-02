@@ -8,6 +8,8 @@
 
 /* Start a direct-port USB host with one provisioned VID/PID/interface tuple. */
 esp_err_t hx118_host_start(uint16_t vid, uint16_t pid, uint8_t interface_number);
+/* Enumerate and report matching descriptors without opening a VCP. */
+esp_err_t hx118_host_probe(uint16_t vid, uint16_t pid);
 bool hx118_host_connected(void);
 /* Zero while offline. Each opened connection has a different generation. */
 uint32_t hx118_host_generation(void);

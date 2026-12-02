@@ -45,15 +45,21 @@ def main():
     parser.add_argument("--usb-vid", type=usb_id)
     parser.add_argument("--usb-pid", type=usb_id)
     parser.add_argument("--usb-interface", type=usb_interface)
-    parser.add_argument("--without-hx118", action="store_true",
-                        help="enable Wi-Fi and local web checks with cabinet writes unavailable")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--without-hx118", action="store_true",
+                      help="run Wi-Fi and local web checks without starting USB Host")
+    mode.add_argument("--probe-hx118", action="store_true",
+                      help="print descriptors for the supplied VID/PID without opening a VCP")
     args = parser.parse_args()
-    usb_args = (args.usb_vid, args.usb_pid, args.usb_interface)
-    have_usb = all(value is not None for value in usb_args)
-    if args.without_hx118 and any(value is not None for value in usb_args):
-        parser.error("--without-hx118 cannot be combined with USB IDs")
-    if not args.without_hx118 and not have_usb:
-        parser.error("supply all three IDs from the actual HX118, or use --without-hx118")
+    have_ids = args.usb_vid is not None and args.usb_pid is not None
+    if args.without_hx118:
+        if any(value is not None for value in (args.usb_vid, args.usb_pid, args.usb_interface)):
+            parser.error("--without-hx118 cannot be combined with USB IDs")
+    elif args.probe_hx118:
+        if not have_ids or args.usb_interface is not None:
+            parser.error("--probe-hx118 requires VID/PID only")
+    elif not have_ids or args.usb_interface is None:
+        parser.error("supply VID/PID/interface, or explicitly choose a diagnostic mode")
     idf = os.environ.get("IDF_PATH")
     if not idf:
         parser.error("run from an activated ESP-IDF environment")
@@ -76,12 +82,15 @@ def main():
         ("local_cfg", "namespace", "", ""),
         ("token", "data", "string", token),
     ]
-    if have_usb:
+    if have_ids:
         rows.extend([
             ("usb_vid", "data", "u16", args.usb_vid),
             ("usb_pid", "data", "u16", args.usb_pid),
-            ("usb_if", "data", "u8", args.usb_interface),
         ])
+        if args.probe_hx118:
+            rows.append(("usb_probe", "data", "u8", 1))
+        else:
+            rows.append(("usb_if", "data", "u8", args.usb_interface))
 
     os.umask(0o077)
     output.mkdir(mode=0o700)

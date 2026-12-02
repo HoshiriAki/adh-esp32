@@ -47,6 +47,7 @@ static atomic_bool matching_attach_pending;
 static uint16_t allowed_vid;
 static uint16_t allowed_pid;
 static uint8_t allowed_interface;
+static bool probe_only;
 static vcp_open_fn open_driver;
 
 static vcp_open_fn driver_for(uint16_t vid, uint16_t pid)
@@ -102,8 +103,28 @@ static void inspect_device(usb_device_handle_t usb_device)
         return;
     }
     const usb_config_desc_t *config;
-    if (usb_host_get_active_config_descriptor(usb_device, &config) != ESP_OK ||
-        usb_parse_interface_descriptor(config, allowed_interface, 0, NULL) == NULL) {
+    if (usb_host_get_active_config_descriptor(usb_device, &config) != ESP_OK) {
+        ESP_LOGW(TAG, "USB %04X:%04X configuration descriptor unavailable", allowed_vid, allowed_pid);
+        return;
+    }
+    if (probe_only) {
+        ESP_LOGI(TAG, "HX118 enumerated %04X:%04X; descriptors follow (probe only)", allowed_vid, allowed_pid);
+        usb_print_device_descriptor(desc);
+        usb_device_info_t info;
+        if (usb_host_device_info(usb_device, &info) == ESP_OK) {
+            if (info.str_desc_manufacturer) {
+                ESP_LOGI(TAG, "Manufacturer string:");
+                usb_print_string_descriptor(info.str_desc_manufacturer);
+            }
+            if (info.str_desc_product) {
+                ESP_LOGI(TAG, "Product string:");
+                usb_print_string_descriptor(info.str_desc_product);
+            }
+        }
+        usb_print_config_descriptor(config, NULL);
+        return;
+    }
+    if (usb_parse_interface_descriptor(config, allowed_interface, 0, NULL) == NULL) {
         ESP_LOGW(TAG, "USB %04X:%04X missing allowlisted interface %u",
                  allowed_vid, allowed_pid, allowed_interface);
         return;
@@ -201,7 +222,7 @@ static void maintain_connection(void *ctx)
     }
 }
 
-esp_err_t hx118_host_start(uint16_t vid, uint16_t pid, uint8_t interface_number)
+static esp_err_t start_host(uint16_t vid, uint16_t pid, uint8_t interface_number, bool probe)
 {
     if (session_lock != NULL) {
         return ESP_ERR_INVALID_STATE;
@@ -211,7 +232,7 @@ esp_err_t hx118_host_start(uint16_t vid, uint16_t pid, uint8_t interface_number)
         return ESP_ERR_NOT_FOUND;
     }
     vcp_open_fn driver = driver_for(vid, pid);
-    if (driver == NULL) {
+    if (!probe && driver == NULL) {
         ESP_LOGE(TAG, "Unsupported HX118 %04X:%04X interface %u", vid, pid, interface_number);
         return ESP_ERR_NOT_SUPPORTED;
     }
@@ -236,6 +257,7 @@ esp_err_t hx118_host_start(uint16_t vid, uint16_t pid, uint8_t interface_number)
     allowed_vid = vid;
     allowed_pid = pid;
     allowed_interface = interface_number;
+    probe_only = probe;
     open_driver = driver;
     const cdc_acm_host_driver_config_t cdc_config = {
         .driver_task_stack_size = 4096,
@@ -251,7 +273,7 @@ esp_err_t hx118_host_start(uint16_t vid, uint16_t pid, uint8_t interface_number)
     /* The CDC callback still holds a temporary device handle until it returns.
      * A lower-priority owner on the same core only opens it after that callback.
      */
-    if (xTaskCreatePinnedToCore(maintain_connection, "hx118", 4096, NULL, 8,
+    if (!probe && xTaskCreatePinnedToCore(maintain_connection, "hx118", 4096, NULL, 8,
                                &connection_task, USB_TASK_CORE) != pdPASS) {
         err = ESP_ERR_NO_MEM;
         goto fail;
@@ -261,8 +283,12 @@ esp_err_t hx118_host_start(uint16_t vid, uint16_t pid, uint8_t interface_number)
         err = ESP_ERR_NO_MEM;
         goto fail;
     }
-    ESP_LOGI(TAG, "USB Host ready; waiting for HX118 allowlist %04X:%04X interface %u",
-             vid, pid, interface_number);
+    if (probe) {
+        ESP_LOGI(TAG, "USB Host ready in descriptor probe mode; waiting for %04X:%04X", vid, pid);
+    } else {
+        ESP_LOGI(TAG, "USB Host ready; waiting for HX118 allowlist %04X:%04X interface %u",
+                 vid, pid, interface_number);
+    }
     return ESP_OK;
 
 fail:
@@ -285,6 +311,16 @@ fail:
         session_lock = NULL;
     }
     return err;
+}
+
+esp_err_t hx118_host_start(uint16_t vid, uint16_t pid, uint8_t interface_number)
+{
+    return start_host(vid, pid, interface_number, false);
+}
+
+esp_err_t hx118_host_probe(uint16_t vid, uint16_t pid)
+{
+    return start_host(vid, pid, 0, true);
 }
 
 uint32_t hx118_host_generation(void)

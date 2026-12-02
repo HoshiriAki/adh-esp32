@@ -45,17 +45,23 @@ static void start_local_services(void)
         return;
     }
     uint16_t vid = 0, pid = 0;
-    uint8_t interface_number = 0;
-    bool usb_provisioned = nvs_get_u16(local, "usb_vid", &vid) == ESP_OK &&
-                           nvs_get_u16(local, "usb_pid", &pid) == ESP_OK &&
-                           nvs_get_u8(local, "usb_if", &interface_number) == ESP_OK &&
-                           vid != 0 && pid != 0;
+    uint8_t interface_number = 0, probe_flag = 0;
+    bool have_usb_ids = nvs_get_u16(local, "usb_vid", &vid) == ESP_OK &&
+                        nvs_get_u16(local, "usb_pid", &pid) == ESP_OK && vid != 0 && pid != 0;
+    esp_err_t probe_status = nvs_get_u8(local, "usb_probe", &probe_flag);
+    esp_err_t interface_status = nvs_get_u8(local, "usb_if", &interface_number);
     char token[65] = {0};
     size_t len = sizeof token;
     error = nvs_get_str(local, "token", token, &len);
     nvs_close(local);
 
-    if (usb_provisioned) {
+    if (have_usb_ids && probe_status == ESP_OK && probe_flag == 1 &&
+        interface_status == ESP_ERR_NVS_NOT_FOUND) {
+        esp_err_t usb_error = hx118_host_probe(vid, pid);
+        if (usb_error != ESP_OK) {
+            ESP_LOGE(TAG, "USB descriptor probe initialization failed: %s", esp_err_to_name(usb_error));
+        }
+    } else if (have_usb_ids && probe_status == ESP_ERR_NVS_NOT_FOUND && interface_status == ESP_OK) {
         esp_err_t usb_error = hx118_host_start(vid, pid, interface_number);
         if (usb_error == ESP_OK) {
             usb_error = adh_local_start();
