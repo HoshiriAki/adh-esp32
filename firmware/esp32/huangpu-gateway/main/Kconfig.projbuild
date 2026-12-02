@@ -1,0 +1,39 @@
+menu "Cabinet gateway (bring-up)"
+config CAB_ADH_ENABLE
+    bool "Enable ADH UART read-only polling"
+    default n
+config CAB_ADH_READCHECK
+    bool "Run the stand-alone ADH serial read check"
+    select CAB_ADH_ENABLE
+    default n
+config CAB_ERP_GATEWAY
+    bool "Connect the ADH controller to the Huangpu ERP"
+    depends on !CAB_ADH_READCHECK
+    select CAB_ADH_ENABLE
+    default n
+config CAB_CELLULAR_FALLBACK
+    bool "Use the ML307R when ERP cannot be reached over Wi-Fi"
+    depends on CAB_ERP_GATEWAY
+    default n
+config CAB_ADH_TX
+    int "ADH UART TX GPIO (candidate)"
+    default 17
+config CAB_ADH_RX
+    int "ADH UART RX GPIO (candidate)"
+    default 18
+config CAB_ADH_RS485
+    bool "Use external half-duplex RS485 transceiver"
+    default y
+config CAB_ADH_RTS
+    int "RS485 direction GPIO (candidate)"
+    default 16
+config CAB_MODEM_ENABLE
+    bool "Enable ML307R UART diagnostic probe"
+    default n
+config CAB_MODEM_TX
+    int "Modem UART TX GPIO (candidate)"
+    default 12
+config CAB_MODEM_RX
+    int "Modem UART RX GPIO (candidate)"
+    default 11
+endmenu

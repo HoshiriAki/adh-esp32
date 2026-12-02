@@ -1,0 +1,7 @@
+build*/
+sdkconfig
+sdkconfig.*
+!sdkconfig.defaults
+!sdkconfig.*.defaults
+*.bin
+__pycache__/
