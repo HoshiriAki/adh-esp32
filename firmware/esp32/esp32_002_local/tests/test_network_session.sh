@@ -15,7 +15,7 @@ fi
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 ${CC:-cc} ${CFLAGS:-} -std=c11 -Wall -Wextra -Werror -DML307_HOST_TEST -I network_stubs -I ../main -I "$CJSON_DIR" \
-  test_network_session.c ../main/network_manager.c ../main/server_session.c ../main/erp_gateway.c ../main/ml307_at.c ../main/telemetry.c \
+  test_network_session.c ../main/network_manager.c ../main/server_session.c ../main/erp_gateway.c ../main/ml307_at.c ../main/ml307_socket.c ../main/telemetry.c \
   "$CJSON_DIR/cJSON.c" -lm -o "$out/network-session"
 "$out/network-session"
 python3 test_network_worker_gate.py

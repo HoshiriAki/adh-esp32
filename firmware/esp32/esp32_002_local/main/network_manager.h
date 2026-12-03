@@ -12,8 +12,9 @@ network_state_t network_manager_state(void);
 void network_manager_handshaking(void);
 /* Candidate IP is insufficient. Call only AFTER a separate authenticated,
  * full application handshake over WiFi succeeds. Active cellular stays intact
- * until then. Production cellular is blocked; no speculative cutback occurs. */
+ * until then. No speculative cutback occurs. */
 void network_manager_confirm_wifi_recovery(void);
+/* Cellular recovery candidates use a separate fixed 60s probe clock. */
 bool network_manager_wifi_recovery_due(void);
 void network_manager_defer_wifi_recovery(void);
 /* One network worker owns route selection; invalidate may run in the Wi-Fi event task. */
@@ -21,7 +22,10 @@ void network_manager_invalidate(void);
 uint32_t network_manager_generation(void);
 bool network_manager_is_current(uint32_t generation);
 network_transport_t network_manager_transport(void);
-/* IP/registration only selects a candidate. It does NOT mean server online. */
+/* Link/PDP qualification only selects a candidate, not server online. A failed
+ * WiFi server exchange backs off 1/2/4/8/16/32/60s (then capped at 60s).
+ * Without a usable fallback, NONE blocks all requests before that deadline.
+ * A WiFi link epoch change or authenticated WiFi session resets this backoff. */
 void network_manager_refresh(void);
 esp_err_t network_manager_post(const char *url, const char *json, const char *authorization,
                                char *response, size_t capacity, int *status);

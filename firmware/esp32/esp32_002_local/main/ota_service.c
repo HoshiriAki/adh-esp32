@@ -3,6 +3,7 @@
 #include "adh_local.h"
 #include "erp_https.h"
 #include "server_session.h"
+#include "network_manager.h"
 #include "esp_app_desc.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -177,7 +178,10 @@ static int bound_read(void *stream, void *buffer, size_t size)
 static bool bound_valid(void *stream)
 {
     bound_stream_t *b = stream;
-    return server_session_command_allowed(b->generation) && b->base.valid(b->stream);
+    /* The synchronous download cannot renew a short command lease. Open was
+     * authorized above; retain its immutable network generation and the base
+     * stream's existing bounded lifetime, not physical-command permission. */
+    return network_manager_is_current(b->generation) && b->base.valid(b->stream);
 }
 static void bound_close(void *stream)
 {

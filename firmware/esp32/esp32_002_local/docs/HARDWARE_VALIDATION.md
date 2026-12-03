@@ -18,6 +18,8 @@ The vendor YN038 schematic (revision 1.0, single page) was visually inspected: G
 | ML307R EN/PWRKEY | Not controlled by this firmware | No verified ESP connection; manual power recovery may be required |
 | LED | GPIO48 | Observe existing event sequence |
 
+UART allocation is fixed: **UART2 (`UART_NUM_2`), GPIO11 RX / GPIO12 TX, 115200 8N1 default**, with existing supported baud range 9600–921600. UART0 remains debug/flashing; UART1 is reserved for future ADH ISP, not cellular. Configuration cannot change this RX/TX pair. `tests/test_ml307_resources.py` checks source/header/document agreement; it is not continuity or electrical evidence.
+
 Never connect 5 V to an ESP GPIO. Do not assume the module's USB DM/DP is a second ESP host port. Do not use the ADH runtime RS-485 interface as an invented ISP interface.
 
 ## Execution record template
@@ -31,7 +33,7 @@ For each case capture firmware commit/tree, image SHA-256, toolchain, board mark
 3. Enumerate the configured VID/PID/interface and descriptor-only mode. Hot-unplug during identity RX, USB OUT, ACK wait and idle. Verify handle lifetime, no crash, bounded timeout and a new identity check on reconnect.
 4. Read FC03 0x0004–0x0010 at 9600 8N1, slave 1. Verify FW 0x0105, MODEL 0x0814, CAPABILITY 0x079F. Wrong identity must never permit FC10.
 5. With authorized personnel and one safe test cell, issue one 200 ms FC10. Record raw TX/RX and separately observe mechanics. Drop/corrupt the ACK: result must be unknown and no automatic second FC10, including after reboot.
-6. Wi-Fi reachable server; Wi-Fi IP with server blackholed; absent Wi-Fi; SIM absent; registration denied; DNS failure; TLS untrusted/wrong-host/expired certificate; URC inserted into fragmented AT responses. Exercise both-link failure and bounded automatic recovery. Cellular TLS and hardware data transfer remain release gates until recorded on the actual modem firmware.
+6. Read-only ML307R `AT+CGACT?` and parameterless `AT+CGPADDR`: retain actual CID0/multi-CID/IPv4/IPv6 transcripts; verify inactive, active_without_address, ready and unknown/error diagnostics and zero candidate for every non-ready PDP. Never write activation/deactivation/APN/CID configuration during this procedure. Operator/modem preconfiguration is external to this firmware. Then Wi-Fi reachable server; Wi-Fi IP with server blackholed; absent Wi-Fi; SIM absent; registration denied; DNS failure; TLS untrusted/wrong-host/expired certificate; URC inserted into fragmented AT responses. Exercise both-link failure and bounded automatic recovery. Cellular TLS and hardware data transfer remain release gates until recorded on the actual modem firmware.
 7. Two-phase server handshake with valid and invalid request correlation/session IDs. Claim an ERP lease, change network generation before FC10: no frame. Interrupt after possible FC10: retry only result, never physical operation. Test completed UUID replay and expired authorization.
 8. Generate offline events, restart at append/ACK boundaries, reconnect and deduplicate by event ID. Fill the bounded queue: retained unacknowledged records must not be overwritten; controls continue even when event submission fails.
 9. Signed OTA using a test release key: valid image, wrong target/hash/signature/size, truncated stream, changed link, power loss during download/write, unhealthy new application. Confirm rollback and preserved configuration. Do not deploy production keys in tests.

@@ -4,7 +4,7 @@ Requires gcc, openssl, Python ssl, native mbedTLS 3.x built from the IDF source.
 Set IDF_PATH (or ML307_MBED_SOURCE), and ML307_MBED_BUILD to native archives.
 No serial device, PPP, network service, or hardware is used (loopback only).
 """
-import os, pathlib, subprocess, tempfile, ssl, socket, threading, datetime
+import os, pathlib, subprocess, tempfile, ssl, socket, threading, datetime, sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 source=os.getenv('ML307_MBED_SOURCE')
 if not source and os.getenv('IDF_PATH'): source=str(pathlib.Path(os.environ['IDF_PATH'])/'components/mbedtls/mbedtls')
@@ -12,6 +12,7 @@ if not source: raise SystemExit('Set IDF_PATH or ML307_MBED_SOURCE; see docs/CEL
 SRC=pathlib.Path(source)
 BUILD=pathlib.Path(os.getenv('ML307_MBED_BUILD',str(pathlib.Path(tempfile.gettempdir())/'ml307-mbedtls-native')))
 def run(cmd,**kw): return subprocess.run([str(c) for c in cmd],check=True,**kw)
+run([sys.executable, ROOT/'tests/test_ml307_resources.py'])
 with tempfile.TemporaryDirectory(prefix='ml307-tests-') as directory:
  d=pathlib.Path(directory)
  headers={
@@ -24,6 +25,10 @@ with tempfile.TemporaryDirectory(prefix='ml307-tests-') as directory:
  common=['gcc','-std=c11','-D_POSIX_C_SOURCE=200809L','-Wall','-Wextra','-Werror','-g','-I'+str(d),'-I'+str(ROOT/'main')]
  run(common+['-DML307_HOST_TEST',ROOT/'tests/test_ml307_socket.c',ROOT/'main/ml307_socket.c',ROOT/'main/ml307_at.c','-o',d/'socket'])
  run([d/'socket'])
+ run(common+['-DML307_HOST_TEST',ROOT/'tests/test_ml307_pdp.c',ROOT/'main/ml307_socket.c',ROOT/'main/ml307_at.c','-o',d/'pdp'])
+ run([d/'pdp'])
+ run(common+['-DML307_HOST_TEST','-fsanitize=address,undefined','-fno-omit-frame-pointer',ROOT/'tests/test_ml307_pdp.c',ROOT/'main/ml307_socket.c',ROOT/'main/ml307_at.c','-o',d/'pdp-sanitized'])
+ run([d/'pdp-sanitized'])
  if not (BUILD/'library/libmbedtls.a').exists(): raise SystemExit('Build native mbedTLS first; see CELLULAR_TRANSPORT.md')
  run(common+['-I'+str(SRC/'include'),ROOT/'tests/test_ml307_tls_host.c',ROOT/'main/ml307_socket.c',ROOT/'main/ml307_tls.c',BUILD/'library/libmbedtls.a',BUILD/'library/libmbedx509.a',BUILD/'library/libmbedcrypto.a','-lcrypto','-o',d/'tls'])
  def openssl(*args):run(['openssl',*args],cwd=d,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

@@ -26,6 +26,12 @@
 
 字段仅代表配置存储合法范围，**不表示 GPIO/模组/板型能力已获验证**。板级保留脚和安全 UART 元组由网络驱动另行验证。蜂窝 TLS 验证未获证实时必须 fail closed，配置不能绕过。**当前 APN 仅支持缺失/空字符串，即模组已有运营商默认配置；非空 cell_cfg.apn 不受支持，工具生成 init/patch 时明确拒绝。** legacy namespace 中已有非空 APN 仍原样迁移保留，但蜂窝驱动会在任何 UART/worker 动作前返回 ESP_ERR_NOT_SUPPORTED，而不是忽略它后宣称连接成功；可经认证 patch 显式设为空以恢复默认策略。没有擅自猜测 CGDCONT CID、修改最后激活 PDP 或实现 APN user/password，不凭空暗示所有运营商皆可用。
 
+### ML307R UART / PDP 运行时资格
+
+蜂窝驱动固定 **UART2 (`UART_NUM_2`), GPIO11 RX / GPIO12 TX, 115200 8N1 默认**；现有合法波特率范围 **9600–921600** 保留。UART0 调试/烧录，UART1 保留给未来 ADH ISP，不被 ML307R 占用。`cell_cfg.rx/tx` 必须等于 11/12；存储层更宽的 GPIO/baud 范围不代表驱动接受，也不改变实际接线。
+
+空/缺失 APN 只允许读取模块已有配置：每次资格刷新用 `AT+CGACT?` 和无参数 `AT+CGPADDR` 读取全部实际 CID/地址，不假设 CID1。SIM/注册/PS 附着及至少一个 active+有效 IPv4/IPv6 的 PDP 缺一不可；inactive、active_without_address、unknown（解析/查询失败）均不得作为蜂窝候选。CID0 是合法初始 context，不以 0 代表缺失。状态、CID 与地址供遥测/诊断；ERROR/CME ERROR 保留真实错误文本，未知格式 fail closed。不发送 CGACT 激活/去激活、CGATT 写、CGDCONT、APN 或其他 PDP 配置写命令；配置 patch 不是 PDP 自动修复。详见 `CELLULAR_TRANSPORT.md` 和 `tests/test_ml307_resources.py` 的代码/文档一致性检查。实机 PDP/TLS 仍为 NOT_RUN。
+
 本地 HTTP 的 gate 是 `private_lab == 1 AND cell_cfg.enabled == 0`；编译实验 profile 不等于授权。不存在该 flag 的旧设备迁移后保持关闭。HTTP token 是明文 HTTP 的实验性保护，不替代隔离网络/TLS，严禁暴露公网。生产控制走统一远端 `erp_cfg` 身份和双阶段握手。
 
 OTA 验签公钥、可信已安装 release floor、ADH ISP enable **不在普通配置 patch 白名单中**。OTA 策略需编译固定或受控有线 provision；manifest 不能自带可信 key，不下发签名私钥。OTA 不写配置分区。
