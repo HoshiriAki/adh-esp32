@@ -12,7 +12,11 @@
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
 #include "led_status.h"
-#include "nvs.h"
+#include "config_store.h"
+#include "network_manager.h"
+#include "event_journal.h"
+#include "runtime_events.h"
+#include "esp_timer.h"
 
 static const char *TAG = "wifi_link";
 static esp_netif_t *sta;
@@ -21,12 +25,26 @@ static const EventBits_t connected_ip = BIT0;
 static const EventBits_t retry = BIT1;
 static _Atomic uint32_t session;
 static atomic_bool http_ready;
+static atomic_bool radio_active;
+bool wifi_link_radio_active(void) { return atomic_load(&radio_active); }
 static uint32_t sequence;
 static uint32_t previous_address;
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
+    (void)arg;
+    if ((base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) ||
+        (base == IP_EVENT && (id == IP_EVENT_STA_GOT_IP || id == IP_EVENT_STA_LOST_IP))) {
+        char payload[80];
+        int n = snprintf(payload, sizeof payload, "{\"ipAvailable\":%s}",
+            base == IP_EVENT && id == IP_EVENT_STA_GOT_IP ? "true" : "false");
+        esp_err_t event_error = event_journal_submit(RUNTIME_EVENT_WIFI, payload, (size_t)n, esp_timer_get_time()/1000);
+        if (event_error != ESP_OK) ESP_LOGW(TAG, "event staging failed: %d", event_error);
+    }
     if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
+#if CONFIG_CAB_ERP_GATEWAY
+        if (network_manager_transport() != NETWORK_CELLULAR) network_manager_invalidate();
+#endif
         atomic_store(&session, 0);
         xEventGroupClearBits(events, connected_ip);
         if (id == WIFI_EVENT_STA_DISCONNECTED && data) {
@@ -41,6 +59,9 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (first_ip || acquired->ip_info.ip.addr != previous_address) {
             if (++sequence == 0) ++sequence;
             previous_address = acquired->ip_info.ip.addr;
+#if CONFIG_CAB_ERP_GATEWAY
+            if (network_manager_transport() != NETWORK_CELLULAR) network_manager_invalidate();
+#endif
             atomic_store(&session, sequence);
         }
         xEventGroupSetBits(events, connected_ip);
@@ -52,6 +73,9 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             led_status_post(LED_WIFI_IP);
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
+#if CONFIG_CAB_ERP_GATEWAY
+        if (network_manager_transport() != NETWORK_CELLULAR) network_manager_invalidate();
+#endif
         atomic_store(&session, 0);
         xEventGroupClearBits(events, connected_ip);
         ESP_LOGW(TAG, "WIFI_IP=unavailable");
@@ -76,6 +100,13 @@ static void reconnect_task(void *arg)
 uint32_t wifi_link_session(void)
 {
     return atomic_load(&session);
+}
+
+bool wifi_link_rssi(int *rssi)
+{
+    wifi_ap_record_t ap;
+    if (!rssi || !wifi_link_session() || esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return false;
+    *rssi = ap.rssi; return true;
 }
 
 bool wifi_link_has_ip(void)
@@ -109,16 +140,12 @@ void wifi_link_publish_http(void)
 
 esp_err_t wifi_link_start(void)
 {
-    nvs_handle_t config;
-    esp_err_t error = nvs_open_from_partition("gateway_cfg", "wifi_cfg", NVS_READONLY, &config);
-    if (error != ESP_OK) return error;
     char ssid[33] = {0};
     char password[65] = {0};
     size_t ssid_len = sizeof ssid;
     size_t password_len = sizeof password;
-    error = nvs_get_str(config, "ssid", ssid, &ssid_len);
-    if (error == ESP_OK) error = nvs_get_str(config, "password", password, &password_len);
-    nvs_close(config);
+    esp_err_t error = config_store_get_str("wifi_cfg", "ssid", ssid, &ssid_len);
+    if (error == ESP_OK) error = config_store_get_str("wifi_cfg", "password", password, &password_len);
     if (error != ESP_OK) return error;
     if (ssid_len < 2 || ssid_len > 33 || password_len < 9 || password_len > 64) {
         return ESP_ERR_INVALID_ARG;
@@ -154,6 +181,16 @@ esp_err_t wifi_link_start(void)
     if (error != ESP_OK) return error;
     error = esp_wifi_start();
     if (error != ESP_OK) return error;
+    atomic_store(&radio_active, true);
+    /* The shared DRBG may reseed from WiFi RF entropy only with modem sleep
+     * explicitly disabled. Merely having called start() is not sufficient. */
+    error = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "Cannot guarantee awake WiFi entropy (power-save=%d)", error);
+        /* RF really started: keep true. Main MUST abort network startup on this
+         * error+active combination, never relabel RF-off or enable SAR entropy. */
+        return error;
+    }
     return xTaskCreate(reconnect_task, "wifi_reconnect", 3072, NULL, 3, NULL) == pdPASS
         ? ESP_OK : ESP_ERR_NO_MEM;
 }

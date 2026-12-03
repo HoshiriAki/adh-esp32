@@ -1,0 +1,10 @@
+# Opt-in overlay; inspect actual board flash with a read-only tool first.
+# Minimum 8 MiB required by partitions.ota.csv. Does not assert N16R8/PSRAM.
+# Resolve inherited flash size choices in a clean sdkconfig when enabling.
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.ota.csv"
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# RSA is enabled by the IDF mbedTLS configuration (no MBEDTLS_RSA_C Kconfig symbol).
+CONFIG_MBEDTLS_PEM_PARSE_C=y
+# No secure-boot/flash-encryption/anti-rollback eFuse settings are enabled here.

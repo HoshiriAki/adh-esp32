@@ -10,6 +10,6 @@ menu "ESP32-002 cabinet maintenance"
         bool "Enable the authenticated ERP HTTPS gateway over HX118"
         default n
         help
-            Uses the separately provisioned ERP gateway credential and a
-            qualified E100 controller. Local HTTP remains a separate option.
+            Uses the single remote server identity and a qualified E100
+            controller. Local HTTP remains a separate lab-only identity.
 endmenu

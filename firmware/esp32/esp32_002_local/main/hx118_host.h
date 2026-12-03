@@ -34,3 +34,13 @@ esp_err_t hx118_exchange_at_generation(const uint8_t *tx, size_t tx_len,
                                        uint8_t *rx, size_t rx_cap, size_t *rx_len,
                                        uint32_t timeout_ms, bool *possibly_sent,
                                        uint32_t required_generation);
+/* Final guard runs under the USB session lock immediately before submission.
+ * Callback must be bounded/nonblocking. False before submission means not sent.
+ * Network/lease invalidation after submission does not erase valid ACK evidence;
+ * transport failure without a verified ACK is ambiguous (possibly_sent=true).
+ * Authorization linearizes at this final guard, not at the physical UART edge. */
+esp_err_t hx118_exchange_at_generation_guarded(const uint8_t *tx, size_t tx_len,
+                                       uint8_t *rx, size_t rx_cap, size_t *rx_len,
+                                       uint32_t timeout_ms, bool *possibly_sent,
+                                       uint32_t required_generation,
+                                       bool (*may_send)(const void *), const void *context);

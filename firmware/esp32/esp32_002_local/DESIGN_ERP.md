@@ -1,5 +1,7 @@
 # ESP32-002 · ERP + HX118 柜机网关
 
+> 历史基线与现场记录：本文保留 2026-12-03 原 ERP 语义和现场证据。重构后的构建、Schema 2、统一会话世代、UUID 历史和双槽迁移以[当前 README](README.md)、[架构](docs/ARCHITECTURE.md)、[协议](docs/DEVICE_PROTOCOL_V1.md)、[OTA 设计](docs/OTA_DESIGN.md)为准。不要使用本文旧单 OTA 分区步骤或旧全分区配置生成命令更新新运行时；默认 `idf.py flash` 对新大应用不安全。
+
 ERP 自提和归还共用一条开柜链路。ERP 负责校验取还码、分配格口及处理库存。ESP32 负责校验柜板、执行一次单格控制并回报结果。本地维护网页与 ERP 可独立启用，共用柜板驱动和 Modbus 事务锁。
 
 ```text

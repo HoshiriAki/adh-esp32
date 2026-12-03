@@ -1,7 +1,7 @@
 #include "erp_gateway.h"
-#include "erp_https.h"
+#include "network_manager.h"
 #include "cJSON.h"
-#include "nvs.h"
+#include "config_store.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -47,21 +47,16 @@ esp_err_t erp_gateway_init(void)
 {
     configured = false;
     memset(authorization, 0, sizeof authorization);
-    nvs_handle_t handle;
-    esp_err_t error = nvs_open_from_partition("gateway_cfg", "erp_cfg", NVS_READONLY, &handle);
-    if (error != ESP_OK) return error;
-
     size_t size = sizeof base_url;
-    error = nvs_get_str(handle, "base_url", base_url, &size);
+    esp_err_t error = config_store_get_str("erp_cfg", "base_url", base_url, &size);
     if (error == ESP_OK) {
         size = sizeof site_id;
-        error = nvs_get_str(handle, "site_id", site_id, &size);
+        error = config_store_get_str("erp_cfg", "site_id", site_id, &size);
     }
     if (error == ESP_OK) {
         size = sizeof authorization - 7;
-        error = nvs_get_str(handle, "token", authorization + 7, &size);
+        error = config_store_get_str("erp_cfg", "token", authorization + 7, &size);
     }
-    nvs_close(handle);
     if (error != ESP_OK) return error;
 
     if (!valid_host_url(base_url) || !valid_site(site_id) || !authorization[7]) return ESP_ERR_INVALID_ARG;
@@ -209,7 +204,7 @@ static esp_err_t post(const char *suffix, const char *json, char response[RESPON
     int size = snprintf(url, sizeof url, "%s/api/lockers/gateway/%s/%s", base_url, site_id, suffix);
     if (size < 0 || size >= (int)sizeof url) return ESP_ERR_INVALID_SIZE;
     int status;
-    esp_err_t error = https_post(url, json, authorization, response, RESPONSE_CAPACITY, &status);
+    esp_err_t error = network_manager_post(url, json, authorization, response, RESPONSE_CAPACITY, &status);
     if (error != ESP_OK) return error;
     return status == 200 ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
@@ -220,21 +215,25 @@ esp_err_t erp_gateway_poll(erp_gateway_command_t *command, bool *available)
     if (!command || !available) return ESP_ERR_INVALID_ARG;
     *available = false;
     memset(command, 0, sizeof *command);
+    /* Wire client only: session/physical authorization belongs to ERP worker. */
+    const uint32_t generation = network_manager_generation();
     char response[RESPONSE_CAPACITY];
     esp_err_t error = post("poll", "{}", response);
     if (error != ESP_OK) return error;
 
     cJSON *document = parse_response(response);
     const cJSON *item = unique_member(document, "command");
-    if (cJSON_IsNull(item)) {
+    if (cJSON_IsNull(item) && network_manager_is_current(generation)) {
         error = ESP_OK;
-    } else if (decode_command(item, command)) {
+    } else if (decode_command(item, command) && network_manager_is_current(generation)) {
+        command->generation = generation;
         *available = true;
         error = ESP_OK;
     } else {
         error = ESP_ERR_INVALID_RESPONSE;
     }
     cJSON_Delete(document);
+    if (error != ESP_OK) network_manager_server_result(generation, false);
     return error;
 }
 
@@ -261,4 +260,23 @@ esp_err_t erp_gateway_report(const char *id, erp_gateway_outcome_t outcome)
     bool received = terminal && member_equals(operation, "id", id);
     cJSON_Delete(document);
     return received ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+}
+
+const char *erp_gateway_origin(void) { return configured ? base_url : NULL; }
+const char *erp_gateway_authorization(void) { return configured ? authorization : NULL; }
+esp_err_t erp_gateway_device_post(const char *operation, const char *json, char *response, unsigned capacity)
+{
+    return erp_gateway_device_post_via(operation, json, response, capacity, network_manager_post);
+}
+esp_err_t erp_gateway_device_post_via(const char *operation, const char *json, char *response, unsigned capacity, network_post_fn transport)
+{
+    if (!configured || !operation) return ESP_ERR_INVALID_STATE;
+    for (const char *p = operation; *p; ++p) if (!ascii_alphanumeric(*p) && *p != '/' && *p != '-') return ESP_ERR_INVALID_ARG;
+    char url[256];
+    int n = snprintf(url, sizeof url, "%s/api/device/v1/%s", base_url, operation);
+    if (n < 0 || n >= (int)sizeof url) return ESP_ERR_INVALID_SIZE;
+    int status = 0;
+    if (!transport) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = transport(url, json, authorization, response, capacity, &status);
+    return err != ESP_OK ? err : status == 200 ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }

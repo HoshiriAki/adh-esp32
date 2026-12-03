@@ -1,0 +1,35 @@
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "esp_err.h"
+
+typedef enum { NETWORK_NONE, NETWORK_WIFI, NETWORK_CELLULAR } network_transport_t;
+typedef enum { NETWORK_INITIALIZING, NETWORK_WIFI_CONNECTING, NETWORK_WIFI_ONLINE,
+    NETWORK_CELLULAR_CONNECTING, NETWORK_CELLULAR_ONLINE, NETWORK_SERVER_HANDSHAKE,
+    NETWORK_SERVER_READY, NETWORK_UNAVAILABLE, NETWORK_RECOVERING } network_state_t;
+network_state_t network_manager_state(void);
+void network_manager_handshaking(void);
+/* Candidate IP is insufficient. Call only AFTER a separate authenticated,
+ * full application handshake over WiFi succeeds. Active cellular stays intact
+ * until then. Production cellular is blocked; no speculative cutback occurs. */
+void network_manager_confirm_wifi_recovery(void);
+bool network_manager_wifi_recovery_due(void);
+void network_manager_defer_wifi_recovery(void);
+/* One network worker owns route selection; invalidate may run in the Wi-Fi event task. */
+void network_manager_invalidate(void);
+uint32_t network_manager_generation(void);
+bool network_manager_is_current(uint32_t generation);
+network_transport_t network_manager_transport(void);
+/* IP/registration only selects a candidate. It does NOT mean server online. */
+void network_manager_refresh(void);
+esp_err_t network_manager_post(const char *url, const char *json, const char *authorization,
+                               char *response, size_t capacity, int *status);
+/* A platform adapter may bind a CERTIFICATE + HOSTNAME verified AT HTTPS
+ * transport. Never bind a mere registered modem or insecure HTTP implementation.
+ * post is not retried automatically: the caller controls idempotency. */
+typedef esp_err_t (*network_post_fn)(const char *, const char *, const char *, char *, size_t, int *);
+void network_manager_set_cell_transport(network_post_fn post, bool (*available)(void));
+/* Only a validated application response establishes server reachability. */
+void network_manager_server_result(uint32_t generation, bool authenticated);
+bool network_manager_server_online(void);

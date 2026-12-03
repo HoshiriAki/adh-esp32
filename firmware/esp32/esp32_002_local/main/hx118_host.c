@@ -1,5 +1,7 @@
 #include "hx118_host.h"
 #include "hx118_receive.h"
+#include "event_journal.h"
+#include "runtime_events.h"
 
 #include <stdatomic.h>
 #include <stdio.h>
@@ -258,6 +260,10 @@ static void maintain_connection(void *ctx)
         xSemaphoreGive(session_lock);
         // Publish only after the transport lock is available to the first identity read.
         atomic_store(&session_generation, next_generation);
+        const char attached[] = "{\"connected\":true}";
+        esp_err_t event_error = event_journal_submit(RUNTIME_EVENT_ADH_LINK, attached,
+                                                    sizeof attached - 1, esp_timer_get_time() / 1000);
+        if (event_error != ESP_OK) ESP_LOGW(TAG, "USB event not staged: %s", esp_err_to_name(event_error));
 
         while (!atomic_load(&disconnected)) {
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -268,6 +274,10 @@ static void maintain_connection(void *ctx)
         device = NULL;
         xSemaphoreGive(session_lock);
         ESP_LOGW(TAG, "HX118 USB disconnected");
+        const char detached[] = "{\"connected\":false}";
+        event_error = event_journal_submit(RUNTIME_EVENT_ADH_LINK, detached,
+                                           sizeof detached - 1, esp_timer_get_time() / 1000);
+        if (event_error != ESP_OK) ESP_LOGW(TAG, "USB event not staged: %s", esp_err_to_name(event_error));
     }
 }
 
@@ -435,10 +445,11 @@ static esp_err_t receive_frame(const uint8_t *tx, uint8_t *frame,
     }
 }
 
-esp_err_t hx118_exchange_at_generation(const uint8_t *tx, size_t tx_len,
+esp_err_t hx118_exchange_at_generation_guarded(const uint8_t *tx, size_t tx_len,
                                        uint8_t *rx, size_t rx_cap, size_t *rx_len,
                                        uint32_t timeout_ms, bool *possibly_sent,
-                                       uint32_t required_generation)
+                                       uint32_t required_generation,
+                                       bool (*may_send)(const void *), const void *context)
 {
     if (rx_len != NULL) {
         *rx_len = 0;
@@ -477,6 +488,11 @@ esp_err_t hx118_exchange_at_generation(const uint8_t *tx, size_t tx_len,
 
     int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
     uint32_t tx_timeout = timeout_ms < USB_TX_TIMEOUT_MS ? timeout_ms : USB_TX_TIMEOUT_MS;
+    /* Submission authorization linearizes here, while owning the transport.
+     * No waiting/logging between the final guard and this single USB submission.
+     * Later invalidation cannot retract a physical transfer; never retry it. */
+    if (hx118_host_generation() != current_generation ||
+        (may_send && !may_send(context))) goto done;
     *possibly_sent = true;
     err = cdc_acm_host_data_tx_blocking(device, tx, tx_len, tx_timeout);
     if (err != ESP_OK) {
@@ -498,6 +514,11 @@ esp_err_t hx118_exchange_at_generation(const uint8_t *tx, size_t tx_len,
         *rx_len = used < rx_cap ? used : rx_cap;
         memcpy(rx, frame, *rx_len);
     }
+    /* Authorization was consumed at submission. A later network/lease change
+     * does not erase ACK evidence; only USB-session continuity is checked here. */
+    if (err == ESP_OK && hx118_host_generation() != current_generation) {
+        err = ESP_ERR_INVALID_STATE;
+    }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Modbus RX: %s", esp_err_to_name(err));
         if (!atomic_load(&disconnected)) {
@@ -508,6 +529,16 @@ esp_err_t hx118_exchange_at_generation(const uint8_t *tx, size_t tx_len,
 done:
     xSemaphoreGive(session_lock);
     return err;
+}
+
+esp_err_t hx118_exchange_at_generation(const uint8_t *tx, size_t tx_len,
+                                       uint8_t *rx, size_t rx_cap, size_t *rx_len,
+                                       uint32_t timeout_ms, bool *possibly_sent,
+                                       uint32_t required_generation)
+{
+    return hx118_exchange_at_generation_guarded(tx, tx_len, rx, rx_cap, rx_len,
+                                               timeout_ms, possibly_sent,
+                                               required_generation, NULL, NULL);
 }
 
 esp_err_t hx118_exchange(const uint8_t *tx, size_t tx_len, uint8_t *rx,

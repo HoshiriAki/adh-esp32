@@ -2,7 +2,10 @@
 #include "hx118_host.h"
 #include "led_status.h"
 #include "modbus_rtu.h"
-#include "wifi_link.h"
+#include "event_journal.h"
+#include "runtime_events.h"
+#include <stdio.h>
+#include <string.h>
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -20,6 +23,7 @@ static const char *TAG = "adh_e100";
 static SemaphoreHandle_t s_bus;
 static portMUX_TYPE s_status_lock = portMUX_INITIALIZER_UNLOCKED;
 static adh_local_status_t s_status;
+static adh_local_operation_status_t s_operation;
 static uint32_t s_identity_generation;
 static int64_t s_next_open_us;
 
@@ -40,6 +44,8 @@ static void record_identity(uint32_t generation, const rtu_identity_t *identity)
 {
     bool qualified = identity && rtu_is_e100_identity(identity);
     portENTER_CRITICAL(&s_status_lock);
+    bool changed = s_identity_generation != generation ||
+                   s_status.online != (identity != NULL) || s_status.qualified != qualified;
     s_identity_generation = generation;
     s_status.online = identity != NULL;
     s_status.qualified = qualified;
@@ -47,6 +53,15 @@ static void record_identity(uint32_t generation, const rtu_identity_t *identity)
     s_status.model_code = identity ? identity->model_code : 0;
     s_status.capability = identity ? identity->capability : 0;
     portEXIT_CRITICAL(&s_status_lock);
+    if (changed) {
+        char payload[96];
+        int size = snprintf(payload, sizeof payload, "{\"online\":%s,\"qualified\":%s,\"usb_generation\":%lu}",
+                            identity ? "true" : "false", qualified ? "true" : "false",
+                            (unsigned long)generation);
+        esp_err_t error = event_journal_submit(RUNTIME_EVENT_ADH_IDENTITY, payload,
+                                              (size_t)size, esp_timer_get_time() / 1000);
+        if (error != ESP_OK) ESP_LOGW(TAG, "Identity event not staged: %s", esp_err_to_name(error));
+    }
 }
 
 void adh_local_status(adh_local_status_t *out)
@@ -59,6 +74,14 @@ void adh_local_status(adh_local_status_t *out)
     if (!generation || generation != s_identity_generation) {
         *out = (adh_local_status_t){.busy = out->busy};
     }
+    portEXIT_CRITICAL(&s_status_lock);
+}
+
+void adh_local_operation_status(adh_local_operation_status_t *out)
+{
+    if (!out) return;
+    portENTER_CRITICAL(&s_status_lock);
+    *out = s_operation;
     portEXIT_CRITICAL(&s_status_lock);
 }
 
@@ -135,17 +158,39 @@ esp_err_t adh_local_start(void)
     return ESP_OK;
 }
 
+esp_err_t adh_local_maintenance_acquire(void)
+{
+    if (!s_bus || xSemaphoreTake(s_bus, 0) != pdTRUE) return ESP_ERR_INVALID_STATE;
+    adh_local_status_t status;
+    adh_local_status(&status);
+    if (status.busy) {
+        xSemaphoreGive(s_bus);
+        return ESP_ERR_INVALID_STATE;
+    }
+    set_transaction_busy(true, false);
+    return ESP_OK;
+}
+
+void adh_local_maintenance_release(void)
+{
+    record_identity(0, NULL);
+    set_transaction_busy(false, false);
+    xSemaphoreGive(s_bus);
+}
+
 static adh_open_result_t send_e100(const uint8_t request[RTU_E100_REQUEST_SIZE],
-                                 uint32_t generation, bool *possibly_sent)
+                                 uint32_t generation, bool *possibly_sent,
+                                 bool (*may_send)(const void *), const void *context)
 {
     uint8_t reply[RTU_E100_ACK_SIZE];
     size_t length = 0;
     // Once this call starts submitting FC10, a transport failure is ambiguous.
     // In particular, loss of its ACK must never cause another FC10.
-    esp_err_t error = hx118_exchange_at_generation(request, RTU_E100_REQUEST_SIZE,
+    esp_err_t error = hx118_exchange_at_generation_guarded(request, RTU_E100_REQUEST_SIZE,
                                                    reply, sizeof reply, &length,
                                                    RTU_TIMEOUT_MS,
-                                                   possibly_sent, generation);
+                                                   possibly_sent, generation,
+                                                   may_send, context);
     if (error != ESP_OK) {
         ESP_LOGW(TAG, "FC10 exchange: %s", esp_err_to_name(error));
         return *possibly_sent ? ADH_OPEN_UNKNOWN : ADH_OPEN_NOT_SENT;
@@ -173,13 +218,13 @@ static adh_open_result_t send_e100(const uint8_t request[RTU_E100_REQUEST_SIZE],
     return ADH_OPEN_UNKNOWN;
 }
 
-adh_open_result_t adh_open_e100_if(uint8_t row, uint8_t column,
+static adh_open_result_t adh_open_e100_impl(uint8_t row, uint8_t column,
                                   bool (*may_send)(const void *), const void *context)
 {
     uint8_t request[RTU_E100_REQUEST_SIZE];
     uint32_t generation = hx118_host_generation();
     if (!rtu_make_e100_request(row, column, request) || !s_bus ||
-        !generation || !wifi_link_has_ip()) {
+        !generation) {
         return ADH_OPEN_NOT_SENT;
     }
     if (xSemaphoreTake(s_bus, 0) != pdTRUE) {
@@ -197,12 +242,35 @@ adh_open_result_t adh_open_e100_if(uint8_t row, uint8_t column,
     set_transaction_busy(true, false);
     bool possibly_sent = false;
     adh_open_result_t result = ADH_OPEN_NOT_SENT;
-    if (verify_identity(generation) && wifi_link_has_ip() &&
-        (!may_send || may_send(context))) {
-        result = send_e100(request, generation, &possibly_sent);
+    if (verify_identity(generation) && (!may_send || may_send(context))) {
+        result = send_e100(request, generation, &possibly_sent, may_send, context);
     }
     set_transaction_busy(false, possibly_sent);
     xSemaphoreGive(s_bus);
+    return result;
+}
+
+adh_open_result_t adh_open_e100_if(uint8_t row, uint8_t column,
+                                 bool (*may_send)(const void *), const void *context)
+{
+    adh_open_result_t result = adh_open_e100_impl(row, column, may_send, context);
+    // Record every completed attempt, including preflight/early refusals. This
+    // observation never retries control and never synchronously writes flash.
+    portENTER_CRITICAL(&s_status_lock);
+    uint32_t unknown_count = s_operation.unknown_count;
+    if (result == ADH_OPEN_UNKNOWN && unknown_count != UINT32_MAX) ++unknown_count;
+    uint64_t uptime_ms = (uint64_t)(esp_timer_get_time() / 1000);
+    s_operation = (adh_local_operation_status_t){.available = true,
+        .row = row, .column = column, .result = result,
+        .uptime_ms = uptime_ms, .unknown_count = unknown_count};
+    portEXIT_CRITICAL(&s_status_lock);
+    static const char *const outcomes[] = {"accepted", "not_sent", "unknown", "busy", "rejected"};
+    char payload[96];
+    int size = snprintf(payload, sizeof payload, "{\"row\":%u,\"column\":%u,\"outcome\":\"%s\",\"mechanical_confirmed\":false}",
+                        row, column, outcomes[result]);
+    esp_err_t error = event_journal_submit(RUNTIME_EVENT_OPERATION, payload, (size_t)size,
+                                          uptime_ms);
+    if (error != ESP_OK) ESP_LOGW(TAG, "Operation event not staged: %s", esp_err_to_name(error));
     return result;
 }
 

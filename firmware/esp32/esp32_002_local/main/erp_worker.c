@@ -1,6 +1,7 @@
 #include "erp_worker.h"
 
 #include <string.h>
+#include <time.h>
 
 #include "adh_local.h"
 #include "erp_gateway.h"
@@ -11,19 +12,27 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "wifi_link.h"
+#include "network_manager.h"
+#include "server_session.h"
+#include "ml307_at.h"
+#include "telemetry.h"
+#include "ota_service.h"
 
 static const char *const TAG = "erp_worker";
 static bool started;
 static erp_journal_t journal;
+static bool session_configured;
+static bool activated;
+static TaskHandle_t worker_handle;
 
 static bool clock_ready(void)
 {
     static bool sntp_started;
     static bool synchronized;
     static int64_t try_start_at;
-    if (synchronized) return true;
+    if (synchronized || time(NULL) >= 1735689600) return true; /* valid RTC/platform/registered-cell clock */
     const int64_t now = esp_timer_get_time();
-    if (!sntp_started && now >= try_start_at) {
+    if (!sntp_started && wifi_link_has_ip() && now >= try_start_at) {
         const esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("ntp.aliyun.com");
         esp_err_t error = esp_netif_sntp_init(&config);
         sntp_started = error == ESP_OK;
@@ -51,13 +60,15 @@ static esp_err_t persist(const erp_journal_t *candidate)
 
 typedef struct {
     const erp_gateway_command_t *command;
-    uint32_t wifi_session;
+    uint32_t generation;
 } claim_guard_t;
 
 static bool may_send(const void *context)
 {
     const claim_guard_t *guard = context;
-    return guard->wifi_session == wifi_link_session() &&
+    return guard->command && guard->command->generation == guard->generation &&
+        network_manager_is_current(guard->generation) &&
+        server_session_command_allowed(guard->generation) &&
         erp_gateway_command_is_current(guard->command);
 }
 
@@ -78,9 +89,13 @@ static erp_gateway_outcome_t outcome_for(adh_open_result_t outcome)
 
 static esp_err_t execute(const erp_gateway_command_t *command, uint32_t wifi_session)
 {
-    // Settle a repeated UUID from the journal, even if its lease changed.
-    if (strcmp(command->id, journal.id) == 0) {
-        (void)erp_gateway_report(journal.id, journal.outcome);
+    // A completed/unknown UUID stays spent across later claims and reboots.
+    // Changed expiry is a protocol violation, never renewed actuation authority.
+    erp_journal_t previous;
+    if (erp_journal_find(command->id, &previous)) {
+        if (command->expires_at_ms != previous.expires_at_ms)
+            ESP_LOGW(TAG, "Rejecting changed expiry for retained command UUID");
+        (void)erp_gateway_report(previous.id, previous.outcome);
         return ESP_OK;
     }
     // The server leases are assigned in claim order. Retain the watermark after
@@ -89,7 +104,7 @@ static esp_err_t execute(const erp_gateway_command_t *command, uint32_t wifi_ses
         (void)erp_gateway_report(command->id, ERP_GATEWAY_UNKNOWN);
         return ESP_OK;
     }
-    const claim_guard_t guard = {.command = command, .wifi_session = wifi_session};
+    const claim_guard_t guard = {.command = command, .generation = wifi_session};
     if (!may_send(&guard)) {
         (void)erp_gateway_report(command->id, ERP_GATEWAY_NOT_SENT);
         return ESP_OK;
@@ -126,18 +141,25 @@ static void report_pending(void)
 static void worker(void *arg)
 {
     (void)arg;
+    /* Task allocation can be health-tested, but no remote/physical workflow
+     * begins until main confirms this boot and explicitly activates us. */
+    while (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) == 0) {}
     esp_err_t previous_poll = ESP_ERR_NOT_FINISHED;
     for (;;) {
-        const uint32_t wifi_session = wifi_link_session();
-        if (wifi_session && clock_ready()) {
+        network_manager_refresh();
+        const uint32_t wifi_session = network_manager_generation();
+        if (network_manager_is_current(wifi_session) && clock_ready()) {
+            adh_local_status_t cabinet;
+            adh_local_status(&cabinet);
+            /* A server session never depends on ADH availability. Phase one runs
+             * early and phase two honestly reports even an absent cabinet. */
+            if (session_configured) (void)server_session_tick(cabinet.online, cabinet.qualified, cabinet.busy);
             if (journal.pending) {
                 // Receipt delivery must survive cabinet disappearance, including after reboot.
                 report_pending();
             } else {
-                adh_local_status_t cabinet;
-                adh_local_status(&cabinet);
-                if (cabinet.online && cabinet.qualified && !cabinet.busy &&
-                    wifi_session == wifi_link_session()) {
+                if (session_configured && (server_session_ready() || server_session_legacy_mode()) &&
+                    cabinet.online && cabinet.qualified && !cabinet.busy && network_manager_is_current(wifi_session)) {
                     erp_gateway_command_t command;
                     bool available;
                     esp_err_t error = erp_gateway_poll(&command, &available);
@@ -145,6 +167,7 @@ static void worker(void *arg)
                         ESP_LOGI(TAG, "ERP poll: %s", esp_err_to_name(error));
                         previous_poll = error;
                     }
+                    if (error == ESP_OK) server_session_legacy_response(wifi_session);
                     if (error == ESP_OK && available) {
                         if (execute(&command, wifi_session) != ESP_OK) {
                             ESP_LOGE(TAG, "ERP worker stopped after an uncommitted claim");
@@ -156,6 +179,10 @@ static void worker(void *arg)
                 }
             }
         }
+        if (server_session_ready() && !journal.pending) {
+            (void)telemetry_upload_one();
+            ota_service_tick();
+        }
         vTaskDelay(pdMS_TO_TICKS(2500));
     }
 }
@@ -166,7 +193,20 @@ esp_err_t erp_worker_start(void)
     esp_err_t error = erp_gateway_init();
     if (error == ESP_OK) error = erp_journal_load(&journal);
     if (error != ESP_OK) return error;
-    if (xTaskCreate(worker, "erp_worker", 8192, NULL, 3, NULL) != pdPASS) return ESP_ERR_NO_MEM;
+    error = server_session_init();
+    session_configured = error == ESP_OK;
+    if (!session_configured) ESP_LOGE(TAG, "Session configuration blocked (receipts only): %s", esp_err_to_name(error));
+    error = ml307_at_start();
+    if (error != ESP_OK) ESP_LOGE(TAG, "Cellular start blocked: %s", esp_err_to_name(error));
+    if (xTaskCreate(worker, "erp_worker", 12288, NULL, 3, &worker_handle) != pdPASS) return ESP_ERR_NO_MEM;
     started = true;
+    return ESP_OK;
+}
+
+esp_err_t erp_worker_activate(void)
+{
+    if (!started || !worker_handle || activated) return ESP_ERR_INVALID_STATE;
+    activated = true;
+    xTaskNotifyGive(worker_handle);
     return ESP_OK;
 }

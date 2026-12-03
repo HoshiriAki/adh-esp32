@@ -1,91 +1,95 @@
-# ESP32-002 · ADH814E Local Control
+# ADH / ESP32 · Independent Communication and Control Terminal
 
-同一个私有 2.4 GHz Wi-Fi 下，用浏览器维护 40 格柜机。ESP32-S3 通过原生 USB Host 和 HX118 与 ADH814E 通信。工程独立于 ERP 网关，首次启动和浏览器访问不触发开门。
+基于已验证的 HX118、ADH E100、ERP Worker/Journal 和本地维护实现扩展，不另造控制链路。ESP32-S3 通过 USB Host → HX118 → RS-485 与 ADH814E 通信；服务器通信是核心，局域网维护仅用于受控实验。
 
-实现基线为 [Issue #6 ESP32-002](https://github.com/HoshiriAki/adh-esp32/issues/6#issuecomment-7349837226)。USB CDC/VCP 结构来自 [PR #8](https://github.com/HoshiriAki/adh-esp32/pull/8) 和其引用的 [Espressif VCP 示例](https://github.com/espressif/esp-idf/tree/v5.4.1/examples/peripherals/usb/host/cdc/cdc_acm_vcp)，控制帧依据 [E100](https://github.com/HoshiriAki/adh-esp32/issues/1#issuecomment-7315306032) 和 [PR #9](https://github.com/HoshiriAki/adh-esp32/pull/9)。GPIO48 保留 [Wi-Fi 得到 IP 后的红绿蓝紫序列](https://github.com/HoshiriAki/adh-esp32/issues/6#issuecomment-7349437452)。
+**实现不等于整机验收**：蜂窝安全 HTTPS、真实 ADH ISP、实板 OTA 断电回滚、Flash 容量及 LAN 抓包仍有外部验收条件。缺少协议或安全证据的路径拒绝执行，不伪造成功。历史现场验收不能证明当前改动已硬件通过。
 
-## HX118 识别和台架接线
+## 工程入口
 
-1. 用电脑记录 HX118 的 VID/PID，或采用可与实际 ADH 通信记录对应的历史枚举证据。只有 VID/PID 时，可用 ESP32 的描述符探测模式读取接口号及端点。Mac 同时连接 YN038 USB1 时，要按物理端口区别两台设备，板载 CH340 也可能使用相同 VID/PID。
-2. 断电，使用短的 USB-A 母座 breakout。将 D− 接 YN038 GPIO19，将 D+ 接 GPIO20，GND 接 YN038 GND。HX118 插入该母座，其 VBUS 由独立稳压、有过流保护的限流 5 V 电源供给，电源负端与 breakout GND 相连。数据对尽量短并成对布线。
-3. YN038 USB1（板背 USB_UART）保留接电脑，给 ESP32 供电和提供 115200 串口日志。YN038 USB2 插座保持空置。USB2 的 CC1/CC2 为下拉，VBUS 经 D2 输入，普通 Type-C 转接头不能提供经过验证的主机角色及 VBUS。勿将 VBUS 接 GPIO 或并联两个 5 V 电源。
-4. HX118 的 RS-485 端按已经核对的端子 A/B 接原控制板，地线依照原台架与适配器隔离结构。ADH 独立供电，首次只读身份测试应断开锁具负载和其他 RS-485 主站。上电后在 USB 母座确认 VBUS 约 5 V。静态电压、枚举、方向控制和拔插均在实物上验收。
+- [交付范围、证据要求和未完成外部条件](docs/DELIVERY_STATUS.md)
+- [可运行 HTTPS 模拟服务器及真实 socket 测试](docs/MOCK_SERVER.md)
 
-此配置只支持直接连接单个 VCP，USB Hub 已关闭。实测 VID/PID/接口号由现场写入私有 NVS，构建不内置默认配对。驱动仅在支持且命中已配置身份时打开设备，若未匹配，应保留只查看状态的模式。RS-485 写操作需要实际验证自动方向切换。
+- [模块、状态所有权与复用关系](docs/ARCHITECTURE.md)
+- [服务器配套协议](docs/DEVICE_PROTOCOL_V1.md)
+- [配置初始化、迁移及认证增量更新](docs/CONFIGURATION.md)
+- [事件日志、满载策略及持久化窗口](docs/EVENT_JOURNAL.md)
+- [签名 OTA、分区迁移及 ISP 边界](docs/OTA_DESIGN.md)
+- [接线、实物故障注入与 LAN 抓包验收](docs/HARDWARE_VALIDATION.md)
+- [原 ERP 接口和历史现场验收](DESIGN_ERP.md)（其中分区/配置步骤为历史记录）
 
-## 构建与本地配置
+## 构建
 
-使用 ESP-IDF 5.5.6，目标为 ESP32-S3。板型 YN038，Flash 16 MB，DIO 40 MHz。使用新构建配置生成两个独立版本：
-
-```sh
-idf.py -B build-default -D SDKCONFIG=sdkconfig.default-build build
-idf.py -B build-lab -D SDKCONFIG=sdkconfig.lab-build \
-  -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.lab.defaults' build
-```
-
-实验构建显式启用 `CONFIG_CAB_LOCAL_CONTROL_LAB`。默认构建关闭局域网服务。请在私有实验 Wi-Fi 使用 HTTP，维护 Token 会经该局域网传输。Wi-Fi 只使用 STA，加入指定网络后由 DHCP 获取 IPv4，不需要公网、SNTP、ML307R 或 ERP。
-
-在已激活的 ESP-IDF 环境中运行以下命令，将占位值替换为实际识别结果。用于单独验证 Wi-Fi 和网页时，将三个 USB 参数替换为 `--without-hx118`。
+使用精确 **ESP-IDF 5.5.6**，目标 ESP32-S3。在已激活环境中运行，构建产物放工程外：
 
 ```sh
-python tools/make_local_nvs.py --output-dir private \
-  --usb-vid "$HX118_VID" --usb-pid "$HX118_PID" --usb-interface "$HX118_INTERFACE"
+python tools/build_matrix.py --output-dir /absolute/private-builds/adh-runtime --variant all
 ```
 
-已有 VID/PID、接口尚待确认时，传入 `--probe-hx118 --usb-vid "$HX118_VID" --usb-pid "$HX118_PID"` 并省略接口参数。此模式将设备、接口和端点描述符写到串口；认证后的网页在 HX118 USB 一栏也显示本次启动最近一次枚举的 VID/PID、接口和端点。它只进行 USB 枚举，不打开 VCP，柜板 Modbus 通信保持禁用。确认接口后，重新生成带完整三元组的 NVS。
+| 配置 | 业务 | 本地 HTTP |
+|---|---|---|
+| production | 严格服务器会话与 ERP | 不编译 |
+| erp | 严格服务器会话与 ERP | 不编译 |
+| lab | 本地维护 | 需私有实验网显式开关 |
+| combined | 服务器与受控维护 | 需私有实验网显式开关 |
 
-脚本读取 SSID 和 WPA2 密码，并生成每次独立的 256 位随机维护 Token。输出目录只供本机用户读取。凭据、Token 文件和私有镜像不得提交。写入 `0x110000` 会替换整个 `gateway_cfg` 分区。先将现有镜像备份至私有目录，尤其注意保留既有 ERP 设置。
+所有配置共享控制实现。Lab/Combined 还要求 `local_cfg.private_lab=1` 且 `cell_cfg.enabled=0`；旧配置不会自动开放 HTTP。严格模式需要服务器实现新握手接口才能执行 ERP 命令，保留旧 poll/result 线协议。显式 protocol=0 仅供旧服务受控迁移，不能视为完成双阶段握手。
+
+`all` 还会构建[最小只读 factory recovery](recovery/README.md)：仅串口 `about` / `ota-status`，无网络、控制或 NVS 写入，初次构建大小为 255,120 字节（最终产物以证据清单为准）。它提供诊断，实际恢复仍通过经授权的物理 ROM 下载入口；未在板上验证启动。已有设备可以保留原已验证 recovery。
+
+构建脚本采用新的双应用槽位布局，保留原 NVS 和 factory 地址。**不能将新分区表当普通应用升级直接刷入现场设备。** 先阅读 OTA 设计，备份配置、读出实际 Flash 容量、确认应用大小和恢复入口，实施有线迁移。现有 16 MB 设置不是新硬件实测，不据此断言模组为 N16R8。不自动烧录、不修改任何安全 eFuse。
+
+## 配置与维护
+
+[配置工具](tools/make_local_nvs.py)显式区分 `init-image`（只用于首次配对、整个配置分区镜像）、`patch`（生成认证增量包）、`apply`（可信物理串口提交）及 `status`（核对版本）。参数、Schema 2、旧命名空间迁移、凭据文件保护及不确定 ACK 的处理见配置文档。正常固件 OTA **不重写** `gateway_cfg`。不得将私有配置、Token、SIM 标识或签名私钥提交公开仓库。
+
+远端服务器仅使用 ERP 配置中的一个 Bearer 身份；本地维护使用独立 Token。固件签名公钥是受控发布构建输入，不从远端清单获取信任根。默认无发布公钥时 OTA 安全禁用，不能宣称已具备可部署的升级来源。
+
+串口 `about` 查看工程贡献；`config-status` / `config-update` 用于本地配置维护。串口必须处于可信物理连接，配置命令可能回显并出现在 RAM 历史中；不录屏、不保存命令历史、不桥接为远程 shell。提交配置后核对精确 ACK 和 revision，再重启使服务重新加载；缺失 ACK 不是失败后可盲重发的证明。
+
+## 硬件
+
+主板 YN038，ESP32-S3-WROOM-1；具体后缀、实际 Flash/PSRAM 容量需读取实物。已检查仓库原理图：GPIO11/12仅接排针，未见其他板载外设占用，但现场线束仍需核对。
+
+- HX118 USB D−/D+：GPIO19/20；GPIO48：状态 LED。USB1 保留串口，USB2 不接另一根数据线。
+- HX118 主机 VBUS 必须独立稳压、限流和防回灌；勿把 5 V 接 GPIO，勿并联两个供电源。
+- ML307R：独立 5 V/2 A 建议电源，共地；已做 3.3 V UART 适配的模块 TX→GPIO11 RX、RX→GPIO12 TX。EN/PWRKEY 不视为 ESP32 可控，不编造软件电源恢复。
+- 蜂窝采用文档化 AT TCP + ESP 端 mbedTLS 验证 CA/hostname/有效期；CCLK/MNTP 是未认证网络时间引导，不是假称安全 RTC。目前仅支持默认/既有已配置 PDP；非空自定义 APN 明确拒绝，专网 APN 自动配置尚未实现，不能靠静默回退错误网络来掩盖。详见[蜂窝传输和实物边界](docs/CELLULAR_TRANSPORT.md)。
+- HX118 VID/PID/interface 由 NVS 配置。保留描述符探测模式；单个直连 VCP，Hub 关闭。历史现场三元组为 `1A86:7523 / 0`，不在新固件中硬编码为任意设备的可信身份。
+
+## 控制与恢复语义
+
+Modbus RTU：9600 8N1、从站 1。**每次控制前** FC03 读取 `0x0004–0x0010`，核验 `FW_VERSION=0x0105`、`MODEL_CODE=0x0814`、`CAPABILITY=0x079F`。USB 重连使身份失效。10×4 E100 映射向 `0x0109` 发送一次 FC10，固定 200 ms，受唯一事务锁保护。
+
+- `accepted`：有效控制器 ACK，**不是机械门已打开**。
+- `not_sent`：未发送或明确拒绝。
+- `unknown`：可能已经发送但结果不确定，**绝不自动补发 FC10**。
+
+ERP 发帧前持久化 conservative unknown，重启只补报结果。新链路世代不得复用旧授权/租约。服务器必须保持 UUID 及租约内容不可变，不能把已完成 UUID 作为新操作重新签发。事件日志独立于 ERP 事务日志：零等待提交只代表 RAM staging，持久化与服务器 ACK 是两次不同的确认。
+
+HTTP 页面不内置 Token，不自动开门、不自动重试。原路由仍为 `GET /`、认证 `GET /api/v1/status` 和认证 `POST /api/v1/locker/open`；同源/同子网/会话检查仍保留。只接受整数 row=1–10、column=1–4，不开放任意掩码、时长、批量控制或远程 shell。
+
+STA only，无 AP、路由、桥接、DHCP 服务、mDNS/SSDP、打印机发现或 LAN 扫描。源码审查不能替代同网抓包验收。
+
+## 测试与证据
+
+完整主机矩阵使用 Linux/WSL、C11 编译器、pthread、OpenSSL/Python SSL 及已激活的 IDF 5.5.6。真实蜂窝 TLS 测试还需按[蜂窝测试依赖说明](docs/CELLULAR_TRANSPORT.md)构建 native mbedTLS 并设置 `ML307_MBED_BUILD`；RSA 测试使用 Python cryptography。缺依赖会明确失败，不跳过后称 PASS。
 
 ```sh
-python -m esptool --chip esp32s3 --port "$PORT" read-flash 0x110000 0x6000 /private/path/gateway-cfg-backup.bin
-idf.py -B build-lab -D SDKCONFIG=sdkconfig.lab-build -p "$PORT" flash
-python -m esptool --chip esp32s3 --port "$PORT" write-flash 0x110000 private/local-config.bin
-idf.py -B build-lab -D SDKCONFIG=sdkconfig.lab-build -p "$PORT" monitor
+python3 tests/run_all.py
 ```
 
-以日志中的 `WIFI_IP` 为准，用同一个 Wi-Fi 下的手机或电脑访问该 IPv4 地址。输入私有维护 Token 并登录，状态栏将分别显示 USB、ADH 链路和身份资格。页面加载及状态刷新只读取进程状态。打开前选择一个已知测试格并确认，记录坐标、串口实际 TX/RX、页面结果，以及现场是否只有目标格弹开。
+此入口包括原始回归、真实 ADH 并发/guard、HX118 提交边界、ERP 去重与断电、独立事件日志、配置迁移、网络会话、签名 OTA/ISP、HTTPS 模拟服务器及变异测试。单项脚本可单独运行；依赖、输入和边界见测试说明。
 
-## HTTP 与控制语义
+新增测试使用真实组件源码和明确的主机故障模型。完整入口与实际结果以交付报告为准。主机 PASS 不能标记 HARDWARE_PASS；构建成功也不代表功能验收。提交后可用[证据记录工具](tools/record_validation.py)在干净工作树执行命令，生成包含精确 Commit/Tree SHA、输入命令、输出哈希和实际退出码的外部证据，拒绝覆盖旧记录。
 
-| 路由 | 作用 |
-| --- | --- |
-| `GET /` | 内置页面。页面本身不含 Token 或柜机身份数据 |
-| `GET /api/v1/status` | Bearer 认证后读取网络、USB、ADH 与最近命令状态 |
-| `POST /api/v1/locker/open` | Bearer 认证和坐标校验后，尝试一个格口 |
+原 2026-12-02/03 的基线构建与现场 ERP 取还验收保留在 Git 历史和 ERP 设计文档；归还品与机械门状态始终由现场人员确认。
 
-请求 JSON 仅接受整数 `row`（1–10）和 `column`（1–4）。页面不做重试，不提供批量动作、任意掩码或保持时间。维护会话受 Wi-Fi 地址变更、断线及过期限制，重新登录可以开启新会话。
+## Credits
 
-每次操作先用 FC03 读取寄存器 `0x0004–0x0010`，核验版本 `0105`、型号 `0814`、能力 `079F`。再以 E100 映射向从站 1 的 `0x0109` 发送一次 FC10，固定保持 200 ms。USB 断开重连会重新核验身份。USB OUT 完成只表示数据交付转换器。正常 Modbus ACK 表示控制器接收，门是否实际弹开由现场确认。丢失或损坏应答按未知处理，FC10 不会重发。
-
-LED 由事件队列驱动。白色表示启动，红绿蓝紫为取得 Wi-Fi IP，青色为有效 HTTP，蓝色为 VCP 打开，紫色为 USB OUT 完成，绿色为有效 ADH 应答，绿双闪为 FC10 ACK，红色为链路或协议错误。
-
-## 测试与复验
-
-在工程目录运行 `tests/run.sh`。主机测试覆盖 40 个 E100 字节向量、身份校验和协议错误、USB 分片及中断接收，以及 HTTP 参数、认证、同源和会话规则。
-
-记录 VBUS、实际 USB 描述符、ESP32 枚举及拔插、FC03 原始回应、手机端页面/认证、断网/重连、GPIO48 表现、以及一个已知格的单次 FC10 与现场观察。若在某一层失败，先保留串口日志，按供电及信号完整性、设备匹配、RS-485 身份、HTTP 会话依次定位。未经实际板卡观察的测试不要标记为硬件通过。
-
-### 2026-12-02 验收记录
-
-- 默认与实验配置均通过 ESP-IDF 5.5.6 交叉编译。主机测试通过 40 格 E100 原始帧、FC03/FC10 协议、6 项 USB 分片及断开情况和 HTTP 规则。
-- YN038 使用 Wi-Fi / Web 专用 NVS 启动，实板获取 DHCP 地址。Mac Chrome 以 390 px 视口打开 40 格页面并完成认证。刷新没有发出 POST。实际 API 验证拒绝未授权、异源、错误内容类型及非法坐标；USB 未配置时合法请求返回 503 和 `not_sent`。
-- GPIO48 获取 IP 事件的 RMT 彩灯序列在实板串口报告完成。实际 HX118 描述符、ESP32 USB 枚举与拔插、ADH 读回与原始 TX/RX、其他通信灯效和单格门动作仍待接入实物验收。
-
-## ERP 网关
-
-见 [ERP 网关设计与实机验收](DESIGN_ERP.md)、[实机验收版烧录包](release/esp32-s3-hx118-erp-20261203.zip)和 [SHA-256 校验值](release/SHA256SUMS)。
-
-ERP 选项通过 HTTPS 主动领取黄浦站点的指令并回报结果。它和本地网页共用 HX118、E100 校验及同一个 Modbus 事务锁。本地 HTTP 可单独开启，ERP-only 构建只加载出站网关。柜板身份通过核验且网络时间有效后，网关才开始取单。设备重启后只补报未完成的结果，开门帧不会重发。
-
-构建现场联调版时叠加 ERP 配置。只需要出站 ERP 网关时，从默认文件列表省略 `sdkconfig.lab.defaults`。
-
-```sh
-idf.py -B build-erp -D SDKCONFIG=sdkconfig.erp-build \
-  -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.lab.defaults;sdkconfig.erp.defaults' build
+```text
++--[ PROTORHEXIS ]--+
+Firmware Architecture & Engineering Contribution
+PROTORHEXIS
 ```
 
-私有 NVS 配置添加 `--erp-base-url`、`--erp-site-id` 和 `--erp-token-file`。可用 `--maintenance-token-file` 保留已有的本地 Token。网关与维护 Token 分别保存。生成的新配置仍写入 `gateway_cfg`，先保留该分区现有备份。
-
-ERP 分区表保留 `factory` 和当前 NVS。先写入并校验 `0x120000` 的 `ota_0` 应用和 `0x116000` 的启动选择，最后安装新分区表启用 slot 0。保留 `0x10000` 的原局域网应用。切回时清除 `otadata` 的启动选择，或恢复原分区表。此布局升级使用明确的分区地址，不使用 `idf.py flash` 写入 factory。
-
-启动后核对 USB VCP、ADH 三项身份及网络时间同步。线上只读状态接口报告柜机在线后，用获授权的测试订单验收取还、开门、结果回报和柜存变化。
+正常启动显示一次，`about` 按需显示，网页 About 仅静态信息；不增加后台请求或追踪。署名不声明 ADH 硬件或他人产品所有权，不参与认证、授权和硬件控制。原业务实现及历史现场验证贡献保留于 Git 历史。

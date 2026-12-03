@@ -1,127 +1,144 @@
+#include <stdio.h>
 #include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
 #include "sdkconfig.h"
-
-#if defined(CONFIG_CAB_LOCAL_CONTROL_LAB) || defined(CONFIG_CAB_ERP_GATEWAY)
 #include "adh_local.h"
+#include "config_store.h"
+#include "event_journal.h"
 #include "hx118_host.h"
 #include "led_status.h"
+#include "nvs_flash.h"
+#include "ota_manager.h"
+#include "runtime_events.h"
+#include "runtime_random.h"
+#include "serial_console.h"
+#include "wifi_link.h"
 #ifdef CONFIG_CAB_LOCAL_CONTROL_LAB
 #include "local_http.h"
 #endif
 #ifdef CONFIG_CAB_ERP_GATEWAY
 #include "erp_worker.h"
 #endif
-#include "nvs.h"
-#include "nvs_flash.h"
-#include "wifi_link.h"
 
-static const char *TAG = "local_control";
+static const char *TAG = "adh_runtime";
 
-#ifdef CONFIG_CAB_LOCAL_CONTROL_LAB
-static bool valid_maintenance_token(const char *token)
+static esp_err_t start_controller(void)
 {
-    for (size_t index = 0; index < 64; index++) {
-        char digit = token[index];
-        if (!((digit >= '0' && digit <= '9') || (digit >= 'a' && digit <= 'f'))) {
-            return false;
-        }
-    }
-    return token[64] == '\0';
-}
-
-#endif
-
-static void start_cabinet_services(void)
-{
-    esp_err_t error = nvs_flash_init();
-    if (error == ESP_OK) {
-        error = nvs_flash_init_partition("gateway_cfg");
-    }
-    if (error != ESP_OK) {
-        ESP_LOGE(TAG, "NVS initialization failed: %s", esp_err_to_name(error));
-        return;
-    }
-    error = wifi_link_start();
-    if (error != ESP_OK) {
-        ESP_LOGW(TAG, "Wi-Fi STA unavailable: %s", esp_err_to_name(error));
-    }
-
-    nvs_handle_t local;
-    error = nvs_open_from_partition("gateway_cfg", "local_cfg", NVS_READONLY, &local);
-    if (error != ESP_OK) {
-        ESP_LOGW(TAG, "Local maintenance config unavailable: %s", esp_err_to_name(error));
-        return;
-    }
     uint16_t vid = 0, pid = 0;
-    uint8_t interface_number = 0, probe_flag = 0;
-    bool have_usb_ids = nvs_get_u16(local, "usb_vid", &vid) == ESP_OK &&
-                        nvs_get_u16(local, "usb_pid", &pid) == ESP_OK && vid != 0 && pid != 0;
-    esp_err_t probe_status = nvs_get_u8(local, "usb_probe", &probe_flag);
-    esp_err_t interface_status = nvs_get_u8(local, "usb_if", &interface_number);
-#ifdef CONFIG_CAB_LOCAL_CONTROL_LAB
-    char token[65] = {0};
-    size_t len = sizeof token;
-    const esp_err_t token_error = nvs_get_str(local, "token", token, &len);
-#endif
-    nvs_close(local);
-
-    if (have_usb_ids && probe_status == ESP_OK && probe_flag == 1 &&
-        interface_status == ESP_ERR_NVS_NOT_FOUND) {
-        esp_err_t usb_error = hx118_host_probe(vid, pid);
-        if (usb_error != ESP_OK) {
-            ESP_LOGE(TAG, "USB descriptor probe initialization failed: %s", esp_err_to_name(usb_error));
-        }
-    } else if (have_usb_ids && probe_status == ESP_ERR_NVS_NOT_FOUND && interface_status == ESP_OK) {
-        esp_err_t usb_error = hx118_host_start(vid, pid, interface_number);
-        if (usb_error == ESP_OK) {
-            usb_error = adh_local_start();
-        }
-        if (usb_error != ESP_OK) {
-            ESP_LOGE(TAG, "USB/ADH initialization failed: %s", esp_err_to_name(usb_error));
-        }
-    } else {
-        ESP_LOGW(TAG, "HX118 USB tuple unprovisioned; ADH control unavailable");
+    uint8_t interface_number = 0, probe = 0;
+    bool ids = config_store_get_u16("local_cfg", "usb_vid", &vid) == ESP_OK &&
+               config_store_get_u16("local_cfg", "usb_pid", &pid) == ESP_OK && vid && pid;
+    esp_err_t probe_error = config_store_get_u8("local_cfg", "usb_probe", &probe);
+    esp_err_t interface_error = config_store_get_u8("local_cfg", "usb_if", &interface_number);
+    if (ids && probe_error == ESP_OK && probe == 1 && interface_error == ESP_ERR_NVS_NOT_FOUND)
+        return hx118_host_probe(vid, pid);
+    if (ids && (probe_error == ESP_ERR_NVS_NOT_FOUND || (probe_error == ESP_OK && probe == 0)) &&
+        interface_error == ESP_OK) {
+        return hx118_host_start(vid, pid, interface_number);
     }
-
-#ifdef CONFIG_CAB_LOCAL_CONTROL_LAB
-    if (token_error != ESP_OK || len != sizeof token || !valid_maintenance_token(token)) {
-        ESP_LOGE(TAG, "Valid local maintenance token absent; HTTP disabled");
-    } else {
-        error = local_http_start(token);
-        if (error != ESP_OK) {
-            ESP_LOGE(TAG, "Local HTTP initialization failed: %s", esp_err_to_name(error));
-        } else {
-            wifi_link_publish_http();
-        }
-    }
-#endif
-#ifdef CONFIG_CAB_ERP_GATEWAY
-    error = erp_worker_start();
-    if (error != ESP_OK) {
-        ESP_LOGE(TAG, "ERP gateway initialization failed: %s", esp_err_to_name(error));
-    }
-#endif
+    ESP_LOGW(TAG, "HX118 unprovisioned or invalid tuple; no controller writes");
+    return ESP_ERR_NOT_FOUND;
 }
-#endif
 
 void app_main(void)
 {
-#if defined(CONFIG_CAB_LOCAL_CONTROL_LAB) || defined(CONFIG_CAB_ERP_GATEWAY)
-    ESP_LOGI(TAG, "E100_MAPPING=40_CELLS");
+    engineering_signature_print();
+    // Seed cryptographic randomness before any Wi-Fi/ADC user or persistent ID.
+    esp_err_t error = runtime_random_init();
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "Entropy initialization failed: %s", esp_err_to_name(error));
+        ota_manager_confirm_health(false);
+        return;
+    }
+    error = led_status_start();
+    if (error == ESP_OK) led_status_post(LED_BOOT);
+    else ESP_LOGW(TAG, "GPIO48: %s", esp_err_to_name(error));
+
+    // Never erase on init error: both transaction journals and credentials survive upgrades.
+    esp_err_t storage = nvs_flash_init();
+    esp_err_t configuration = nvs_flash_init_partition("gateway_cfg");
+    if (configuration == ESP_OK) configuration = config_store_init();
+    esp_err_t events = storage == ESP_OK ? event_journal_init() : storage;
+    if (events == ESP_OK) {
+        char boot[96];
+        int size = snprintf(boot, sizeof boot, "{\"reset_reason\":%d,\"config_schema\":%u,\"config_revision\":%lu}",
+                            (int)esp_reset_reason(), CONFIG_STORE_SCHEMA,
+                            (unsigned long)config_store_revision());
+        error = event_journal_append(RUNTIME_EVENT_BOOT, boot, (size_t)size,
+                                     esp_timer_get_time() / 1000, NULL);
+        if (error != ESP_OK) ESP_LOGW(TAG, "Boot event not durable: %s", esp_err_to_name(error));
+    } else ESP_LOGE(TAG, "Event storage unavailable: %s", esp_err_to_name(events));
+
+    // A corrupt config is not replaced by guessed identities or default credentials.
+    if (configuration != ESP_OK) {
+        ESP_LOGE(TAG, "Configuration unavailable: %s", esp_err_to_name(configuration));
+        ota_manager_confirm_health(false);
+        return;
+    }
+    // The shared maintenance/bus owner exists even when no USB device is attached.
+    esp_err_t controller_runtime = adh_local_start();
+    if (controller_runtime != ESP_OK) ESP_LOGE(TAG, "ADH runtime: %s", esp_err_to_name(controller_runtime));
+    error = start_controller();
+    if (error != ESP_OK) ESP_LOGW(TAG, "Controller unavailable: %s", esp_err_to_name(error));
+    // Missing/disconnected peripherals and server are not failed software boot health.
+    esp_err_t wifi = wifi_link_start();
+    if (wifi != ESP_OK) ESP_LOGW(TAG, "Wi-Fi STA unavailable: %s", esp_err_to_name(wifi));
+    if (wifi != ESP_OK && wifi_link_radio_active()) {
+        // A partially initialized active radio must not be misclassified as safe
+        // for SAR entropy or treated as a healthy boot (e.g. PS/task failure).
+        ESP_LOGE(TAG, "Active Wi-Fi initialization incomplete; network startup stopped");
+        ota_manager_confirm_health(false);
+        return;
+    }
+    runtime_random_wifi_started(wifi_link_radio_active());
+
 #ifdef CONFIG_CAB_LOCAL_CONTROL_LAB
-    ESP_LOGI(TAG, "LOCAL_CONTROL_LAB=enabled");
+    const bool private_lab = config_store_private_lab_enabled();
+    char lab_token[65] = {0};
+    size_t token_size = sizeof lab_token;
+    const esp_err_t lab_config = private_lab
+        ? config_store_get_str("local_cfg", "token", lab_token, &token_size) : ESP_ERR_INVALID_STATE;
 #endif
 #ifdef CONFIG_CAB_ERP_GATEWAY
-    ESP_LOGI(TAG, "ERP_GATEWAY=enabled USB_TRANSPORT=HX118");
+    // The allocated worker waits for activation: pending-verify boot cannot
+    // claim commands before rollback health has been committed.
+    esp_err_t server = erp_worker_start();
+    if (server != ESP_OK) ESP_LOGE(TAG, "Server worker unavailable: %s", esp_err_to_name(server));
 #endif
-    esp_err_t led_error = led_status_start();
-    if (led_error != ESP_OK) {
-        ESP_LOGW(TAG, "GPIO48 LED unavailable: %s", esp_err_to_name(led_error));
-    } else {
-        led_status_post(LED_BOOT);
+    // Start authenticated configuration writes only after startup consumers have
+    // loaded one immutable configuration revision. Changes require a reboot.
+    error = serial_console_start();
+    if (error != ESP_OK) ESP_LOGW(TAG, "Serial console: %s", esp_err_to_name(error));
+    esp_err_t console = error;
+    bool pending = false;
+    error = ota_manager_pending(&pending);
+    if (error == ESP_OK && pending) {
+        // Synchronous bounded local self-test. No waiting forever for ADH/server.
+        bool healthy = storage == ESP_OK && events == ESP_OK && console == ESP_OK &&
+                       controller_runtime == ESP_OK;
+#ifdef CONFIG_CAB_ERP_GATEWAY
+        healthy = healthy && server == ESP_OK;
+#endif
+        error = ota_manager_confirm_health(healthy);
+        if (error != ESP_OK) ESP_LOGE(TAG, "OTA health confirmation: %s", esp_err_to_name(error));
+        if (!healthy || error != ESP_OK) return;
+    } else if (error != ESP_OK) {
+        ESP_LOGE(TAG, "OTA state unavailable: %s", esp_err_to_name(error));
+        return;
     }
-    start_cabinet_services();
-#else
-    ESP_LOGI("local_control", "LOCAL_CONTROL_LAB=disabled");
+#ifdef CONFIG_CAB_ERP_GATEWAY
+    if (server == ESP_OK) {
+        error = erp_worker_activate();
+        if (error != ESP_OK) ESP_LOGE(TAG, "Server activation failed: %s", esp_err_to_name(error));
+    }
+#endif
+#ifdef CONFIG_CAB_LOCAL_CONTROL_LAB
+    // No HTTP physical-operation entry point exists during pending-verify boot.
+    if (private_lab && lab_config == ESP_OK) {
+        error = local_http_start(lab_token);
+        if (error == ESP_OK) wifi_link_publish_http();
+        else ESP_LOGE(TAG, "Local HTTP disabled: %s", esp_err_to_name(error));
+    } else ESP_LOGW(TAG, "HTTP disabled: explicit private lab Wi-Fi without cellular required");
 #endif
 }
