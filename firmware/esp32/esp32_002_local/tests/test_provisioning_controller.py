@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Compile unchanged real controller C, real IDF cJSON; fake SDK/RTOS boundaries only.
+No hardware, radio, serial, firmware or real network servers. Runs ASan+UBSan.
+"""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+MAIN = HERE.parent / 'main'
+IDF = Path(os.environ.get('IDF_PATH', '/home/hoshi/esp/esp-idf-v5.5.6'))
+CJSON = IDF / 'components/json/cJSON'
+assert (CJSON / 'cJSON.c').is_file(), 'Set IDF_PATH to ESP-IDF with real cJSON'
+with tempfile.TemporaryDirectory(prefix='provision-controller-') as tmp:
+    root = Path(tmp)
+    for name in ('wifi_provisioning.c', 'wifi_provisioning.h', 'config_store.h',
+                 'server_session.h', 'wifi_link.h', 'provision_portal.h'):
+        shutil.copy2(MAIN / name, root / name)
+    shutil.copy2(HERE / 'provisioning_stubs/controller_boundary.h', root)
+    for name in ('esp_err.h', 'adh_local.h', 'erp_worker.h', 'esp_mac.h',
+                 'esp_netif_sntp.h', 'esp_system.h', 'esp_timer.h',
+                 'freertos/FreeRTOS.h', 'freertos/queue.h', 'freertos/semphr.h',
+                 'freertos/task.h', 'led_status.h', 'network_manager.h',
+                 'provision_button.h', 'runtime_random.h', 'local_http.h'):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('#include "controller_boundary.h"\n')
+    output = root / 'controller'
+    subprocess.run([os.environ.get('CC', 'cc'), '-std=c11', '-Wall', '-Wextra', '-Werror',
+                    '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-fno-pie', '-no-pie',
+                    '-I', str(root), '-I', str(CJSON), str(HERE / 'test_provisioning_controller.c'),
+                    str(CJSON / 'cJSON.c'), '-lm', '-o', str(output)], check=True)
+    subprocess.run([str(output)], check=True)

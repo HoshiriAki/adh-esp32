@@ -26,6 +26,11 @@ def function(signature):
 with tempfile.TemporaryDirectory(prefix='adh-worker-gate-') as directory:
     out = Path(directory)
     (out / 'worker_activation.h').write_text(
+        source[source.index('typedef struct {\n    const erp_gateway_command_t'):source.index('static bool may_send')] + '\n' +
+        function('static bool may_send(const void *context)') + '\n' +
+        function('void erp_worker_request_quiesce(bool requested)') + '\n' +
+        function('bool erp_worker_is_quiescent(void)') + '\n' +
+        function('esp_err_t erp_worker_pending_receipt(bool *pending)') + '\n' +
         function('static void worker(void *arg)') + '\n' +
         function('esp_err_t erp_worker_activate(void)') + '\n', encoding='utf-8')
     binary = out / 'worker-gate'

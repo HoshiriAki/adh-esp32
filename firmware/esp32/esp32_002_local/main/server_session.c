@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "cJSON.h"
 #include "config_store.h"
 #include "erp_gateway.h"
@@ -37,13 +38,26 @@ static bool identifier(const char *s, size_t cap)
         (*s >= '0' && *s <= '9') || *s == '-' || *s == '_' || *s == '.')) return false;
     return true;
 }
-static esp_err_t random_id(char out[33])
+static esp_err_t random_id_raw(char out[33])
 {
     unsigned char random[16];
     esp_err_t e = runtime_random_fill(random, sizeof random);
-    if (e != ESP_OK) { active.ready = false; network_manager_invalidate(); return e; }
+    if (e != ESP_OK) return e;
     for (unsigned i = 0; i < sizeof random; ++i) snprintf(out + 2*i, 3, "%02x", random[i]);
     return ESP_OK;
+}
+/* One boot identity shared by normal, recovery and provisioning sessions.
+ * Lazy generation also supports setup/lab before normal ERP initialization.
+ * Raw RNG failure here must not revoke an unrelated active authorization. */
+static esp_err_t ensure_boot_id(void)
+{
+    return boot_id[0] ? ESP_OK : random_id_raw(boot_id);
+}
+static esp_err_t random_id(char out[33])
+{
+    esp_err_t e = random_id_raw(out);
+    if (e != ESP_OK) { active.ready = false; network_manager_invalidate(); }
+    return e;
 }
 static const cJSON *member(const cJSON *o, const char *name)
 {
@@ -72,7 +86,10 @@ static esp_err_t reset(session_t *s, uint32_t epoch)
 {
     memset(s, 0, sizeof *s); s->epoch = epoch;
     esp_err_t e = random_id(s->nonce);
-    if (e == ESP_OK && !boot_id[0]) e = random_id(boot_id);
+    if (e == ESP_OK) {
+        e = ensure_boot_id();
+        if (e != ESP_OK) { active.ready = false; network_manager_invalidate(); }
+    }
     return e;
 }
 esp_err_t server_session_init(void)
@@ -83,14 +100,14 @@ esp_err_t server_session_init(void)
     if (e == ESP_ERR_NVS_NOT_FOUND) protocol = 1;
     else if (e != ESP_OK) return e;
     if (protocol > 1) return ESP_ERR_INVALID_ARG;
-    if (protocol == 0) return ESP_OK; /* Explicit migration only, never fallback. */
+    if (protocol == 0) return ensure_boot_id(); /* Explicit migration only, never fallback. */
     e = config_store_get_str("device_cfg", "device_id", device_id, &n);
     n = sizeof model;
     if (e == ESP_OK) e = config_store_get_str("device_cfg", "model", model, &n);
     n = sizeof hw_rev;
     if (e == ESP_OK) e = config_store_get_str("device_cfg", "hw_rev", hw_rev, &n);
     if (e != ESP_OK) return e;
-    return identifier(device_id, sizeof device_id) && identifier(model, sizeof model) && identifier(hw_rev, sizeof hw_rev) ? ESP_OK : ESP_ERR_INVALID_ARG;
+    return identifier(device_id, sizeof device_id) && identifier(model, sizeof model) && identifier(hw_rev, sizeof hw_rev) ? ensure_boot_id() : ESP_ERR_INVALID_ARG;
 }
 uint32_t server_session_generation(void) { return active.epoch; }
 const char *server_session_id(void) { return active.id; }
@@ -113,11 +130,51 @@ esp_err_t server_session_post(const char *operation, const char *json, char *res
 }
 /* One codec for active and independent candidate phases. Only successful ACKs
  * mutate the supplied context. Candidate request failures do not revoke active. */
-static esp_err_t exchange(session_t *s, bool online, bool qualified, bool busy, bool candidate)
+typedef struct {
+    const char *origin, *authorization;
+    uint32_t wifi_epoch;
+    server_provision_result_t *result;
+} probe_context_t;
+static bool probe_current(const probe_context_t *p)
+{
+    return p->wifi_epoch && wifi_link_session() == p->wifi_epoch;
+}
+static esp_err_t probe_post(probe_context_t *p, const char *operation, const char *json,
+                             char *response, size_t capacity)
+{
+    server_provision_result_t *r = p->result;
+    if (!probe_current(p)) { r->tls = PROVISION_CHECK_FAIL; r->layer = PROVISION_ERROR_WIFI_EPOCH; return ESP_ERR_INVALID_STATE; }
+    char url[192];
+    int n = snprintf(url, sizeof url, "%s/api/device/v1/%s", p->origin, operation);
+    if (n < 0 || n >= (int)sizeof url) return ESP_ERR_INVALID_SIZE;
+    https_diagnostics_t d = {0};
+    r->tls = PROVISION_CHECK_PENDING;
+    esp_err_t e = https_post_diagnosed(url, json, p->authorization, response, capacity, &r->http_status, &d);
+    if (!probe_current(p)) { r->tls = PROVISION_CHECK_FAIL; r->layer = PROVISION_ERROR_WIFI_EPOCH; return ESP_ERR_INVALID_STATE; }
+    if (d.dns_error != ESP_OK) {
+        r->dns = PROVISION_CHECK_FAIL; r->tls = PROVISION_CHECK_NOT_RUN;
+        r->layer = PROVISION_ERROR_DNS; return d.dns_error;
+    }
+    if (r->http_status == 401 || r->http_status == 403) r->auth = PROVISION_CHECK_FAIL;
+    if (e != ESP_OK || !d.connected || d.certificate_flags || d.tls_error) {
+        r->tls = PROVISION_CHECK_FAIL;
+        r->layer = d.certificate_flags ? PROVISION_ERROR_TLS_CERTIFICATE : PROVISION_ERROR_TLS_NOT_VERIFIED;
+        return e != ESP_OK ? e : ESP_ERR_INVALID_RESPONSE;
+    }
+    r->tls = PROVISION_CHECK_PASS;
+    if (r->http_status == 401 || r->http_status == 403) {
+        r->auth = PROVISION_CHECK_FAIL; r->layer = PROVISION_ERROR_AUTH;
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    if (r->http_status != 200) { r->layer = PROVISION_ERROR_HTTP; return ESP_ERR_INVALID_RESPONSE; }
+    return ESP_OK;
+}
+static esp_err_t exchange_with(session_t *s, bool online, bool qualified, bool busy, bool candidate,
+    const char *device_id, const char *model, const char *hw_rev, const char *boot_id, probe_context_t *probe)
 {
     bool hello = !s->hello;
     char request_id[33];
-    esp_err_t random_error = random_id(request_id);
+    esp_err_t random_error = probe ? random_id_raw(request_id) : random_id(request_id);
     if (random_error != ESP_OK) return random_error;
     cJSON *body = cJSON_CreateObject();
     if (!body) return ESP_ERR_NO_MEM;
@@ -149,8 +206,10 @@ static esp_err_t exchange(session_t *s, bool online, bool qualified, bool busy, 
     char *json = cJSON_PrintUnformatted(body); cJSON_Delete(body);
     if (!json) return ESP_ERR_NO_MEM;
     char response[1536];
-    esp_err_t e = strlen(json) < 2048 ? erp_gateway_device_post_via(hello ? "session/bootstrap" : "session/ready", json,
-        response, sizeof response, candidate ? https_post : network_manager_post) : ESP_ERR_INVALID_SIZE;
+    const char *operation = hello ? "session/bootstrap" : "session/ready";
+    esp_err_t e = ESP_ERR_INVALID_SIZE;
+    if (strlen(json) < 2048) e = probe ? probe_post(probe, operation, json, response, sizeof response) :
+        erp_gateway_device_post_via(operation, json, response, sizeof response, candidate ? https_post : network_manager_post);
     free(json);
     cJSON *ack = e == ESP_OK ? parse(response) : NULL;
     const cJSON *v = member(ack, "version"), *g = member(ack, "generation"), *lease = member(ack, "leaseMs");
@@ -158,7 +217,7 @@ static esp_err_t exchange(session_t *s, bool online, bool qualified, bool busy, 
     bool good = cJSON_IsNumber(v) && v->valuedouble == 1 && cJSON_IsNumber(g) && g->valuedouble == s->epoch &&
         equals(ack, "type", hello ? "SERVER_HELLO_ACK" : "SERVER_REPORT_ACK") && equals(ack, "deviceId", device_id) &&
         equals(ack, "bootId", boot_id) && equals(ack, "requestId", request_id) && equals(ack, "sessionNonce", s->nonce) &&
-        identifier(sid, sizeof s->id) && network_manager_is_current(s->epoch);
+        identifier(sid, sizeof s->id) && (probe ? probe_current(probe) : network_manager_is_current(s->epoch));
     if (!hello) good = good && !strcmp(sid ? sid : "", s->id) && cJSON_IsNumber(lease) &&
         lease->valuedouble >= 5000 && lease->valuedouble <= 120000 && (int)lease->valuedouble == lease->valuedouble;
     if (good && hello) { strcpy(s->id, sid); s->hello = true; }
@@ -170,6 +229,89 @@ static esp_err_t exchange(session_t *s, bool online, bool qualified, bool busy, 
     }
     cJSON_Delete(ack);
     return good ? ESP_OK : e != ESP_OK ? e : ESP_ERR_INVALID_RESPONSE;
+}
+static esp_err_t exchange(session_t *s, bool online, bool qualified, bool busy, bool candidate)
+{
+    return exchange_with(s, online, qualified, busy, candidate, device_id, model, hw_rev, boot_id, NULL);
+}
+/* Deliberately validate only these three fields, never fake WiFi credentials to
+ * pass ConfigStore's whole-candidate validator. Strict DNS authority, no URL path,
+ * port, literal IP, credentials, redirect target or enrollment token exchange. */
+static bool probe_input(const char *origin, const char *site, const char *key)
+{
+    if (!origin || !site || !key || strlen(origin) > 127 || strncmp(origin, "https://", 8) ||
+        !*site || strlen(site) > 32 || strlen(key) < 32 || strlen(key) > 192) return false;
+    for (const char *p = site; *p; ++p) if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+        (*p >= '0' && *p <= '9') || *p == '-')) return false;
+    for (const unsigned char *p = (const unsigned char *)key; *p; ++p) if (*p < 0x21 || *p > 0x7e) return false;
+    const char *host = origin + 8, *label = host;
+    bool nonnumeric = false;
+    if (!*host) return false;
+    for (const char *p = host;; ++p) {
+        if (*p == '.' || !*p) {
+            size_t n = (size_t)(p - label);
+            if (!n || n > 63 || *label == '-' || p[-1] == '-') return false;
+            if (!*p) break;
+            label = p + 1;
+        } else {
+            if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '-')) return false;
+            if (*p < '0' || *p > '9') nonnumeric = true;
+        }
+    }
+    return nonnumeric;
+}
+esp_err_t server_session_provision_probe(const char *origin, const char *site,
+    const char *access_key, uint32_t wifi_epoch, server_provision_result_t *r)
+{
+    if (!r) return ESP_ERR_INVALID_ARG;
+    memset(r, 0, sizeof *r);
+    esp_err_t e = ESP_ERR_INVALID_ARG;
+    r->layer = PROVISION_ERROR_INPUT;
+    if (!probe_input(origin, site, access_key)) goto done;
+    config_setup_snapshot_t snapshot;
+    e = config_store_setup_snapshot(&snapshot);
+    bool identity_ok = e == ESP_OK && snapshot.identity_ready && snapshot.protocol == 1 &&
+        identifier(snapshot.device_id, sizeof snapshot.device_id) && identifier(snapshot.model, sizeof snapshot.model) &&
+        identifier(snapshot.hw_rev, sizeof snapshot.hw_rev);
+    /* Drop old credentials immediately; only read-only identity is needed. */
+    memset(&snapshot.values, 0, sizeof snapshot.values);
+    if (!identity_ok) { r->layer = PROVISION_ERROR_IDENTITY_MISSING; if (e == ESP_OK) e = ESP_ERR_INVALID_STATE; goto done; }
+    probe_context_t p = {.origin=origin, .wifi_epoch=wifi_epoch, .result=r};
+    if (!probe_current(&p)) { r->layer = PROVISION_ERROR_WIFI_EPOCH; e = ESP_ERR_INVALID_STATE; goto done; }
+    if (time(NULL) < 1735689600) {
+        r->tls = PROVISION_CHECK_FAIL; r->layer = PROVISION_ERROR_TIME_UNAVAILABLE;
+        e = ESP_ERR_INVALID_STATE; goto done;
+    }
+    r->dns = PROVISION_CHECK_PENDING;
+    e = https_dns_probe(origin + 8, 5000);
+    r->dns = e == ESP_OK ? PROVISION_CHECK_PASS : PROVISION_CHECK_FAIL;
+    if (e != ESP_OK) { r->layer = PROVISION_ERROR_DNS; goto done; }
+    if (!probe_current(&p)) { r->layer = PROVISION_ERROR_WIFI_EPOCH; e = ESP_ERR_INVALID_STATE; goto done; }
+    session_t candidate = {.epoch=wifi_epoch};
+    char authorization[200];
+    e = ensure_boot_id();
+    if (e == ESP_OK) e = random_id_raw(candidate.nonce);
+    if (e != ESP_OK) { r->layer = PROVISION_ERROR_RANDOM; goto done; }
+    snprintf(authorization, sizeof authorization, "Bearer %s", access_key);
+    p.authorization = authorization;
+    r->auth = PROVISION_CHECK_PENDING; r->bootstrap = PROVISION_CHECK_PENDING;
+    r->layer = PROVISION_ERROR_NONE;
+    e = exchange_with(&candidate, false, false, false, true, snapshot.device_id, snapshot.model, snapshot.hw_rev, boot_id, &p);
+    r->bootstrap = e == ESP_OK ? PROVISION_CHECK_PASS : PROVISION_CHECK_FAIL;
+    if (e == ESP_OK) {
+        r->auth = PROVISION_CHECK_PASS; r->ready = PROVISION_CHECK_PENDING;
+        e = exchange_with(&candidate, false, false, false, true, snapshot.device_id, snapshot.model, snapshot.hw_rev, boot_id, &p);
+        if (e == ESP_OK && (!candidate.ready || !probe_current(&p))) { e = ESP_ERR_INVALID_STATE; r->layer = PROVISION_ERROR_WIFI_EPOCH; }
+        r->ready = e == ESP_OK ? PROVISION_CHECK_PASS : PROVISION_CHECK_FAIL;
+        if (e != ESP_OK && r->layer == PROVISION_ERROR_NONE) r->layer = PROVISION_ERROR_READY;
+    } else if (r->layer == PROVISION_ERROR_NONE) r->layer = PROVISION_ERROR_BOOTSTRAP;
+    /* An unproven credential is not success, including HTTP200 malformed ACK. */
+    if (r->auth == PROVISION_CHECK_PENDING) r->auth = PROVISION_CHECK_FAIL;
+    memset(authorization, 0, sizeof authorization);
+    memset(&candidate, 0, sizeof candidate);
+ done:
+    r->error = e;
+    return e;
 }
 esp_err_t server_session_tick(bool online, bool qualified, bool busy)
 {

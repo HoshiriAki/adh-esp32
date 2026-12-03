@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>设备本地配网</title></head>
+<body><h1>设备本地配网</h1><p>仅配置 WiFi 和服务器。凭据仅作为设备 Bearer，不是 TLS 密钥；不要输入 OTA 私钥。</p>
+<aside aria-label="设备身份摘要"><h2>只读设备身份</h2><pre id="identity">读取中…</pre><p id="state" role="status"></p></aside>
+<form id="setup" autocomplete="off"><section><h2>1 · WiFi</h2>
+<p>当前热点仅用于本地配置，无互联网。网络名称按原文显示。</p>
+<label>扫描结果 <select id="networks"><option value="">手动输入</option></select></label><br>
+<label>SSID <input id="ssid" maxlength="32" required></label><br>
+<label>WiFi 密码 <input id="password" type="password" minlength="8" maxlength="63" required autocomplete="new-password"></label></section>
+<section><h2>2 · 服务器</h2>
+<label>HTTPS Origin <input id="origin" type="url" maxlength="127" required placeholder="https://server.example"></label><br>
+<label>Site <input id="site" maxlength="32" required></label><br>
+<label>新的设备 Access Key <input id="access_key" type="password" minlength="32" maxlength="192" required autocomplete="new-password"></label>
+<p>每次验证必须重新输入密钥，不读取、回显或复用旧密钥。Site 只做本地格式校验；现有 ACK 不证明 Site 绑定。</p></section>
+<section><h2>3 · 分层验证并保存</h2><p>验证或重新扫描会先关闭 AP 并断开本页，再使用候选 STA。失败时同名热点恢复，请重新连接热点并打开本页。验证成功后原子保存并重启，AP 关闭。</p><p>取得 DHCP 地址不代表服务器 READY；仅两阶段服务器验证全部通过才可保存。不调用有副作用的 poll。</p>
+<button type="submit">断开热点并验证</button><button type="button" id="rescan">断开热点并重新扫描</button><button type="button" id="cancel">取消配网</button>
+<pre id="checks"></pre></section></form>
+<script nonce="{{CSRF}}">
+'use strict';
+(()=>{const token='{{CSRF}}';const el=id=>document.getElementById(id);let rev=null;
+async function api(path,body){const headers={'X-Setup-Token':token};const init={method:body===undefined?'GET':'POST',headers,cache:'no-store',credentials:'omit',redirect:'error'};if(body!==undefined){headers['Content-Type']='application/json';init.body=JSON.stringify(body);}const r=await fetch(path,init);if(!r.ok)throw Error('请求失败 ('+r.status+')');return r.json();}
+async function status(){try{const s=await api('/api/status');el('identity').textContent='Device: '+(s.device_id||'未设置')+'\nModel: '+(s.model||'未设置')+'\nHardware: '+(s.hw_rev||'未设置')+'\nIdentity ready: '+(s.identity_ready?'是':'否');el('state').textContent=String(s.state||'')+' '+String(s.error||'');el('checks').textContent=JSON.stringify(s.checks||{},null,2);if(rev!==s.revision){rev=s.revision;el('origin').value=s.origin||'';el('site').value=s.site||'';}}catch(e){el('state').textContent='连接中断：请重新连接设备热点并打开 http://192.168.4.1/';}}
+async function scan(){try{const s=await api('/api/scan');for(const n of (s.networks||[])){const o=document.createElement('option');o.value=n.ssid;o.textContent=String(n.ssid)+' ('+String(n.rssi)+' dBm, '+String(n.auth)+')';el('networks').appendChild(o);}}catch(e){el('state').textContent=e.message;}}
+el('networks').addEventListener('change',()=>{el('ssid').value=el('networks').value;});
+el('setup').addEventListener('submit',async e=>{e.preventDefault();if(!confirm('将断开热点进行验证。失败后需重新连接同名热点。继续？'))return;const body={};for(const k of ['ssid','password','origin','site','access_key'])body[k]=el(k).value;try{await api('/api/verify',body);el('state').textContent='已排队，热点即将断开。成功将保存并重启；失败请重新连接。';}catch(e){el('state').textContent=e.message;}finally{body.password='';body.access_key='';el('password').value='';el('access_key').value='';}});
+el('rescan').addEventListener('click',async()=>{if(!confirm('将断开热点重新扫描；请随后重新连接同名热点。继续？'))return;try{await api('/api/rescan',{});el('state').textContent='已排队，请重新连接热点。';}catch(e){el('state').textContent=e.message;}});
+el('cancel').addEventListener('click',async()=>{try{await api('/api/cancel',{});el('state').textContent='取消已排队，热点将关闭。';}catch(e){el('state').textContent=e.message;}});
+status();scan();setInterval(status,2000);
+})();
+</script></body></html>

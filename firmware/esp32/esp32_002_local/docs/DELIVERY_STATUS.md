@@ -1,5 +1,7 @@
 # Delivery scope and release gates
 
+> Historical complete-runtime/Issue #11 baseline below, preserved as provenance. Issue #13 added SDK/stabilization; current Issue #15 additionally has a bounded physical/first-use SoftAP provisioning window, not general LAN control. Its current scope, prototype credential distribution, default-disabled unconfirmed button mapping, Site-validation limitation, and hardware NOT_RUN gates are in [PROVISIONING](PROVISIONING.md). Historical “STA only” below describes normal operation, not the new explicit maintenance window.
+
 ## Baseline and preserved behavior
 
 The remote `esp32-hx118-erp-20261203` branch was fetched at task start and resolved to `22c3898ba4dfa40252546ac9eb074eacbb2c27c279576de2a5419d6a13808342`. Work is isolated on `feature/esp32-complete-runtime-20261203`. The original branch, unrelated ADH controller firmware, and vendor originals are not rewritten.

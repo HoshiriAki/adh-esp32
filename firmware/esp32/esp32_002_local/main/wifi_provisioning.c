@@ -1,0 +1,390 @@
+/* One local provisioning owner. No extra credential store or network manager. */
+#include "wifi_provisioning.h"
+#include <stdio.h>
+#include <stdatomic.h>
+#include <string.h>
+#include <time.h>
+#include "cJSON.h"
+#include "adh_local.h"
+#include "config_store.h"
+#include "erp_worker.h"
+#include "esp_mac.h"
+#include "esp_netif_sntp.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "led_status.h"
+#include "network_manager.h"
+#include "provision_button.h"
+#include "provision_portal.h"
+#include "runtime_random.h"
+#include "server_session.h"
+#include "wifi_link.h"
+#if CONFIG_CAB_LOCAL_CONTROL_LAB
+#include "local_http.h"
+#endif
+#define WINDOW_MS 600000LL
+#define QUIESCE_MS 30000LL
+#define AP_IP "192.168.4.1"
+typedef enum { ENTER, VERIFY, RESCAN, CANCEL } action_t;
+typedef struct { action_t action; config_setup_candidate_t candidate; } command_t;
+static struct {
+    SemaphoreHandle_t mutex, startup;
+    QueueHandle_t commands;
+    atomic_bool active, activated, frozen;
+    bool controller_started, bus_held, paused, had_credentials, wifi_touched, lease_held;
+    uint32_t startup_revision;
+    esp_err_t startup_error;
+    config_setup_snapshot_t saved;
+    wifi_setup_network_t networks[32]; size_t network_count;
+    server_provision_result_t probe;
+    provision_check_t wifi;
+    const char *state, *error;
+    int64_t deadline;
+    char ssid[32], password[33], csrf[65];
+} setup;
+static void wipe(void *p, size_t n) { volatile unsigned char *v=p; while(n--) *v++=0; }
+static int64_t now_ms(void) { return esp_timer_get_time()/1000; }
+static void lock(void) { xSemaphoreTake(setup.mutex, portMAX_DELAY); }
+static void unlock(void) { xSemaphoreGive(setup.mutex); }
+static void state(const char *name, const char *error) { lock();setup.state=name;setup.error=error;unlock(); }
+bool wifi_provisioning_active(void) { return atomic_load(&setup.active); }
+static const char *check(provision_check_t value)
+{
+    static const char *const labels[]={"not_run","pending","pass","fail"};
+    return value>=PROVISION_CHECK_NOT_RUN&&value<=PROVISION_CHECK_FAIL?labels[value]:"not_run";
+}
+static const char *layer(provision_error_layer_t value)
+{
+    switch(value) {
+    case PROVISION_ERROR_NONE:return "none";
+    case PROVISION_ERROR_INPUT:return "input";
+    case PROVISION_ERROR_IDENTITY_MISSING:return "identity_missing";
+    case PROVISION_ERROR_WIFI_EPOCH:return "wifi_epoch_changed";
+    case PROVISION_ERROR_TIME_UNAVAILABLE:return "time_unavailable";
+    case PROVISION_ERROR_DNS:return "dns";
+    case PROVISION_ERROR_TLS_NOT_VERIFIED:return "tls_not_verified";
+    case PROVISION_ERROR_TLS_CERTIFICATE:return "tls_certificate_or_hostname";
+    case PROVISION_ERROR_HTTP:return "http";
+    case PROVISION_ERROR_AUTH:return "device_auth_or_identity_binding";
+    case PROVISION_ERROR_BOOTSTRAP:return "bootstrap";
+    case PROVISION_ERROR_READY:return "ready";
+    case PROVISION_ERROR_RANDOM:return "entropy";
+    default:return "unknown";
+    }
+}
+static esp_err_t json_finish(cJSON *object, char *out, size_t capacity)
+{
+    if (!object) return ESP_ERR_NO_MEM;
+    bool good=cJSON_PrintPreallocated(object,out,(int)capacity,false);cJSON_Delete(object);
+    return good?ESP_OK:ESP_ERR_INVALID_SIZE;
+}
+static esp_err_t status_json(void *context, char *out, size_t capacity)
+{
+    (void)context;lock();cJSON *o=cJSON_CreateObject();
+    if(o) {
+        cJSON_AddNumberToObject(o,"revision",setup.saved.revision);
+        cJSON_AddBoolToObject(o,"identity_ready",setup.saved.identity_ready);
+        cJSON_AddStringToObject(o,"device_id",setup.saved.device_id);
+        cJSON_AddStringToObject(o,"model",setup.saved.model);
+        cJSON_AddStringToObject(o,"hw_rev",setup.saved.hw_rev);
+        cJSON_AddStringToObject(o,"origin",setup.saved.values.origin);
+        cJSON_AddStringToObject(o,"site",setup.saved.values.site);
+        cJSON_AddStringToObject(o,"state",setup.state?setup.state:"idle");
+        cJSON_AddStringToObject(o,"error",setup.error?setup.error:"");
+        cJSON_AddBoolToObject(o,"reboot_required",atomic_load(&setup.frozen));
+        cJSON *c=cJSON_AddObjectToObject(o,"checks");
+        if(c) {
+            cJSON_AddStringToObject(c,"wifi",check(setup.wifi));
+            cJSON_AddStringToObject(c,"dns",check(setup.probe.dns));
+            cJSON_AddStringToObject(c,"tls",check(setup.probe.tls));
+            cJSON_AddStringToObject(c,"auth",check(setup.probe.auth));
+            cJSON_AddStringToObject(c,"bootstrap",check(setup.probe.bootstrap));
+            cJSON_AddStringToObject(c,"ready",check(setup.probe.ready));
+            cJSON_AddStringToObject(c,"site_binding","not_tested_protocol_has_no_side_effect_free_probe");
+            cJSON_AddStringToObject(c,"error_layer",layer(setup.probe.layer));
+            cJSON_AddNumberToObject(c,"http_status",setup.probe.http_status);
+            cJSON_AddBoolToObject(c,"last_candidate_observations_not_current_online",true);
+        }
+    }
+    unlock();return json_finish(o,out,capacity);
+}
+static esp_err_t scan_json(void *context, char *out, size_t capacity)
+{
+    (void)context;lock();cJSON *o=cJSON_CreateObject(), *a=o?cJSON_AddArrayToObject(o,"networks"):NULL;
+    if(a) for(size_t i=0;i<setup.network_count;i++) {
+        cJSON *v=cJSON_CreateObject();if(!v) break;
+        cJSON_AddStringToObject(v,"ssid",setup.networks[i].ssid);
+        cJSON_AddNumberToObject(v,"rssi",setup.networks[i].rssi);
+        cJSON_AddNumberToObject(v,"auth",setup.networks[i].auth);
+        cJSON_AddItemToArray(a,v);
+    }
+    unlock();return json_finish(o,out,capacity);
+}
+static bool accepting(void)
+{
+    return atomic_load(&setup.activated)&&atomic_load(&setup.active)&&!atomic_load(&setup.frozen)&&
+        now_ms()<setup.deadline&&setup.state&&(!strcmp(setup.state,"waiting")||!strcmp(setup.state,"failed"));
+}
+static esp_err_t enqueue(action_t action, const config_setup_candidate_t *candidate)
+{
+    command_t command={.action=action};if(candidate)command.candidate=*candidate;
+    lock();bool allowed=accepting()&&(action!=VERIFY||setup.saved.identity_ready);
+    if(allowed) allowed=xQueueSend(setup.commands,&command,0)==pdTRUE;
+    if(allowed) { setup.state="queued";setup.error=""; }
+    unlock();wipe(&command,sizeof command);return allowed?ESP_OK:ESP_ERR_INVALID_STATE;
+}
+static esp_err_t submit(void *c,const config_setup_candidate_t *v) { (void)c;return v?enqueue(VERIFY,v):ESP_ERR_INVALID_ARG; }
+static esp_err_t cancel(void *c) { (void)c;return enqueue(CANCEL,NULL); }
+static esp_err_t rescan(void *c) { (void)c;return enqueue(RESCAN,NULL); }
+static const provision_portal_ops_t portal_ops={.status=status_json,.scan=scan_json,.submit=submit,.cancel=cancel,.rescan=rescan};
+static esp_err_t ap_close(void)
+{
+    esp_err_t e=provision_portal_stop();
+    return e==ESP_OK&&setup.wifi_touched?wifi_link_provision_ap_stop():e;
+}
+static esp_err_t ap_open(void)
+{
+    esp_err_t e=wifi_link_provision_ap_start(setup.ssid,setup.password);
+    if(e==ESP_OK)e=provision_portal_start(AP_IP,setup.csrf,&portal_ops);
+    if(e!=ESP_OK)(void)wifi_link_provision_ap_stop();
+    return e;
+}
+static void local_http_resume(void)
+{
+#if CONFIG_CAB_LOCAL_CONTROL_LAB
+    if(atomic_load(&setup.activated)&&config_store_private_lab_enabled()) {
+        char token[65]={0};size_t n=sizeof token;
+        if(config_store_get_str("local_cfg","token",token,&n)==ESP_OK&&local_http_start(token)==ESP_OK)
+            wifi_link_publish_http();
+        wipe(token,sizeof token);
+    }
+#endif
+}
+/* On uncertain persistence or changed CAS revision no old live consumer may
+ * resume. Stop exposure at the deadline but retain the control gate until reset. */
+static void window_leave(void)
+{
+    /* Physical console CAS is independently authorized, but it must not make
+     * restoration read a different revision while old ERP consumers survive. */
+    if(setup.lease_held&&config_store_revision()!=setup.startup_revision)atomic_store(&setup.frozen,true);
+    if(ap_close()!=ESP_OK) atomic_store(&setup.frozen,true);
+    if(!atomic_load(&setup.frozen)&&setup.wifi_touched) {
+        if(wifi_link_provision_restore(setup.had_credentials)!=ESP_OK)atomic_store(&setup.frozen,true);
+        else setup.wifi_touched=false;
+    }
+    if(!atomic_load(&setup.frozen)) {
+        network_manager_invalidate();
+        if(setup.bus_held) {adh_local_maintenance_release();setup.bus_held=false;}
+        if(setup.paused) {erp_worker_request_quiesce(false);setup.paused=false;}
+        local_http_resume();led_status_set_provisioning_state(LED_PROVISION_OFF);
+        /* External console CAS remains excluded until all restored consumers
+         * again share the startup revision and all temporary services are off. */
+        if(setup.lease_held){config_store_setup_end();setup.lease_held=false;}
+        state("idle","");
+    } else {state("reboot_required","configuration_or_radio_outcome_uncertain");led_status_set_provisioning_state(LED_PROVISION_FAIL);}
+    atomic_store(&setup.active,false);
+    wipe(setup.password,sizeof setup.password);wipe(setup.csrf,sizeof setup.csrf);
+    lock();wipe(&setup.saved,sizeof setup.saved);unlock();
+}
+static esp_err_t credentials(void)
+{
+    uint8_t random[48],mac[6];esp_err_t e=runtime_random_fill(random,sizeof random);
+    if(e==ESP_OK)e=esp_read_mac(mac,ESP_MAC_WIFI_STA);
+    if(e==ESP_OK) {
+        static const char hex[]="0123456789abcdef";
+        for(unsigned i=0;i<16;i++){setup.password[2*i]=hex[random[i]>>4];setup.password[2*i+1]=hex[random[i]&15];}
+        for(unsigned i=0;i<32;i++){setup.csrf[2*i]=hex[random[i+16]>>4];setup.csrf[2*i+1]=hex[random[i+16]&15];}
+        setup.password[32]=0;setup.csrf[64]=0;
+        snprintf(setup.ssid,sizeof setup.ssid,"ADH-Setup-%02X%02X%02X",mac[3],mac[4],mac[5]);
+    }
+    wipe(random,sizeof random);return e;
+}
+static esp_err_t window_enter(void)
+{
+    if(atomic_load(&setup.frozen))return ESP_ERR_INVALID_STATE;
+    esp_err_t e=ESP_OK;
+    state("quiescing","");erp_worker_request_quiesce(true);setup.paused=true;
+    int64_t until=now_ms()+QUIESCE_MS;
+    while(!erp_worker_is_quiescent()&&now_ms()<until)vTaskDelay(pdMS_TO_TICKS(20));
+    if(!erp_worker_is_quiescent()){e=ESP_ERR_TIMEOUT;goto fail;}
+#if CONFIG_CAB_LOCAL_CONTROL_LAB
+    e=local_http_stop();if(e!=ESP_OK)goto fail;
+#endif
+    if(setup.controller_started) {
+        do {e=adh_local_maintenance_acquire();if(e==ESP_OK)break;vTaskDelay(pdMS_TO_TICKS(20));} while(now_ms()<until);
+        if(e!=ESP_OK)goto fail;
+        setup.bus_held=true;
+    }
+    /* Bind the window to the actual startup consumers, NOT a later console
+     * update. Lease excludes external CAS throughout validation and restoration. */
+    e=config_store_setup_begin(setup.startup_revision);
+    if(e!=ESP_OK){atomic_store(&setup.frozen,true);goto fail;}
+    setup.lease_held=true;
+    e=config_store_setup_snapshot(&setup.saved);
+    if(e!=ESP_OK||setup.saved.revision!=setup.startup_revision){atomic_store(&setup.frozen,true);e=ESP_ERR_INVALID_STATE;goto fail;}
+    setup.had_credentials=setup.saved.wifi_state==CONFIG_WIFI_CONFIGURED;
+    network_manager_invalidate();
+    e=credentials();if(e!=ESP_OK)goto fail;
+    setup.wifi_touched=true; /* Failed prepare may already own partial state. */
+    e=wifi_link_provision_prepare();if(e!=ESP_OK)goto fail;
+    setup.network_count=0;
+    /* A scan failure still permits explicit hidden/manual SSID input. */
+    (void)wifi_link_provision_scan(setup.networks,32,&setup.network_count);
+    memset(&setup.probe,0,sizeof setup.probe);setup.wifi=PROVISION_CHECK_NOT_RUN;
+    setup.deadline=now_ms()+WINDOW_MS;
+    state("waiting",setup.saved.identity_ready?"":"identity_missing_preprovision_v1_identity_locally");
+    e=ap_open();if(e!=ESP_OK)goto fail;
+    atomic_store(&setup.active,true);led_status_set_provisioning_state(LED_PROVISION_WAIT);
+#if CONFIG_CAB_SETUP_SERIAL_CREDENTIALS
+    /* Prototype-only physical UART handoff, ONCE/window. Deliberately not ESP_LOG,
+     * event Journal, NVS, or any HTTP response. Do not capture this to host logs. */
+    printf("\nSETUP ONE-TIME SSID=%s WPA2=%s URL=http://" AP_IP "/ WINDOW=600s\n",setup.ssid,setup.password);
+#endif
+    return ESP_OK;
+fail:
+    /* Even failed prepare may have partly changed radio ownership; restoration
+     * is safe only using the same valid immutable configuration revision. */
+    window_leave();return e;
+}
+static bool clock_available(void)
+{
+    if(time(NULL)>=1735689600)return true;
+    esp_sntp_config_t config=ESP_NETIF_SNTP_DEFAULT_CONFIG("ntp.aliyun.com");
+    esp_err_t e=esp_netif_sntp_init(&config);
+    if(e!=ESP_OK&&e!=ESP_ERR_INVALID_STATE)return false;
+    (void)esp_netif_sntp_start();
+    (void)esp_netif_sntp_sync_wait(pdMS_TO_TICKS(10000));
+    return time(NULL)>=1735689600;
+}
+static const char *wifi_error(wifi_setup_failure_t failure)
+{
+    switch(failure) {
+    case WIFI_SETUP_AUTH_FAILED:return "wifi_authentication_failed";
+    case WIFI_SETUP_NO_AP:return "wifi_ap_not_found";
+    case WIFI_SETUP_ASSOC_TIMEOUT:return "wifi_association_timeout";
+    case WIFI_SETUP_DHCP_TIMEOUT:return "wifi_dhcp_timeout";
+    default:return "wifi_driver_error";
+    }
+}
+static void candidate_verify(config_setup_candidate_t *candidate)
+{
+    const char *failure="candidate_invalid";
+    esp_err_t e=ap_close();
+    if(e!=ESP_OK){atomic_store(&setup.frozen,true);failure="portal_stop_failed";goto failed;}
+    /* HTTP callbacks have now joined; candidate/result updates have one owner. */
+    memset(&setup.probe,0,sizeof setup.probe);setup.wifi=PROVISION_CHECK_PENDING;
+    e=config_store_setup_validate(candidate);
+    if(e!=ESP_OK)goto failed;
+    state("candidate_connecting","");led_status_set_provisioning_state(LED_PROVISION_TEST);
+    wifi_setup_result_t result={0};
+    e=wifi_link_provision_candidate(candidate->ssid,candidate->password,30000,&result);
+    if(e!=ESP_OK||!result.associated||!result.dhcp||!result.epoch) {
+        setup.wifi=PROVISION_CHECK_FAIL;failure=wifi_error(result.failure);goto failed;
+    }
+    setup.wifi=PROVISION_CHECK_PASS;
+    if(!clock_available()){setup.probe.layer=PROVISION_ERROR_TIME_UNAVAILABLE;failure="time_unavailable_tls_not_verified";goto failed;}
+    e=server_session_provision_probe(candidate->origin,candidate->site,candidate->access_key,result.epoch,&setup.probe);
+    if(e!=ESP_OK||setup.probe.dns!=PROVISION_CHECK_PASS||setup.probe.tls!=PROVISION_CHECK_PASS||
+       setup.probe.auth!=PROVISION_CHECK_PASS||setup.probe.bootstrap!=PROVISION_CHECK_PASS||setup.probe.ready!=PROVISION_CHECK_PASS) {
+        failure="server_validation_failed_see_layered_checks";goto failed;
+    }
+    if(!wifi_link_has_ip()||wifi_link_session()!=result.epoch||now_ms()>=setup.deadline) {
+        failure="candidate_epoch_or_window_expired";goto failed;
+    }
+    bool pending=false;e=erp_worker_pending_receipt(&pending);
+    if(e!=ESP_OK){failure="receipt_storage_unavailable";goto failed;}
+    if(pending&&(strcmp(candidate->origin,setup.saved.values.origin)||strcmp(candidate->site,setup.saved.values.site))) {
+        failure="old_target_has_pending_receipt_cancel_and_resolve_on_old_target";goto failed;
+    }
+    /* Receipt access can wait for storage; its successful return is not fresh
+     * link/window evidence. Recheck immediately at the durable CAS boundary. */
+    if(!wifi_link_has_ip()||wifi_link_session()!=result.epoch||now_ms()>=setup.deadline) {
+        failure="candidate_epoch_or_window_expired_before_commit";goto failed;
+    }
+    state("committing","");uint32_t revision=0;
+    e=config_store_setup_commit(setup.saved.revision,candidate,&revision);
+    if(e!=ESP_OK) {
+        if(config_store_revision()!=setup.saved.revision)atomic_store(&setup.frozen,true);
+        failure=atomic_load(&setup.frozen)?"commit_uncertain_or_revision_changed_reboot_required":"commit_rejected";goto failed;
+    }
+    /* Durable success is acknowledged only locally after ALL real evidence.
+     * Restart while still holding maintenance; no live mixed revision. */
+    wipe(candidate,sizeof *candidate);state("saved_rebooting","");
+    led_status_set_provisioning_state(LED_PROVISION_SUCCESS);
+    (void)ap_close();vTaskDelay(pdMS_TO_TICKS(2200));
+    wipe(&setup.saved,sizeof setup.saved);wipe(setup.password,sizeof setup.password);wipe(setup.csrf,sizeof setup.csrf);
+    esp_restart();return;
+failed:
+    wipe(candidate,sizeof *candidate);state("failed",failure);
+    led_status_set_provisioning_state(LED_PROVISION_FAIL);
+    /* For pre-validation errors AP may still be open. Stop then reopen the SAME
+     * finite window with the same password, never persist failed candidates. */
+    if(now_ms()>=setup.deadline)window_leave();
+    else if(ap_close()!=ESP_OK||ap_open()!=ESP_OK)window_leave();
+}
+static void physical_press(void *context)
+{
+    (void)context;
+    if(!atomic_load(&setup.activated)||atomic_load(&setup.active)||atomic_load(&setup.frozen))return;
+    command_t command={.action=ENTER};(void)xQueueSend(setup.commands,&command,0);
+}
+static void owner(void *unused)
+{
+    (void)unused;setup.startup_error=config_store_setup_snapshot(&setup.saved);
+    if(setup.startup_error==ESP_OK&&setup.saved.revision!=setup.startup_revision)
+        setup.startup_error=ESP_ERR_INVALID_STATE;
+    if(setup.startup_error==ESP_OK&&setup.saved.wifi_state==CONFIG_WIFI_ABSENT)
+        setup.startup_error=window_enter();
+    xSemaphoreGive(setup.startup);
+    for(;;) {
+        command_t command={0};
+        bool received=xQueueReceive(setup.commands,&command,pdMS_TO_TICKS(100))==pdTRUE;
+        if(atomic_load(&setup.active)&&now_ms()>=setup.deadline){window_leave();wipe(&command,sizeof command);continue;}
+        if(!received)continue;
+        if(command.action==ENTER&&!atomic_load(&setup.active)) {
+            if(window_enter()!=ESP_OK)led_status_set_provisioning_state(LED_PROVISION_FAIL);
+        } else if(atomic_load(&setup.active)) {
+            /* Allow the HTTP 202 to flush before disconnecting its own client. */
+            vTaskDelay(pdMS_TO_TICKS(200));
+            if(command.action==VERIFY)candidate_verify(&command.candidate);
+            else if(command.action==CANCEL)window_leave();
+            else if(command.action==RESCAN) {
+                state("scanning","");
+                if(ap_close()!=ESP_OK){atomic_store(&setup.frozen,true);window_leave();}
+                else {setup.network_count=0;(void)wifi_link_provision_scan(setup.networks,32,&setup.network_count);
+                    state("waiting","");
+                    if(now_ms()>=setup.deadline||ap_open()!=ESP_OK)window_leave();}
+            }
+        }
+        wipe(&command,sizeof command);
+    }
+}
+esp_err_t wifi_provisioning_start(bool controller_started, uint32_t startup_revision)
+{
+    if(setup.commands||!startup_revision)return ESP_ERR_INVALID_STATE;
+    setup.startup_revision=startup_revision;
+    setup.controller_started=controller_started;setup.state="idle";setup.error="";
+    setup.mutex=xSemaphoreCreateMutex();setup.startup=xSemaphoreCreateBinary();
+    setup.commands=xQueueCreate(1,sizeof(command_t));
+    if(!setup.mutex||!setup.startup||!setup.commands)goto allocation_failed;
+    if(xTaskCreate(owner,"wifi_setup",16384,NULL,3,NULL)!=pdPASS)goto allocation_failed;
+    if(xSemaphoreTake(setup.startup,pdMS_TO_TICKS(15000))!=pdTRUE)return ESP_ERR_TIMEOUT;
+    return setup.startup_error;
+allocation_failed:
+    if(setup.commands)vQueueDelete(setup.commands);
+    if(setup.startup)vSemaphoreDelete(setup.startup);
+    if(setup.mutex)vSemaphoreDelete(setup.mutex);
+    setup.commands=NULL;setup.startup=NULL;setup.mutex=NULL;
+    return ESP_ERR_NO_MEM;
+}
+void wifi_provisioning_activate(void)
+{
+    if(!setup.commands||setup.startup_error!=ESP_OK)return;
+    atomic_store(&setup.activated,true);
+    /* Unsupported/unconfirmed hardware mapping is intentionally not guessed. */
+    (void)provision_button_start(physical_press,NULL);
+}

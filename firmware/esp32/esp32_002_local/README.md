@@ -6,6 +6,9 @@
 
 ## 工程入口
 
+- [Issue #15 首次 SoftAP 三步配网、维护按钮及安全边界](docs/PROVISIONING.md)
+- [YN038 按钮/启动绑带与 GPIO48 LED 图纸证据](docs/PROVISIONING_HARDWARE.md)
+- [Issue #15 测试边界与后续硬件 NOT_RUN 清单](docs/PROVISIONING_VALIDATION.md)
 - [Issue #13 软件收敛、服务端 SDK 与交叉验证](docs/ISSUE13_STABILIZATION.md)
 - [独立 TypeScript / Node.js 服务端 SDK](../../../sdk/server/README.md)
 - [交付范围、证据要求和未完成外部条件](docs/DELIVERY_STATUS.md)
@@ -27,12 +30,14 @@
 python tools/build_matrix.py --output-dir /absolute/private-builds/adh-runtime --variant all
 ```
 
-| 配置 | 业务 | 本地 HTTP |
+| 配置 | 业务 | 本地开柜 HTTP（非配网） |
 |---|---|---|
 | production | 严格服务器会话与 ERP | 不编译 |
 | erp | 严格服务器会话与 ERP | 不编译 |
 | lab | 本地维护 | 需私有实验网显式开关 |
 | combined | 服务器与受控维护 | 需私有实验网显式开关 |
+
+所有业务配置共享受限首次配网服务：仅有效配置中 Wi-Fi 两字段均缺失时自动开放临时 WPA2 AP；维护按钮必须在实板确认 GPIO0 接线后显式启用。原型密码每窗口仅经物理 UART 输出一次；不等于已具备生产标签/QR 分发方案。候选测试先关闭 AP，再做 STA/真实 DNS/TLS/双阶段 ACK，成功仅原子保存并重启；Site 只有本地格式校验，不伪造远端业务绑定验证。见[配网流程及制造约束](docs/PROVISIONING.md)。
 
 所有配置共享控制实现。Lab/Combined 还要求 `local_cfg.private_lab=1` 且 `cell_cfg.enabled=0`；旧配置不会自动开放 HTTP。严格模式需要服务器实现新握手接口才能执行 ERP 命令，保留旧 poll/result 线协议。显式 protocol=0 仅供旧服务受控迁移，不能视为完成双阶段握手。
 
@@ -70,7 +75,7 @@ ERP 发帧前持久化 conservative unknown，重启只补报结果。新链路�
 
 HTTP 页面不内置 Token，不自动开门、不自动重试。原路由仍为 `GET /`、认证 `GET /api/v1/status` 和认证 `POST /api/v1/locker/open`；同源/同子网/会话检查仍保留。只接受整数 row=1–10、column=1–4，不开放任意掩码、时长、批量控制或远程 shell。
 
-STA only，无 AP、路由、桥接、DHCP 服务、mDNS/SSDP、打印机发现或 LAN 扫描。源码审查不能替代同网抓包验收。
+正常业务为 STA only，无路由、桥接、mDNS/SSDP、打印机发现或 LAN 扫描。Issue #15 仅在受限维护窗口内临时开放 AP/DHCP 与绑定 AP 地址的配网 HTTP/DNS；窗口内关闭业务开柜 HTTP，测试候选前亦停 AP。源码审查不能替代同网抓包验收。
 
 ## 测试与证据
 
@@ -80,7 +85,7 @@ STA only，无 AP、路由、桥接、DHCP 服务、mDNS/SSDP、打印机发现�
 python3 tests/run_all.py
 ```
 
-此入口包括原始回归、真实 ADH 并发/guard、HX118 提交边界、ERP 去重与断电、独立事件日志、配置迁移、网络会话、签名 OTA/ISP、HTTPS 模拟服务器及变异测试。单项脚本可单独运行；依赖、输入和边界见测试说明。
+此入口包括原始回归、真实 ADH 并发/guard、HX118 提交边界、ERP 去重与断电、独立事件日志、配置迁移、网络会话、签名 OTA/ISP、HTTPS 模拟服务器、变异测试，以及配网 CAS/lease、按钮/LED、Wi-Fi/熵、实际 socket HTTP/DNS、候选会话和控制器生命周期测试。单项脚本可单独运行；依赖、输入和边界见测试说明。
 
 新增测试使用真实组件源码和明确的主机故障模型。完整入口与实际结果以交付报告为准。主机 PASS 不能标记 HARDWARE_PASS；构建成功也不代表功能验收。提交后可用[证据记录工具](tools/record_validation.py)在干净工作树执行命令，生成包含精确 Commit/Tree SHA、输入命令、输出哈希和实际退出码的外部证据，拒绝覆盖旧记录。
 

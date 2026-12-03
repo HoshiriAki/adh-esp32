@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <setjmp.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,7 +20,13 @@
 #define ESP_LOGE(tag, ...) ((void)(tag))
 static const char *TAG="worker-gate-test";
 typedef void *TaskHandle_t;
-static bool started, activated, session_configured=true;
+static atomic_bool started, activated, quiesce_requested, quiescent;
+static bool session_configured=true, gateway_configured=true;
+static esp_err_t load_error;
+static erp_journal_t retained;
+esp_err_t erp_journal_load(erp_journal_t *out) { if(load_error==ESP_OK)*out=retained;return load_error; }
+bool erp_gateway_command_is_current(const erp_gateway_command_t *c) { return c->generation==42; }
+bool server_session_command_allowed(uint32_t g) { return g==42; }
 static TaskHandle_t worker_handle;
 static erp_journal_t journal;
 static jmp_buf exit_loop;
@@ -53,6 +60,11 @@ static int run_once(void) {int reason=setjmp(exit_loop);if(!reason)worker(NULL);
 static void reset_counts(void) {polls=executions=receipts=ticks=0;notifications=1;}
 int main(void)
 {
+    bool pending=false;retained.pending=true;
+    assert(erp_worker_pending_receipt(&pending)==ESP_OK&&pending);
+    load_error=ESP_ERR_INVALID_STATE;
+    assert(erp_worker_pending_receipt(&pending)==ESP_ERR_INVALID_STATE&&pending);
+    load_error=ESP_OK;
     assert(erp_worker_activate()==ESP_ERR_INVALID_STATE);
     started=true;worker_handle=&journal;
     assert(run_once()==1 && polls==0 && executions==0 && ticks==0); /* Before boot-health ACK. */
@@ -65,6 +77,20 @@ int main(void)
     journal.pending=false;reset_counts();ready=true;session_configured=false;assert(run_once()==2 && polls==0 && executions==0);
     session_configured=true;reset_counts();cabinet_good=false;assert(run_once()==2 && polls==0 && executions==0);
     cabinet_good=true;reset_counts();net_good=false;assert(run_once()==2 && polls==0 && executions==0);
-    puts("PASS actual worker health-activation barrier, strict/legacy session poll gates, pending receipt-only and cabinet/network denial");
+    /* Request denies the actual final pre-FC10 guard immediately, while the
+     * quiescence ACK is withheld until the verbatim worker loop boundary. */
+    net_good=true;cabinet_good=true;ready=true;
+    erp_gateway_command_t command={.generation=42};
+    claim_guard_t guard={.command=&command,.generation=42};
+    assert(may_send(&guard));
+    erp_worker_request_quiesce(true);
+    assert(!may_send(&guard)&&!erp_worker_is_quiescent());
+    assert(erp_worker_pending_receipt(&pending)==ESP_ERR_INVALID_STATE);
+    reset_counts();assert(run_once()==2&&quiescent&&polls==0&&ticks==0&&receipts==0);
+    journal.pending=true;assert(erp_worker_pending_receipt(&pending)==ESP_OK&&pending);
+    erp_worker_request_quiesce(false);assert(!quiescent&&may_send(&guard));
+    gateway_configured=false;journal.pending=false;reset_counts();
+    assert(run_once()==2&&polls==0&&ticks==0&&receipts==0); /* Empty config parks, not failed boot. */
+    puts("PASS actual worker health-activation barrier, strict/legacy gates, receipt retention, final FC10 quiesce denial and boundary acknowledgement");
     return 0;
 }

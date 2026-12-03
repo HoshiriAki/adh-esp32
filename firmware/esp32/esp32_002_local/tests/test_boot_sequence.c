@@ -13,11 +13,13 @@ enum { ESP_OK, ESP_FAIL, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, ESP_ERR_NVS_N
 static const char *esp_err_to_name(esp_err_t e) { (void)e; return "mock"; }
 enum boundary { RNG, LED, STORAGE, CONFIG_PARTITION, CONFIG_INIT, EVENTS,
     EVENT_APPEND, ADH_RUNTIME, CONTROLLER, WIFI, SERVER, CONSOLE, OTA_STATE,
-    OTA_CONFIRM, ERP_ACTIVATE, HTTP_START, BOUNDARY_COUNT };
+    OTA_CONFIRM, ERP_ACTIVATE, HTTP_START, PROVISION, BOUNDARY_COUNT };
 static esp_err_t errors[BOUNDARY_COUNT];
 static bool pending, radio_active, private_lab, token_valid, health_confirmed;
 static bool last_health;
 static unsigned confirm_calls, server_calls, activate_calls, http_calls, publish_calls, entropy_notices;
+static unsigned provision_calls, provision_activations;
+static bool portal_active;
 static char trace[128]; static size_t trace_used;
 static void mark(char c) { assert(trace_used + 1 < sizeof trace); trace[trace_used++] = c; trace[trace_used] = 0; }
 static void engineering_signature_print(void) { mark('I'); }
@@ -63,6 +65,11 @@ static esp_err_t wifi_link_start(void) { mark('W'); return errors[WIFI]; }
 static bool wifi_link_radio_active(void) { return radio_active; }
 static esp_err_t erp_worker_start(void) { mark('S'); ++server_calls; return errors[SERVER]; }
 static esp_err_t serial_console_start(void) { mark('O'); return errors[CONSOLE]; }
+static esp_err_t wifi_provisioning_start(bool controller_started,uint32_t startup_revision)
+{ assert(startup_revision==1);assert(controller_started==(errors[ADH_RUNTIME]==ESP_OK)); ++provision_calls;mark('V');return errors[PROVISION]; }
+static void wifi_provisioning_activate(void)
+{ assert(!pending||health_confirmed);++provision_activations;mark('v'); }
+static bool wifi_provisioning_active(void) {return portal_active;}
 static esp_err_t ota_manager_pending(bool *out) { mark('?'); *out = pending; return errors[OTA_STATE]; }
 static esp_err_t ota_manager_confirm_health(bool healthy)
 {
@@ -83,10 +90,11 @@ static void reset(void)
     pending = radio_active = private_lab = token_valid = true;
     health_confirmed = last_health = false;
     confirm_calls = server_calls = activate_calls = http_calls = publish_calls = entropy_notices = 0;
+    provision_calls=provision_activations=0;portal_active=false;
 }
 static size_t position(char c)
 { const char *p = strchr(trace, c); assert(p); return (size_t)(p - trace); }
-static void no_entries(void) { assert(activate_calls == 0 && http_calls == 0 && publish_calls == 0); }
+static void no_entries(void) { assert(activate_calls == 0 && http_calls == 0 && publish_calls == 0 && provision_activations == 0); }
 static void enabled(void) { assert(activate_calls == 1 && http_calls == 1 && publish_calls == 1); }
 int main(void)
 {
@@ -96,7 +104,8 @@ int main(void)
     assert(position('T') < position('O')); /* credentials loaded before writable console */
     printf("PASS actual Combined pending boot: allocation-before-health, control-after-confirm trace=%s\n", trace);
 
-    const enum boundary unhealthy[] = {STORAGE, EVENTS, ADH_RUNTIME, SERVER, CONSOLE};
+    assert(position('S')<position('V')&&position('O')<position('V')&&position('V')<position('H')&&position('H')<position('v'));
+    const enum boundary unhealthy[] = {STORAGE, EVENTS, ADH_RUNTIME, SERVER, CONSOLE, PROVISION};
     for (unsigned i = 0; i < sizeof unhealthy / sizeof unhealthy[0]; ++i) {
         reset(); errors[unhealthy[i]] = ESP_FAIL; app_main(); no_entries();
         assert(confirm_calls == 1 && !last_health && !health_confirmed && !strchr(trace, 'H'));
@@ -127,5 +136,9 @@ int main(void)
     reset(); private_lab = false; app_main(); assert(activate_calls == 1 && http_calls == 0);
     reset(); token_valid = false; app_main(); assert(activate_calls == 1 && http_calls == 0);
     puts("PASS local HTTP still requires explicit private-lab gate and provisioned credential");
+    reset();pending=false;errors[PROVISION]=ESP_FAIL;app_main();no_entries();assert(confirm_calls==0);
+    reset();portal_active=true;radio_active=false;errors[WIFI]=ESP_ERR_NVS_NOT_FOUND;app_main();
+    assert(last_health&&health_confirmed&&provision_activations==1&&activate_calls==1&&http_calls==0);
+    puts("PASS provisioning initialization before health, physical entry only after health, first-use AP excludes local control HTTP, failed lifecycle never activates controls");
     return 0;
 }
