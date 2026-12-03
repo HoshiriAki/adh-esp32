@@ -223,9 +223,8 @@ esp_err_t ota_service_tick(void)
     err = ota_service_parse_manifest(response, strlen(response), &available, &manifest);
     if (err != ESP_OK) { ota_event("manifest_decode_failed", 0, err, false); return service_result("manifest_rejected", err); }
     if (!available) { s_next_poll = now + 3600LL * 1000000; return service_result("no_update", ESP_OK); }
-    err = ota_manifest_verify(&manifest, &policy, OTA_IMAGE_ESP32);
-    if (err != ESP_OK) { ota_event("manifest_rejected", manifest.release_counter, err, false); return service_result("manifest_rejected", err); }
     (void)service_result("installing", ESP_OK);
+    /* An installer attempt, not a claim that manifest verification passed. */
     ota_event("install_started", manifest.release_counter, ESP_OK, false);
     bound_stream_t bound = {.base = https_ota_transport(), .generation = generation};
     if (!bound.base.open || !bound.base.read || !bound.base.valid || !bound.base.close) {
@@ -235,7 +234,8 @@ esp_err_t ota_service_tick(void)
     ota_transport_t transport = {.ctx = &bound, .open = bound_open, .read = bound_read,
                                  .valid = bound_valid, .close = bound_close};
     const ota_maintenance_t maintenance = {.acquire = acquire_maintenance, .release = release_maintenance};
-    err = ota_manager_install(&manifest, &policy, &transport, &maintenance);
+    bool manifest_rejected;
+    err = ota_manager_install(&manifest, &policy, &transport, &maintenance, &manifest_rejected);
     if (err == ESP_OK) {
         /* Synchronous attempt from the NON-control network worker, before
          * restart. This means installed/boot-committed, NEVER boot healthy. */
@@ -243,8 +243,9 @@ esp_err_t ota_service_tick(void)
         ota_event("boot_partition_committed", manifest.release_counter, ESP_OK, true);
         esp_restart();
     } else {
-        (void)service_result("install_failed", err);
-        ota_event("install_failed", manifest.release_counter, err, false);
+        const char *phase = manifest_rejected ? "manifest_rejected" : "install_failed";
+        (void)service_result(phase, err);
+        ota_event(phase, manifest.release_counter, err, false);
     }
     return err;
 }
