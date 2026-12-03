@@ -98,6 +98,7 @@ class ProvisioningUiTests(unittest.TestCase):
         for route in ("/api/status", "/api/scan", "/api/verify", "/api/rescan", "/api/cancel"):
             self.assertIn(route, html)
         self.assertIn("not_tested_protocol_has_no_side_effect_free_probe", html)
+        self.assertIn("id==='site-binding'?{label:'未验证',tone:'warning'}", html)
         self.assertIn("HTTP 202", html)
         self.assertIn("identity_ready", html)
         self.assertIn("credentials:'omit'", html)

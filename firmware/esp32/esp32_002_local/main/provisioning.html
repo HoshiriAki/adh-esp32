@@ -352,8 +352,7 @@ Error layer: —</pre>
     setBanner(info.message+(error?' '+(errorInfo[error]||'设备报告了未分类错误，请检查工程诊断信息。'):''),info.tone);
   }
   function setCheck(id,value){
-    const info=id==='site-binding'&&value==='not_tested_protocol_has_no_side_effect_free_probe'
-      ?{label:'未验证',tone:'warning'}:(checkInfo[value]||{label:'未知',tone:'warning'});
+    const info=id==='site-binding'?{label:'未验证',tone:'warning'}:(checkInfo[value]||{label:'未知',tone:'warning'});
     el('check-'+id).textContent=info.label;
     el('check-'+id).dataset.state=info.tone;
   }
