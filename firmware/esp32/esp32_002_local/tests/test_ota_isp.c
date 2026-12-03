@@ -16,6 +16,8 @@ static int failure, locked, locks, releases, opens, closes, writes, aborts, boot
 static int validations, rollbacks, pending_state, slot_missing, stale, busy;
 static uint32_t flash_size;
 static size_t pos;
+static int download_progress_mode, lose_lease_in_acquire, generation_current = 1;
+static void progress_download(void);
 static esp_partition_t running = {0x120000, 0x200000, 16};
 static esp_partition_t destination = {0x320000, 0x200000, 17};
 static esp_app_desc_t app = {.project_name = "gateway", .version = "2.0"};
@@ -44,6 +46,7 @@ static esp_err_t stream_open(void *ctx, const char *url, void **out)
 static int stream_read(void *s, void *buffer, size_t capacity)
 {
     assert(s == &pos); assert(locked);
+    progress_download();
     if (failure == FAIL_READ) return -1;
     if (failure == FAIL_STALE) stale = 1;
     size_t total = sizeof test_image;
@@ -247,6 +250,16 @@ bool server_session_ready(void) { return session_ok != 0; }
 bool server_session_legacy_mode(void) { return session_legacy != 0; }
 uint32_t server_session_generation(void) { return 42; }
 bool server_session_command_allowed(uint32_t gen) { return gen == 42 && session_ok; }
+bool network_manager_is_current(uint32_t gen) { return gen == 42 && generation_current; }
+static void progress_download(void)
+{
+    if (!pos && download_progress_mode) {
+        clock_us += 130LL * 1000000; /* beyond the maximum 120-second command lease */
+        session_ok = 0;
+        if (download_progress_mode == 2) generation_current = 0;
+        if (download_progress_mode == 3) stale = 1;
+    }
+}
 const char *server_session_id(void) { return "test-session"; }
 esp_err_t server_session_post(const char *op, const char *json, char *reply, unsigned capacity)
 {
@@ -258,7 +271,12 @@ esp_err_t server_session_post(const char *op, const char *json, char *reply, uns
     return ESP_OK;
 }
 ota_transport_t https_ota_transport(void) { return transport; }
-esp_err_t adh_local_maintenance_acquire(void) { return acquire(NULL); }
+esp_err_t adh_local_maintenance_acquire(void)
+{
+    esp_err_t e = acquire(NULL);
+    if (lose_lease_in_acquire) session_ok = 0;
+    return e;
+}
 void adh_local_maintenance_release(void) { release(NULL); }
 void esp_restart(void)
 {
@@ -338,6 +356,23 @@ static void test_service(void)
     assert(ota_service_tick() != ESP_OK);
     ota_service_status(&snapshot);
     assert(!strcmp(snapshot.phase, "manifest_rejected") && snapshot.last_result != ESP_OK && !locks && !boots);
+    /* A synchronous cellular download cannot renew the short command lease.
+     * Once authorized/opened it retains only the original network generation
+     * and bounded underlying stream, never physical-command authorization. */
+    for (int mode = 1; mode <= 3; ++mode) {
+        clock_us += 301LL * 1000000; reset(); manifest_json();
+        session_ok = 1; generation_current = 1; download_progress_mode = mode;
+        esp_err_t e = ota_service_tick();
+        if (mode == 1) assert(e == ESP_OK && boots == 1 && !aborts && !session_ok);
+        else assert(e != ESP_OK && !boots && aborts == 1);
+        assert(closes == 1 && releases == 1 && !locked);
+        download_progress_mode = 0;
+    }
+    clock_us += 301LL * 1000000; reset(); manifest_json();
+    session_ok = 1; generation_current = 1; lose_lease_in_acquire = 1;
+    assert(ota_service_tick() != ESP_OK && !opens && !boots && releases == 1 && !locked);
+    lose_lease_in_acquire = 0;
+    puts("PASS OTA survives 130s command-lease expiry; generation/stream loss aborts; unauthorized open sends no GET");
     puts("PASS strict JSON/NUL/depth validation and real manifest-poll/install/reboot service flow");
     puts("PASS truthful OTA getter observes query/install/commit/failure/no-update and throttle preserves last check");
 }
