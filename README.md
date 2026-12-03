@@ -6,6 +6,8 @@
 
 [ESP32 工程](firmware/esp32/esp32_002_local/README.md)以已验证 HX118 / E100 / ERP 业务为基础，增加统一服务器会话、事件持久化、配置迁移及签名升级模块。实现状态、协议与实物阻塞详见工程文档，不将模拟或编译结果称为硬件验收。未部署设备，也未执行不可逆硬件配置。
 
+[Issue #13 软件收敛说明](firmware/esp32/esp32_002_local/docs/ISSUE13_STABILIZATION.md)覆盖只读 PDP 资格、UART2 分配及 Wi-Fi 独立退避。[Node.js / TypeScript 服务端 SDK](sdk/server/README.md)提供当前设备协议、耐久存储契约、ERP 回执与签名 OTA 服务接口，可嵌入现有业务服务器；不绑定数据库或 Web 框架。
+
 ### Credits
 
 Firmware Architecture & Engineering Contribution — PROTORHEXIS

@@ -6,6 +6,8 @@
 
 ## 工程入口
 
+- [Issue #13 软件收敛、服务端 SDK 与交叉验证](docs/ISSUE13_STABILIZATION.md)
+- [独立 TypeScript / Node.js 服务端 SDK](../../../sdk/server/README.md)
 - [交付范围、证据要求和未完成外部条件](docs/DELIVERY_STATUS.md)
 - [可运行 HTTPS 模拟服务器及真实 socket 测试](docs/MOCK_SERVER.md)
 
