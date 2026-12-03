@@ -107,7 +107,8 @@ esp_err_t server_session_init(void)
     n = sizeof hw_rev;
     if (e == ESP_OK) e = config_store_get_str("device_cfg", "hw_rev", hw_rev, &n);
     if (e != ESP_OK) return e;
-    return identifier(device_id, sizeof device_id) && identifier(model, sizeof model) && identifier(hw_rev, sizeof hw_rev) ? ensure_boot_id() : ESP_ERR_INVALID_ARG;
+    /* Persisted identity strings are validated by Config Store on load/commit. */
+    return ensure_boot_id();
 }
 uint32_t server_session_generation(void) { return active.epoch; }
 const char *server_session_id(void) { return active.id; }
@@ -270,9 +271,7 @@ esp_err_t server_session_provision_probe(const char *origin, const char *site,
     if (!probe_input(origin, site, access_key)) goto done;
     config_setup_snapshot_t snapshot;
     e = config_store_setup_snapshot(&snapshot);
-    bool identity_ok = e == ESP_OK && snapshot.identity_ready && snapshot.protocol == 1 &&
-        identifier(snapshot.device_id, sizeof snapshot.device_id) && identifier(snapshot.model, sizeof snapshot.model) &&
-        identifier(snapshot.hw_rev, sizeof snapshot.hw_rev);
+    bool identity_ok = e == ESP_OK && snapshot.identity_ready && snapshot.protocol == 1;
     /* Drop old credentials immediately; only read-only identity is needed. */
     memset(&snapshot.values, 0, sizeof snapshot.values);
     if (!identity_ok) { r->layer = PROVISION_ERROR_IDENTITY_MISSING; if (e == ESP_OK) e = ESP_ERR_INVALID_STATE; goto done; }

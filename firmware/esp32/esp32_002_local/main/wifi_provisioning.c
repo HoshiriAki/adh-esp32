@@ -277,8 +277,6 @@ static void candidate_verify(config_setup_candidate_t *candidate)
     if(e!=ESP_OK){atomic_store(&setup.frozen,true);failure="portal_stop_failed";goto failed;}
     /* HTTP callbacks have now joined; candidate/result updates have one owner. */
     memset(&setup.probe,0,sizeof setup.probe);setup.wifi=PROVISION_CHECK_PENDING;
-    e=config_store_setup_validate(candidate);
-    if(e!=ESP_OK)goto failed;
     state("candidate_connecting","");led_status_set_provisioning_state(LED_PROVISION_TEST);
     wifi_setup_result_t result={0};
     e=wifi_link_provision_candidate(candidate->ssid,candidate->password,30000,&result);

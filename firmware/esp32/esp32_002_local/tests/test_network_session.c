@@ -234,5 +234,19 @@ int main(void)
     fail_rng=true;assert(server_session_tick(true,true,false)==ESP_FAIL);assert(!server_session_ready() && !authorized(&command));
     fail_rng=false;handshake();assert(!authorized(&command));
     pdp_telemetry();standalone_wifi_backoff();
+    /* Readiness has one authority: authenticated epoch AND current transport. */
+    wifi=0;cell_up=true;network_manager_refresh();
+    assert(network_manager_transport()==NETWORK_CELLULAR);
+    old=network_manager_generation();network_manager_server_result(old,true);
+    assert(network_manager_server_online());network_manager_defer_wifi_recovery();
+    assert(network_manager_state()==NETWORK_SERVER_READY);
+    cell_up=false; /* Availability can disappear before refresh/invalidate. */
+    assert(!network_manager_server_online());network_manager_defer_wifi_recovery();
+    assert(network_manager_state()==NETWORK_CELLULAR_ONLINE);
+    network_manager_invalidate();network_manager_server_result(old,true);
+    network_manager_server_result(0,true);assert(!network_manager_server_online());
+    cell_up=true;network_manager_refresh();assert(!network_manager_server_online());
+    network_manager_server_result(network_manager_generation(),true);
+    assert(network_manager_server_online());
     puts("network/session production C tests: PASS (10000 invalidation/recovery cycles)\nnetwork/session production C tests: PASS (strict 2-phase, stale generations, lease expiry, malformed ACK, in-flight disconnect, cellular injection fallback/hysteresis, explicit legacy, AT URCs)");return 0;
 }

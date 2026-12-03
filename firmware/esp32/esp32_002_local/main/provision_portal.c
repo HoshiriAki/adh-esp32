@@ -37,7 +37,6 @@ extern const unsigned char _binary_provisioning_html_end[];
 static struct {
     bool running;
     atomic_bool stopping;
-    atomic_int client;
     int http_fd, dns_fd;
     unsigned http_port, dns_port;
     char ip[16], host_port[32], origin[48], token[65];
@@ -49,7 +48,7 @@ static struct {
     TaskHandle_t task;
     SemaphoreHandle_t done;
 #endif
-} p = {.http_fd = -1, .dns_fd = -1, .client = ATOMIC_VAR_INIT(-1),
+} p = {.http_fd = -1, .dns_fd = -1,
        .http_port = 80, .dns_port = 53};
 
 static void wipe(void *v, size_t n) { volatile unsigned char *b = v; while (n--) *b++ = 0; }
@@ -343,13 +342,6 @@ static void dns_request(void) {
         if (n - at < 11 || q[at] || q[at + 1] || q[at + 2] != 41 || q[at + 5] || q[at + 6]) return;
         size_t opt_len = (size_t)q[at + 9] * 256 + q[at + 10];
         if (at + 11 + opt_len != n) return;
-        /* Each opaque option still has to have a complete code/length envelope. */
-        for (size_t k = at + 11; k < n;) {
-            if (n - k < 4) return;
-            size_t size = (size_t)q[k + 2] * 256 + q[k + 3];
-            if (size > n - k - 4) return;
-            k += 4 + size;
-        }
     } else if (question_end != n) return;
     memcpy(out, q, question_end); out[2] = (unsigned char)(0x84 | (q[2] & 1)); out[3] = 0;
     out[10] = out[11] = 0;
@@ -378,10 +370,9 @@ static void worker(void) {
             if (fd < 0) continue;
             if (fd >= FD_SETSIZE) { close(fd); continue; }
             if (fcntl(fd, F_SETFL, O_NONBLOCK) < 0) { close(fd); continue; }
-            atomic_store(&p.client, fd);
             if (!atomic_load(&p.stopping)) http_client(fd);
             /* stop only signals/shuts down, worker owns close. No fd-reuse race. */
-            atomic_store(&p.client, -1); shutdown(fd, SHUT_RDWR); close(fd);
+            shutdown(fd, SHUT_RDWR); close(fd);
         }
     }
 }
@@ -421,7 +412,7 @@ esp_err_t provision_portal_start(const char *ap_ip, const char *csrf_hex, const 
 #ifdef HOST_TEST
     if (p.http_port != 80) snprintf(p.origin, sizeof p.origin, "http://%s:%u", ap_ip, p.http_port);
 #endif
-    atomic_store(&p.stopping, false); atomic_store(&p.client, -1);
+    atomic_store(&p.stopping, false);
     p.http_fd = bind_socket(SOCK_STREAM, p.http_port);
     if (p.http_fd < 0) goto fail;
     p.dns_fd = bind_socket(SOCK_DGRAM, p.dns_port);

@@ -6,6 +6,19 @@
 #include "runtime_events.h"
 #include "esp_ota_ops.h"
 #include "ota_fixtures.h"
+#include "mbedtls/pk.h"
+
+/* Count real RSA verification, without replacing the cryptographic operation. */
+static int rsa_verifications;
+int __real_mbedtls_pk_verify(mbedtls_pk_context *, mbedtls_md_type_t,
+                            const unsigned char *, size_t, const unsigned char *, size_t);
+int __wrap_mbedtls_pk_verify(mbedtls_pk_context *key, mbedtls_md_type_t md,
+                            const unsigned char *hash, size_t hash_size,
+                            const unsigned char *signature, size_t signature_size)
+{
+    ++rsa_verifications;
+    return __real_mbedtls_pk_verify(key, md, hash, hash_size, signature, signature_size);
+}
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,7 +38,7 @@ static void reset(void)
 {
     failure = FAIL_NONE; locked = locks = releases = opens = closes = writes = aborts = boots = 0;
     validations = rollbacks = pending_state = slot_missing = stale = busy = 0;
-    flash_size = 8 * 1024 * 1024; pos = 0;
+    flash_size = 8 * 1024 * 1024; pos = 0; rsa_verifications = 0;
 }
 static esp_err_t acquire(void *ctx)
 {
@@ -141,26 +154,49 @@ static void test_authenticity(void)
 static void test_ota(void)
 {
     ota_manifest_t m = manifest(OTA_IMAGE_ESP32); ota_policy_t p = policy();
-    reset(); assert(ota_manager_install(&m, &p, &transport, &maintenance) == ESP_OK);
+    bool rejected = true;
+    reset(); assert(ota_manager_install(&m, &p, &transport, &maintenance, &rejected) == ESP_OK);
+    assert(!rejected && rsa_verifications == 1);
     assert(boots == 1 && writes > 0 && closes == 1 && releases == 1 && !locked && !aborts);
     for (int f = FAIL_OPEN; f <= FAIL_DIGEST; ++f) {
         reset(); failure = f;
-        assert(ota_manager_install(&m, &p, &transport, &maintenance) != ESP_OK);
+        rejected = true;
+        assert(ota_manager_install(&m, &p, &transport, &maintenance, &rejected) != ESP_OK);
+        assert(!rejected && rsa_verifications == 1);
         assert(boots == (f == FAIL_SET_BOOT) && !locked && releases == 1);
         assert(closes == (f != FAIL_OPEN));
         if (f == FAIL_BEGIN || f == FAIL_READ || f == FAIL_WRITE || f >= FAIL_STALE) assert(aborts == 1);
         else assert(aborts == 0);
     }
+    /* Every caller reaches the same manifest authority before any side effect. */
+    for (int invalid = 0; invalid < 7; ++invalid) {
+        m = manifest(OTA_IMAGE_ESP32);
+        if (invalid == 0) m.signature[0] ^= 1;
+        if (invalid == 1) strcpy(m.target, "wrong-board");
+        if (invalid == 2) ++m.model;
+        if (invalid == 3) m.release_counter = p.running_release;
+        if (invalid == 4) m.image_size = p.max_image_size + 1;
+        if (invalid == 5) m.kind = OTA_IMAGE_ADH;
+        if (invalid == 6) m.target[sizeof m.target - 1] = 'x';
+        reset(); rejected = false;
+        assert(ota_manager_install(&m, &p, &transport, &maintenance, &rejected) != ESP_OK);
+        assert(rejected && !locks && !opens && !writes && !boots);
+        assert(rsa_verifications == (invalid == 0));
+    }
+    m = manifest(OTA_IMAGE_ESP32);
+    reset(); rejected = true;
+    assert(ota_manager_install(&m, &p, NULL, &maintenance, &rejected) == ESP_ERR_INVALID_ARG);
+    assert(!rejected && !rsa_verifications && !locks && !opens);
     reset(); busy = 1;
-    assert(ota_manager_install(&m, &p, &transport, &maintenance) == ESP_ERR_TIMEOUT);
+    assert(ota_manager_install(&m, &p, &transport, &maintenance, NULL) == ESP_ERR_TIMEOUT);
     assert(!opens && !boots && !releases);
     reset(); flash_size = 4 * 1024 * 1024;
-    assert(ota_manager_install(&m, &p, &transport, &maintenance) == ESP_ERR_INVALID_SIZE);
+    assert(ota_manager_install(&m, &p, &transport, &maintenance, NULL) == ESP_ERR_INVALID_SIZE);
     assert(!opens && !locks);
     reset(); slot_missing = 1;
-    assert(ota_manager_install(&m, &p, &transport, &maintenance) == ESP_ERR_INVALID_SIZE);
+    assert(ota_manager_install(&m, &p, &transport, &maintenance, NULL) == ESP_ERR_INVALID_SIZE);
     reset(); pending_state = 1;
-    assert(ota_manager_install(&m, &p, &transport, &maintenance) == ESP_ERR_INVALID_STATE);
+    assert(ota_manager_install(&m, &p, &transport, &maintenance, NULL) == ESP_ERR_INVALID_STATE);
     assert(ota_manager_confirm_health(true) == ESP_OK && validations == 1);
     assert(ota_manager_confirm_health(false) == ESP_OK && rollbacks == 1);
     reset(); assert(ota_manager_confirm_health(true) == ESP_OK && validations == 0);
@@ -292,16 +328,22 @@ static void hex_encode(char *out, const unsigned char *data, size_t n)
     for (size_t i = 0; i < n; ++i) { out[i*2] = hex[data[i] >> 4]; out[i*2+1] = hex[data[i] & 15]; }
     out[n*2] = 0;
 }
+static void manifest_json_for(const ota_manifest_t *m)
+{
+    char digest[65], sig[OTA_SIGNATURE_MAX * 2 + 1];
+    hex_encode(digest, m->sha256, 32); hex_encode(sig, m->signature, m->signature_size);
+    int n = snprintf(service_response, sizeof service_response,
+        "{\"schema\":1,\"available\":true,\"manifest\":{\"kind\":%u,\"release_counter\":%u,"
+        "\"image_size\":%u,\"model\":%u,\"target\":\"%s\",\"version\":\"%s\","
+        "\"url\":\"%s\",\"sha256\":\"%s\",\"signature\":\"%s\"}}",
+        (unsigned)m->kind, (unsigned)m->release_counter, (unsigned)m->image_size,
+        (unsigned)m->model, m->target, m->version, m->url, digest, sig);
+    assert(n > 0 && (size_t)n < sizeof service_response);
+}
 static void manifest_json(void)
 {
-    ota_manifest_t m = manifest(OTA_IMAGE_ESP32); char digest[65], sig[513];
-    hex_encode(digest, m.sha256, 32); hex_encode(sig, m.signature, 256);
-    int n = snprintf(service_response, sizeof service_response,
-        "{\"schema\":1,\"available\":true,\"manifest\":{\"kind\":1,\"release_counter\":2,"
-        "\"image_size\":%u,\"model\":100,\"target\":\"board-rev-a\",\"version\":\"2.0\","
-        "\"url\":\"https://updates.example/image.bin\",\"sha256\":\"%s\",\"signature\":\"%s\"}}",
-        (unsigned)sizeof test_image, digest, sig);
-    assert(n > 0 && (size_t)n < sizeof service_response);
+    ota_manifest_t m = manifest(OTA_IMAGE_ESP32);
+    manifest_json_for(&m);
 }
 static void test_service(void)
 {
@@ -325,7 +367,7 @@ static void test_service(void)
     assert(snapshot.enabled && !strcmp(snapshot.phase, "idle") && snapshot.running_release == 1 && !snapshot.last_check_ms);
     reset(); manifest_json(); clock_us = 1000000;
     assert(ota_service_tick() == ESP_OK && service_posts == 1 && service_restarts == 1 && boots == 1);
-    assert(event_submits == 1 && event_appends == 1);
+    assert(event_submits == 1 && event_appends == 1 && rsa_verifications == 1);
     ota_service_status(&snapshot);
     assert(!strcmp(snapshot.phase, "boot_committed") && snapshot.last_result == ESP_OK && snapshot.last_check_ms == 1000);
     assert(ota_service_tick() == ESP_OK && service_posts == 1); /* retry throttle */
@@ -356,6 +398,54 @@ static void test_service(void)
     assert(ota_service_tick() != ESP_OK);
     ota_service_status(&snapshot);
     assert(!strcmp(snapshot.phase, "manifest_rejected") && snapshot.last_result != ESP_OK && !locks && !boots);
+    assert(rsa_verifications == 1 && strstr(last_ota_event, "manifest_rejected"));
+    for (int invalid = 0; invalid < 4; ++invalid) {
+        m = manifest(OTA_IMAGE_ESP32);
+        if (invalid == 0) strcpy(m.target, "wrong-board");
+        if (invalid == 1) ++m.model;
+        if (invalid == 2) m.release_counter = 1;
+        if (invalid == 3) m.image_size = 0x200001;
+        clock_us += 301LL * 1000000; reset(); manifest_json_for(&m);
+        assert(ota_service_tick() == ESP_ERR_INVALID_VERSION);
+        ota_service_status(&snapshot);
+        assert(!strcmp(snapshot.phase, "manifest_rejected") && !rsa_verifications);
+        assert(strstr(last_ota_event, "manifest_rejected") && !locks && !opens && !boots);
+    }
+    /* Signature failure and image digest failure share INVALID_CRC, not a phase. */
+    clock_us += 301LL * 1000000; reset(); manifest_json(); failure = FAIL_DIGEST;
+    assert(ota_service_tick() == ESP_ERR_INVALID_CRC);
+    ota_service_status(&snapshot);
+    assert(!strcmp(snapshot.phase, "install_failed") && rsa_verifications == 1);
+    assert(strstr(last_ota_event, "install_failed") && !boots && aborts == 1 && releases == 1);
+    const struct { const char *key, *json; } malformed[] = {
+        {"kind", "2"}, {"image_size", "1.5"}, {"model", "4294967296"},
+        {"target", "\"123456789012345678901234567890123456789012345678\""},
+        {"version", "false"}, {"signature", "\"abc\""}, {"sha256", "\"00\""}
+    };
+    for (size_t i = 0; i < sizeof malformed / sizeof malformed[0]; ++i) {
+        clock_us += 301LL * 1000000; reset(); manifest_json();
+        cJSON *root = cJSON_Parse(service_response); assert(root);
+        cJSON *object = cJSON_GetObjectItemCaseSensitive(root, "manifest"); assert(object);
+        cJSON *value = cJSON_Parse(malformed[i].json); assert(value);
+        assert(cJSON_ReplaceItemInObjectCaseSensitive(object, malformed[i].key, value));
+        char *json = cJSON_PrintUnformatted(root); assert(json && strlen(json) < sizeof service_response);
+        strcpy(service_response, json); cJSON_free(json); cJSON_Delete(root);
+        assert(ota_service_tick() != ESP_OK);
+        ota_service_status(&snapshot);
+        assert(!strcmp(snapshot.phase, "manifest_rejected") && !rsa_verifications && !locks && !opens);
+        assert(strstr(last_ota_event, "manifest_decode_failed"));
+    }
+    clock_us += 301LL * 1000000; reset(); manifest_json();
+    char *digest = strstr(service_response, "\"sha256\":\""); assert(digest);
+    digest += strlen("\"sha256\":\""); *digest = 'G';
+    assert(ota_service_tick() != ESP_OK && !rsa_verifications && !locks);
+    assert(strstr(last_ota_event, "manifest_decode_failed"));
+    clock_us += 301LL * 1000000; reset(); manifest_json();
+    signature = strstr(service_response, "\"signature\":\""); assert(signature);
+    signature += strlen("\"signature\":\""); *signature = 'A';
+    assert(ota_service_tick() != ESP_OK && !rsa_verifications && !locks);
+    assert(strstr(last_ota_event, "manifest_decode_failed"));
+    puts("PASS single installer RSA authority; manifest policy/signature rejection vs image SHA install failure");
     /* A synchronous cellular download cannot renew the short command lease.
      * Once authorized/opened it retains only the original network generation
      * and bounded underlying stream, never physical-command authorization. */

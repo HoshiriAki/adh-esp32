@@ -110,7 +110,7 @@ static bool valid(const snapshot_t *s)
     const value_t *v=s->values;
     if (v[0].present && v[0].size<2) return false;
     if (v[1].present && v[1].size<9) return false;
-    if (v[2].present && (v[2].size!=65 || !chars(v[2].data,64,"abcdef") )) return false;
+    if (v[2].present && v[2].size!=65) return false;
     /* The maintenance token must be lowercase hex, not arbitrary alphanumeric. */
     if (v[2].present) for (unsigned j=0;j<64;j++) if (!((v[2].data[j]>='0'&&v[2].data[j]<='9') ||
         (v[2].data[j]>='a'&&v[2].data[j]<='f'))) return false;
@@ -225,10 +225,8 @@ static esp_err_t commit_locked(uint32_t revision,snapshot_t *next,uint32_t *new_
 }
 static bool identity_ready(const snapshot_t *s)
 {
-    for(unsigned i=11;i<=13;i++) {
-        const value_t *v=&s->values[i];
-        if(!v->present || v->size<2 || !chars(v->data,v->size-1,"_.-"))return false;
-    }
+    /* Only called on the validated current snapshot. */
+    for(unsigned i=11;i<=13;i++) if(!s->values[i].present)return false;
     return s->values[14].present && number(&s->values[14])==1;
 }
 esp_err_t config_store_setup_snapshot(config_setup_snapshot_t *out)
@@ -299,7 +297,7 @@ esp_err_t config_store_setup_commit(uint32_t revision,const config_setup_candida
     if(!ready)return ESP_ERR_INVALID_STATE;
     snapshot_t *next=malloc(sizeof *next);if(!next)return ESP_ERR_NO_MEM;
     LOCK();esp_err_t e=ESP_ERR_INVALID_STATE;
-    if(setup_lease && !uncertain && revision==current.revision && revision!=UINT32_MAX && identity_ready(&current)) {
+    if(setup_lease && identity_ready(&current)) {
         *next=current;
         e=setup_fill(next,candidate)?commit_locked(revision,next,new_revision):ESP_ERR_INVALID_ARG;
     }

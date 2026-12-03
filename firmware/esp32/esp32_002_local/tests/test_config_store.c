@@ -238,6 +238,64 @@ static void setup_lease_tests(void)
  assert(config_store_init()!=ESP_OK);assert(config_store_setup_begin(1)==ESP_ERR_INVALID_STATE && !setup_lease && writes==old_writes);
  puts("PASS lease: success/uncertain do not release; end cannot undo uncertain; reboot clears lease; CRC/future schema cannot acquire lease");
 }
+/* Invalid persisted values belong at the actual Config Store authority, not in
+ * mocks claiming to return a validated identity/origin/site/token. */
+static void authority_tests(void)
+{
+ const struct {unsigned id;const char *bad;} cases[]={
+  {2,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
+  {2,"gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"},
+  {2,"abc"},{2,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+  {8,"http://erp.example"},{8,"https://127.0.0.1"},{8,"https://[::1]"},
+  {8,"https://erp.example:443"},{8,"https://erp.example/"},
+  {8,"https://erp.example?x"},{8,"https://u@erp.example"},
+  {9,""},{9,"bad_site"},{9,"bad/site"},
+  {10,"short"},{10,"0123456789012345678901234567890 "},
+  {10,"0123456789012345678901234567890\177"},
+  {11,""},{11,"bad/id"},{12,"bad model"},{13,"bad:revision"}
+ };
+ const char lowerhex[]="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+ fresh_identity();put("local_cfg","token",STR,lowerhex,sizeof lowerhex);assert(config_store_init()==ESP_OK);
+ text_is("local_cfg","token",lowerhex);
+ uint8_t p[512];uint32_t next;
+ for(unsigned i=0;i<sizeof cases/sizeof *cases;i++) {
+  unsigned id=cases[i].id;const char *bad=cases[i].bad;size_t size=strlen(bad)+1;
+  fresh_identity();put(fields[id].ns,fields[id].key,STR,bad,size);
+  assert(config_store_init()==ESP_ERR_INVALID_ARG && writes==0);assert_snapshot_error();
+  fresh_identity();assert(config_store_init()==ESP_OK);snapshot_t before=current;int prior=writes;
+  size_t n=make_patch(p,id,STR,bad,size);next=0xabcdef;
+  assert(config_store_apply_patch(token,1,p,n,&next)==ESP_ERR_INVALID_ARG);
+  assert(writes==prior && next==0xabcdef && !memcmp(&before,&current,sizeof before));
+  /* A CRC-correct but invalid stored snapshot cannot become ready, either. */
+  snapshot_t raw=current;value_t *v=&raw.values[id];memset(v,0,sizeof *v);
+  v->present=1;v->size=size;memcpy(v->data,bad,size);raw.crc=crc32(&raw,offsetof(snapshot_t,crc));
+  put("cfg_store","state",0,&raw,sizeof raw);reboot();
+  assert(config_store_init()==ESP_ERR_INVALID_STATE);assert_snapshot_error();
+ }
+ /* Generic string bounds/termination and protocol range are also authoritative. */
+ for(unsigned id=11;id<=13;id++) {
+  fresh_identity();assert(config_store_init()==ESP_OK);snapshot_t s=current;
+  value_t *v=&s.values[id];v->data[v->size-1]='x';assert(!valid(&s));
+  s=current;v=&s.values[id];v->data[1]=0;assert(!valid(&s));
+  s=current;v=&s.values[id];v->size=fields[id].limit+2;assert(!valid(&s));
+ }
+ fresh_identity();uint8_t invalid_protocol=2;put("device_cfg","protocol",U8,&invalid_protocol,1);
+ assert(config_store_init()==ESP_ERR_INVALID_ARG);assert_snapshot_error();
+ /* A maximum revision is a valid loaded snapshot, but cannot commit/wrap. */
+ fresh_identity();assert(config_store_init()==ESP_OK);snapshot_t raw=current;
+ raw.revision=UINT32_MAX;raw.crc=crc32(&raw,offsetof(snapshot_t,crc));
+ put("cfg_store","state",0,&raw,sizeof raw);reboot();assert(config_store_init()==ESP_OK);
+ assert(config_store_setup_begin(UINT32_MAX)==ESP_OK);snapshot_t before=current;int prior=writes;
+ config_setup_candidate_t c=candidate();next=0xabcdef;
+ assert(config_store_setup_commit(UINT32_MAX,&c,&next)==ESP_ERR_INVALID_STATE);
+ assert(writes==prior && next==0xabcdef && !memcmp(&before,&current,sizeof before));
+ /* Commit still validates without trusting that the caller ran preflight. */
+ fresh_identity();assert(config_store_init()==ESP_OK);assert(config_store_setup_begin(1)==ESP_OK);
+ c=candidate();strcpy(c.origin,"http://invalid");prior=writes;before=current;
+ assert(config_store_setup_commit(1,&c,&next)==ESP_ERR_INVALID_ARG);
+ assert(writes==prior && !memcmp(&before,&current,sizeof before));
+ puts("PASS authority: maintenance lowercase hex only; invalid identity/origin/site/token rejected on legacy load, CFG2 commit and CRC-correct snapshot load; identity bounds/termination/protocol; UINT32_MAX no-wrap and final setup validation");
+}
 int main(void)
 {
  fresh();assert(config_store_init()==ESP_OK);assert(config_store_revision()==1);assert(!config_store_private_lab_enabled());
@@ -282,5 +340,6 @@ int main(void)
  puts("PASS corrupt/future schema fail closed, no legacy fallback or destructive erase");
  setup_tests();
  setup_lease_tests();
+ authority_tests();
  return 0;
 }

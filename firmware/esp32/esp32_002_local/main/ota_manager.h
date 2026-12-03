@@ -53,10 +53,13 @@ esp_err_t ota_manifest_verify(const ota_manifest_t *m, const ota_policy_t *polic
                               ota_image_kind_t expected_kind);
 esp_err_t ota_digest_verify(const void *image, size_t size, const uint8_t expected[32]);
 /* Synchronous worker-only call; no reboot. Boot partition changes ONLY after
- * signature, target, exact length, digest and native ESP image validation. */
+ * signature, target, exact length, digest and native ESP image validation.
+ * Optional manifest_rejected is true ONLY when entry manifest verification fails;
+ * other failures (including downloaded image digest) leave it false. */
 esp_err_t ota_manager_install(const ota_manifest_t *m, const ota_policy_t *policy,
                               const ota_transport_t *transport,
-                              const ota_maintenance_t *maintenance);
+                              const ota_maintenance_t *maintenance,
+                              bool *manifest_rejected);
 /* Call at boot before allowing more OTA; true iff pending rollback validation. */
 esp_err_t ota_manager_pending(bool *pending);
 /* Main must pass a real configuration/storage/task self-test result. No ADH
