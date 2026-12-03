@@ -73,6 +73,8 @@ LED 由事件队列驱动。白色表示启动，红绿蓝紫为取得 Wi-Fi IP�
 
 ## ERP 网关
 
+见 [ERP 网关设计与实机验收](DESIGN_ERP.md)、[实机验收版烧录包](release/esp32-s3-hx118-erp-20261203.zip)和 [SHA-256 校验值](release/SHA256SUMS)。
+
 ERP 选项通过 HTTPS 主动领取黄浦站点的指令并回报结果。它和本地网页共用 HX118、E100 校验及同一个 Modbus 事务锁。本地 HTTP 可单独开启，ERP-only 构建只加载出站网关。柜板身份通过核验且网络时间有效后，网关才开始取单。设备重启后只补报未完成的结果，开门帧不会重发。
 
 构建现场联调版时叠加 ERP 配置。只需要出站 ERP 网关时，从默认文件列表省略 `sdkconfig.lab.defaults`。
@@ -84,6 +86,6 @@ idf.py -B build-erp -D SDKCONFIG=sdkconfig.erp-build \
 
 私有 NVS 配置添加 `--erp-base-url`、`--erp-site-id` 和 `--erp-token-file`。可用 `--maintenance-token-file` 保留已有的本地 Token。网关与维护 Token 分别保存。生成的新配置仍写入 `gateway_cfg`，先保留该分区现有备份。
 
-ERP 分区表保留 `factory` 和当前 NVS。把新应用写到 `ota_0` 的 `0x120000`，验证写入后再安装新分区表并切换到 slot 0。保留 `0x10000` 的原局域网应用。切回时清除 `otadata` 的启动选择，或恢复原分区表。此布局升级使用明确的分区地址，不使用 `idf.py flash` 写入 factory。
+ERP 分区表保留 `factory` 和当前 NVS。先写入并校验 `0x120000` 的 `ota_0` 应用和 `0x116000` 的启动选择，最后安装新分区表启用 slot 0。保留 `0x10000` 的原局域网应用。切回时清除 `otadata` 的启动选择，或恢复原分区表。此布局升级使用明确的分区地址，不使用 `idf.py flash` 写入 factory。
 
 启动后核对 USB VCP、ADH 三项身份及网络时间同步。线上只读状态接口报告柜机在线后，用获授权的测试订单验收取还、开门、结果回报和柜存变化。
