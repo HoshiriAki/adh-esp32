@@ -1,0 +1,9 @@
+menu "ESP32-002 cabinet maintenance"
+    config CAB_LOCAL_CONTROL_LAB
+        bool "Enable authenticated local HTTP on a private lab Wi-Fi network"
+        default n
+        help
+            Enables Wi-Fi STA, USB Host and local cabinet control. HTTP exposes
+            the maintenance credential to the local network. Enable only on an
+            isolated private test network.
+endmenu
