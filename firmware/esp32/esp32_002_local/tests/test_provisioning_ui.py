@@ -104,6 +104,18 @@ class ProvisioningUiTests(unittest.TestCase):
         self.assertIn("credentials:'omit'", html)
         self.assertIn("cache:'no-store'", html)
 
+        self.assertIn("font:16px/1.55 -apple-system,BlinkMacSystemFont", html)
+        self.assertIn("--accent:#0071e3", html)
+        self.assertIn("border-radius:22px", html)
+        self.assertIn("@keyframes step-enter-forward", html)
+        self.assertIn("@keyframes step-leave-forward", html)
+        self.assertIn("@keyframes step-enter-backward", html)
+        self.assertIn("id=\"wizard-stage\"", html)
+        self.assertIn("transitionBusy", html)
+        self.assertIn("incoming.addEventListener('animationend',finish)", html)
+        self.assertIn("outgoing.setAttribute('inert','')", html)
+        self.assertIn("reducedMotion?'auto':'smooth'", html)
+
     def test_csp_allows_only_nonce_authorized_inline_style(self):
         source = PORTAL.read_text(encoding="utf-8")
         self.assertIn("script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self';", source)
