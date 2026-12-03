@@ -1,30 +1,580 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>设备本地配网</title></head>
-<body><h1>设备本地配网</h1><p>仅配置 WiFi 和服务器。凭据仅作为设备 Bearer，不是 TLS 密钥；不要输入 OTA 私钥。</p>
-<aside aria-label="设备身份摘要"><h2>只读设备身份</h2><pre id="identity">读取中…</pre><p id="state" role="status"></p></aside>
-<form id="setup" autocomplete="off"><section><h2>1 · WiFi</h2>
-<p>当前热点仅用于本地配置，无互联网。网络名称按原文显示。</p>
-<label>扫描结果 <select id="networks"><option value="">手动输入</option></select></label><br>
-<label>SSID <input id="ssid" maxlength="32" required></label><br>
-<label>WiFi 密码 <input id="password" type="password" minlength="8" maxlength="63" required autocomplete="new-password"></label></section>
-<section><h2>2 · 服务器</h2>
-<label>HTTPS Origin <input id="origin" type="url" maxlength="127" required placeholder="https://server.example"></label><br>
-<label>Site <input id="site" maxlength="32" required></label><br>
-<label>新的设备 Access Key <input id="access_key" type="password" minlength="32" maxlength="192" required autocomplete="new-password"></label>
-<p>每次验证必须重新输入密钥，不读取、回显或复用旧密钥。Site 只做本地格式校验；现有 ACK 不证明 Site 绑定。</p></section>
-<section><h2>3 · 分层验证并保存</h2><p>验证或重新扫描会先关闭 AP 并断开本页，再使用候选 STA。失败时同名热点恢复，请重新连接热点并打开本页。验证成功后原子保存并重启，AP 关闭。</p><p>取得 DHCP 地址不代表服务器 READY；仅两阶段服务器验证全部通过才可保存。不调用有副作用的 poll。</p>
-<button type="submit">断开热点并验证</button><button type="button" id="rescan">断开热点并重新扫描</button><button type="button" id="cancel">取消配网</button>
-<pre id="checks"></pre></section></form>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17232d">
+<meta name="color-scheme" content="light">
+<title>ADH · 设备设置</title>
+<style nonce="{{CSRF}}">
+:root {
+  color-scheme:light;
+  font:16px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:#17232d;background:#f3f6f7;
+  --ink:#17232d;--muted:#657680;--soft:#87959d;--line:#dce5e8;--panel:#fff;--canvas:#f3f6f7;
+  --accent:#176b68;--accent-dark:#105653;--accent-soft:#e8f4f2;--navy:#17232d;
+  --success:#16724f;--success-soft:#e8f5ee;--warning:#94620b;--warning-soft:#fff5df;
+  --danger:#a33f38;--danger-soft:#fff0ed;--shadow:0 18px 48px rgba(25,45,55,.08);
+}
+*{box-sizing:border-box}
+html{min-width:320px;min-height:100%;background:var(--canvas)}
+body{min-width:320px;min-height:100vh;margin:0}
+button,input,select{font:inherit}
+button{-webkit-tap-highlight-color:transparent}
+.app{min-height:100vh;display:flex;flex-direction:column}
+.topbar{background:var(--navy);color:#f5f8f8;border-bottom:1px solid rgba(255,255,255,.08)}
+.topbar-inner{width:min(100% - 40px,1040px);min-height:72px;margin:auto;display:flex;align-items:center;gap:13px}
+.brand-mark{width:38px;height:38px;display:grid;place-items:center;flex:0 0 auto;border:1px solid rgba(139,220,207,.5);border-radius:11px;color:#a7e3d9;font-size:12px;font-weight:800;letter-spacing:.08em}
+.brand-copy{display:grid;gap:1px}
+.brand-copy strong{font-size:14px;letter-spacing:.035em}
+.brand-copy span{color:#a8b7be;font-size:10px;letter-spacing:.16em}
+.topbar-tag{margin-left:auto;display:inline-flex;align-items:center;gap:8px;padding:7px 11px;border:1px solid rgba(255,255,255,.14);border-radius:999px;color:#d5e0e3;font-size:12px;white-space:nowrap}
+.topbar-dot{width:7px;height:7px;border-radius:50%;background:#83d3bd;box-shadow:0 0 0 3px rgba(131,211,189,.12)}
+main{flex:1;width:min(100% - 40px,860px);margin:0 auto;padding:42px 0 64px}
+.hero{margin:0 0 25px}
+.eyebrow{margin:0 0 9px;color:var(--accent);font-size:11px;font-weight:800;letter-spacing:.17em;text-transform:uppercase}
+h1{max-width:650px;margin:0;color:var(--ink);font-size:clamp(27px,5vw,38px);line-height:1.18;letter-spacing:-.045em;font-weight:760}
+.hero-copy{max-width:610px;margin:12px 0 0;color:var(--muted);font-size:14px}
+.identity-card{margin:0 0 23px;padding:18px 20px;border:1px solid #2a3b46;border-radius:16px;background:linear-gradient(115deg,#1c2c37,#223640);color:#eef5f5;box-shadow:0 10px 28px rgba(23,35,45,.12)}
+.identity-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.identity-title{display:flex;align-items:center;gap:9px;color:#e9f1f2;font-size:13px;font-weight:700}
+.identity-icon{width:25px;height:25px;display:grid;place-items:center;border-radius:8px;background:rgba(150,218,205,.13);color:#a8e0d5;font-size:13px}
+.identity-ready{color:#b9c9ce;font-size:11px}
+.identity-data{margin:13px 0 0;padding:11px 13px;overflow-wrap:anywhere;white-space:pre-wrap;border:1px solid rgba(255,255,255,.1);border-radius:9px;background:rgba(7,17,23,.2);color:#d6e2e5;font:12px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace}
+.state-pill{display:inline-flex;align-items:center;gap:6px;min-height:26px;padding:4px 9px;border:1px solid rgba(255,255,255,.15);border-radius:999px;color:#dbe5e7;background:rgba(255,255,255,.07);font-size:11px;font-weight:700;white-space:nowrap}
+.state-pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.state-pill[data-state="success"]{color:#a8e4c4;background:rgba(49,133,89,.18)}
+.state-pill[data-state="warning"]{color:#f1d18a;background:rgba(168,119,31,.17)}
+.state-pill[data-state="error"]{color:#ffb5a9;background:rgba(163,63,56,.2)}
+.state-pill[data-state="pending"]{color:#b4d9e5;background:rgba(68,137,164,.2)}
+.status-message{margin:11px 0 0;color:#c6d4d8;font-size:12px}
+.status-message[data-state="warning"]{color:#f1d18a}
+.status-message[data-state="error"]{color:#ffb5a9}
+.identity-note{margin:8px 0 0;color:#aebfc4;font-size:11px}
+.stepper{margin:0 0 18px;padding:0}
+.stepper ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:0;padding:0;list-style:none}
+.stepper li{min-width:0;display:flex;align-items:center;gap:10px;padding:12px 13px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.64);color:var(--muted);transition:border-color .16s ease,background .16s ease}
+.step-number{width:28px;height:28px;display:grid;place-items:center;flex:0 0 auto;border-radius:9px;background:#e9eef0;color:#667782;font-size:11px;font-weight:800}
+.step-copy{min-width:0;display:grid;gap:1px}
+.step-copy strong{overflow:hidden;color:#5c6c75;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.step-copy small{overflow:hidden;color:#8a989f;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.stepper li[aria-current="step"]{border-color:#8bbdb5;background:#f5fbf9;box-shadow:0 0 0 2px rgba(23,107,104,.06)}
+.stepper li[aria-current="step"] .step-number,.stepper li.is-complete .step-number{background:var(--accent);color:#fff}
+.stepper li[aria-current="step"] .step-copy strong,.stepper li.is-complete .step-copy strong{color:var(--ink)}
+.step-panel{margin:0;padding:clamp(20px,4vw,30px);border:1px solid var(--line);border-radius:17px;background:var(--panel);box-shadow:var(--shadow)}
+.step-panel[hidden]{display:none}
+.panel-heading{margin:0 0 23px}
+.panel-kicker{margin:0 0 6px;color:var(--accent);font-size:10px;font-weight:800;letter-spacing:.16em}
+h2{margin:0;color:var(--ink);font-size:21px;line-height:1.3;letter-spacing:-.025em}
+.panel-description{margin:8px 0 0;color:var(--muted);font-size:13px}
+.field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px}
+.field{min-width:0;display:grid;gap:7px;color:#34454e;font-size:12px;font-weight:700}
+.field input,.field select,.network-select{width:100%;min-width:0;min-height:48px;padding:11px 13px;border:1px solid #cbd7db;border-radius:9px;outline:none;background:#fbfcfc;color:var(--ink);font-size:14px;font-weight:450;transition:border-color .15s ease,box-shadow .15s ease,background .15s ease}
+.field input::placeholder{color:#a1adb2}
+.field input:focus,.field select:focus,.network-select:focus{border-color:#4b9990;background:#fff;box-shadow:0 0 0 3px rgba(23,107,104,.12)}
+.field input:disabled,.field select:disabled{background:#edf1f2;color:#7d898f}
+.field-help{margin:0;color:#829198;font-size:11px;font-weight:450;line-height:1.5}
+.scan-block{margin:0 0 20px;padding:15px;border:1px solid #e1e8ea;border-radius:12px;background:#f8fafb}
+.scan-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 9px}
+.scan-head label{color:#34454e;font-size:12px;font-weight:700}
+.scan-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px}
+.network-select{min-height:43px;padding:9px 11px}
+.scan-message{min-height:17px;margin:8px 0 0;color:#829198;font-size:11px}
+.field-stack{display:grid;gap:17px}
+.secret-control{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.secret-control input{min-width:0}
+.info-note{display:flex;gap:11px;margin:19px 0 0;padding:13px 14px;border:1px solid #d9e9e6;border-radius:10px;background:#f3faf8;color:#45615f;font-size:12px}
+.info-mark{width:20px;height:20px;display:grid;place-items:center;flex:0 0 auto;border-radius:50%;background:#dcefeb;color:var(--accent);font-size:12px;font-weight:800}
+.info-note p{margin:0}
+.warning-note{display:none;margin:15px 0 0;padding:12px 14px;border:1px solid #f0dba9;border-radius:10px;background:var(--warning-soft);color:#76520e;font-size:12px}
+.warning-note.is-visible{display:block}
+.review-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 21px}
+.review-item{min-width:0;padding:12px 13px;border:1px solid #e2e9eb;border-radius:10px;background:#fafcfc}
+.review-item span{display:block;color:#829198;font-size:10px;font-weight:700;letter-spacing:.06em}
+.review-item strong{display:block;margin:4px 0 0;overflow-wrap:anywhere;color:#2b3c45;font-size:13px;font-weight:650}
+.review-item strong.is-muted{color:#89969c;font-weight:500}
+.check-panel{margin:0;padding:16px;border:1px solid #e0e8ea;border-radius:12px;background:#f9fbfb}
+.check-heading{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 10px}
+.check-heading strong{color:#34454e;font-size:13px}
+.check-heading span{color:#87959d;font-size:10px}
+.check-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.check-row{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:9px;padding:10px 11px;border:1px solid #e6ecee;border-radius:8px;background:#fff}
+.check-row span:first-child{min-width:0;overflow:hidden;color:#4b5c65;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.check-badge{flex:0 0 auto;padding:3px 7px;border-radius:999px;background:#edf1f2;color:#687780;font-size:10px;font-weight:750}
+.check-badge[data-state="success"]{background:var(--success-soft);color:var(--success)}
+.check-badge[data-state="warning"]{background:var(--warning-soft);color:var(--warning)}
+.check-badge[data-state="error"]{background:var(--danger-soft);color:var(--danger)}
+.check-badge[data-state="pending"]{background:#e8f1f7;color:#316b88}
+.site-note{margin:10px 0 0;color:#7b898f;font-size:11px}
+.diagnostic{margin:13px 0 0;padding:11px 13px;border-radius:9px;background:#f0f4f5;color:#64737a;font:11px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.wizard-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:25px 0 0;padding-top:18px;border-top:1px solid #e9eef0}
+.action-group{display:flex;align-items:center;gap:9px}
+.button{min-height:43px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 15px;border:1px solid transparent;border-radius:9px;cursor:pointer;font-size:12px;font-weight:750;text-decoration:none;transition:background .15s ease,border-color .15s ease,transform .15s ease,opacity .15s ease}
+.button:active:not(:disabled){transform:translateY(1px)}
+.button-primary{border-color:var(--accent);background:var(--accent);color:#fff}
+.button-primary:hover:not(:disabled){border-color:var(--accent-dark);background:var(--accent-dark)}
+.button-secondary{border-color:#d3dee1;background:#fff;color:#42545d}
+.button-secondary:hover:not(:disabled){border-color:#91aaa9;background:#f7fbfa}
+.button-quiet{min-height:40px;padding:8px 11px;border-color:#d4dfe2;background:#fff;color:#51636c;font-size:11px}
+.button-danger{border-color:#f0d7d3;background:#fff7f5;color:var(--danger)}
+.button-danger:hover:not(:disabled){border-color:#dba9a2;background:#fff0ed}
+.button:focus-visible{outline:3px solid rgba(23,107,104,.25);outline-offset:2px}
+.button:disabled{opacity:.48;cursor:not-allowed}
+.footer-note{margin:19px 0 0;color:#87959d;font-size:11px;text-align:center}
+footer{width:min(100% - 40px,860px);margin:0 auto;padding:0 0 25px;color:#96a2a7;font-size:10px;text-align:center}
+@media(max-width:620px){
+  .topbar-inner{width:min(100% - 28px,1040px);min-height:64px}
+  main{width:min(100% - 28px,860px);padding:29px 0 44px}
+  .topbar-tag{padding:6px 8px;font-size:10px}
+  .identity-card{padding:15px}
+  .stepper ol{gap:6px}
+  .stepper li{align-items:flex-start;gap:7px;padding:9px 7px}
+  .step-number{width:24px;height:24px;border-radius:7px;font-size:10px}
+  .step-copy strong{font-size:10px}
+  .step-copy small{display:none}
+  .step-panel{padding:19px 16px}
+  .field-grid,.review-grid,.check-list{grid-template-columns:minmax(0,1fr)}
+  .wizard-actions{align-items:stretch;flex-direction:column-reverse}
+  .wizard-actions>.action-group{width:100%}
+  .wizard-actions .button{flex:1 1 auto}
+  .wizard-actions>.button{width:100%}
+}
+@media(max-width:390px){
+  .topbar-tag{max-width:116px;overflow:hidden;text-overflow:ellipsis}
+  .scan-controls{grid-template-columns:minmax(0,1fr)}
+  .scan-controls .button{width:100%}
+  .secret-control{grid-template-columns:minmax(0,1fr) auto}
+  .secret-control .button{padding-right:10px;padding-left:10px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-mark" aria-hidden="true">ADH</div>
+    <div class="brand-copy"><strong>ADH Device Setup</strong><span>LOCAL CONFIGURATION</span></div>
+    <div class="topbar-tag"><span class="topbar-dot" aria-hidden="true"></span>设备本地配置</div>
+  </div>
+</header>
+<main>
+  <div class="hero">
+    <p class="eyebrow">DEVICE ONBOARDING</p>
+    <h1>让设备安全接入网络</h1>
+    <p class="hero-copy">依次配置 Wi-Fi 和服务器连接。设备会在保存前完成真实的网络与服务器验证；整个过程只在本地配置热点中进行。</p>
+  </div>
+
+  <section class="identity-card" aria-label="设备身份与配置状态">
+    <div class="identity-head">
+      <div class="identity-title"><span class="identity-icon" aria-hidden="true">D</span><span>设备身份</span><span id="identity-state" class="identity-ready">正在读取…</span></div>
+      <span id="state-pill" class="state-pill" data-state="neutral">读取状态</span>
+    </div>
+    <pre id="identity" class="identity-data">Device ID   —
+Model       —
+Hardware    —
+Identity    —</pre>
+    <p id="status-message" class="status-message" role="status" aria-live="polite">正在读取设备状态…</p>
+    <p class="identity-note">设备身份由受信任的工厂配置流程提供。本页面仅展示，不提供修改入口。</p>
+  </section>
+
+  <nav class="stepper" aria-label="配置步骤">
+    <ol>
+      <li data-step-indicator="1" aria-current="step"><span class="step-number">01</span><span class="step-copy"><strong>Wi-Fi 网络</strong><small>连接本地网络</small></span></li>
+      <li data-step-indicator="2"><span class="step-number">02</span><span class="step-copy"><strong>服务器连接</strong><small>配置设备接入</small></span></li>
+      <li data-step-indicator="3"><span class="step-number">03</span><span class="step-copy"><strong>验证与保存</strong><small>确认并启用</small></span></li>
+    </ol>
+  </nav>
+
+  <form id="setup" autocomplete="off" novalidate>
+    <section class="step-panel" data-step-panel="1" aria-labelledby="wifi-heading">
+      <div class="panel-heading">
+        <p class="panel-kicker">STEP 01 / NETWORK</p>
+        <h2 id="wifi-heading">1 · Wi-Fi 网络</h2>
+        <p class="panel-description">选择设备要连接的 2.4 GHz 无线网络。找不到隐藏网络时，可以直接输入网络名称。</p>
+      </div>
+      <div class="scan-block">
+        <div class="scan-head"><label for="networks">附近的 Wi-Fi 网络</label><span class="field-help">设备实际扫描结果</span></div>
+        <div class="scan-controls">
+          <select id="networks" class="network-select"><option value="">选择扫描结果，或手动输入</option></select>
+          <button type="button" id="rescan" class="button button-quiet">重新扫描</button>
+        </div>
+        <p id="scan-message" class="scan-message" role="status" aria-live="polite">正在读取扫描结果…</p>
+      </div>
+      <div class="field-grid">
+        <label class="field" for="ssid">
+          <span>网络名称（SSID）</span>
+          <input id="ssid" name="ssid" maxlength="32" required autocapitalize="off" spellcheck="false" placeholder="输入 Wi-Fi 名称">
+          <span class="field-help">支持手动输入隐藏 SSID，最多 32 个 UTF-8 字节。</span>
+        </label>
+        <label class="field" for="password">
+          <span>Wi-Fi 密码</span>
+          <input id="password" name="password" type="password" minlength="8" maxlength="63" required autocomplete="new-password" placeholder="输入无线网络密码">
+          <span class="field-help">当前配置流程要求 WPA2 网络密码为 8–63 个字节。</span>
+        </label>
+      </div>
+      <div class="info-note"><span class="info-mark" aria-hidden="true">i</span><p>设备仅支持 2.4 GHz Wi-Fi。验证期间配置热点会暂时关闭；如果候选网络验证失败，设备会重新开放同名配置热点。</p></div>
+      <div class="wizard-actions"><span class="field-help">配置不会在此步骤写入设备。</span><button type="button" id="next-wifi" class="button button-primary">继续：服务器连接 <span aria-hidden="true">→</span></button></div>
+    </section>
+
+    <section class="step-panel" data-step-panel="2" aria-labelledby="server-heading" hidden>
+      <div class="panel-heading">
+        <p class="panel-kicker">STEP 02 / SERVER</p>
+        <h2 id="server-heading">2 · 服务器连接</h2>
+        <p class="panel-description">填写设备应连接的服务器和站点信息。设备接入密钥只用于身份认证，不是 TLS 私钥。</p>
+      </div>
+      <div class="field-stack">
+        <label class="field" for="origin">
+          <span>服务器 HTTPS Origin</span>
+          <input id="origin" name="origin" type="url" maxlength="127" required inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://server.example">
+          <span class="field-help">仅接受 HTTPS DNS 域名 Origin，不包含端口、路径、查询参数或片段。</span>
+        </label>
+        <label class="field" for="site">
+          <span>Site ID</span>
+          <input id="site" name="site" maxlength="32" required autocapitalize="off" spellcheck="false" placeholder="例如：site-01">
+          <span class="field-help">设备在服务器侧所属的站点标识。</span>
+        </label>
+        <label class="field" for="access_key">
+          <span>Device Access Key / 设备接入密钥</span>
+          <div class="secret-control">
+            <input id="access_key" name="access_key" type="password" minlength="32" maxlength="192" required autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="粘贴此设备专用的接入密钥">
+            <button type="button" id="access-key-toggle" class="button button-secondary" aria-pressed="false">显示</button>
+          </div>
+          <span class="field-help">32–192 位可见 ASCII 字符。请使用由服务器管理员签发的设备专用密钥。</span>
+        </label>
+      </div>
+      <div class="info-note"><span class="info-mark" aria-hidden="true">i</span><p><strong>连接安全说明：</strong>HTTPS/TLS 负责加密传输并验证服务器证书；Device Access Key 负责证明这台设备的身份。OTA 发布签名私钥不应输入此页面。</p></div>
+      <div id="identity-warning" class="warning-note" role="status">设备身份尚未完成可信预配置。此页面不能创建或修改设备身份；请先通过受信任的本地配置流程完成设备身份配置。</div>
+      <div class="wizard-actions"><button type="button" id="back-wifi" class="button button-secondary">← 上一步</button><button type="button" id="next-server" class="button button-primary">继续：验证与保存 <span aria-hidden="true">→</span></button></div>
+    </section>
+
+    <section class="step-panel" data-step-panel="3" aria-labelledby="verify-heading" hidden>
+      <div class="panel-heading">
+        <p class="panel-kicker">STEP 03 / VERIFY</p>
+        <h2 id="verify-heading">3 · 分层验证与保存</h2>
+        <p class="panel-description">提交后设备会关闭配置热点，依次验证候选网络与服务器会话。只有必要检查全部通过，才会原子保存配置并重启。</p>
+      </div>
+      <div class="review-grid" aria-label="配置摘要">
+        <div class="review-item"><span>WI-FI NETWORK</span><strong id="review-ssid">尚未填写</strong></div>
+        <div class="review-item"><span>SERVER ORIGIN</span><strong id="review-origin">尚未填写</strong></div>
+        <div class="review-item"><span>SITE ID</span><strong id="review-site">尚未填写</strong></div>
+        <div class="review-item"><span>DEVICE ACCESS KEY</span><strong id="review-key" class="is-muted">已填写内容不会显示</strong></div>
+      </div>
+      <div class="check-panel">
+        <div class="check-heading"><strong>设备连接验证</strong><span>最近一次候选连接的实际观测</span></div>
+        <div class="check-list">
+          <div class="check-row"><span>Wi-Fi 关联与 DHCP</span><span id="check-wifi" class="check-badge" data-state="neutral">未执行</span></div>
+          <div class="check-row"><span>DNS 域名解析</span><span id="check-dns" class="check-badge" data-state="neutral">未执行</span></div>
+          <div class="check-row"><span>TLS 证书链与主机名</span><span id="check-tls" class="check-badge" data-state="neutral">未执行</span></div>
+          <div class="check-row"><span>设备身份认证</span><span id="check-auth" class="check-badge" data-state="neutral">未执行</span></div>
+          <div class="check-row"><span>Session Bootstrap</span><span id="check-bootstrap" class="check-badge" data-state="neutral">未执行</span></div>
+          <div class="check-row"><span>Session Ready</span><span id="check-ready" class="check-badge" data-state="neutral">未执行</span></div>
+          <div class="check-row"><span>Site Binding</span><span id="check-site-binding" class="check-badge" data-state="warning">未验证</span></div>
+        </div>
+        <p class="site-note">Site Binding 当前没有无副作用的协议探测方式，因此明确显示为未验证，绝不会标记为 PASS。服务器仍须在正常业务请求中执行站点绑定。</p>
+      </div>
+      <div id="verify-warning" class="warning-note" role="status">请确认网络和服务器信息无误。提交后配置热点将断开；失败时请重新连接同名热点并再次打开本页面。</div>
+      <pre id="diagnostics" class="diagnostic" aria-label="工程诊断摘要">Revision: —
+HTTP status: —
+Error layer: —</pre>
+      <div class="wizard-actions">
+        <button type="button" id="back-server" class="button button-secondary">← 上一步</button>
+        <div class="action-group">
+          <button type="button" id="cancel" class="button button-danger">取消配置</button>
+          <button type="submit" id="submit" class="button button-primary">验证并保存配置</button>
+        </div>
+      </div>
+    </section>
+  </form>
+  <p class="footer-note">本地配置页面 · 不会访问第三方资源 · 凭据不会写入浏览器存储</p>
+</main>
+<footer>ADH · Device Provisioning</footer>
+</div>
+
 <script nonce="{{CSRF}}">
 'use strict';
-(()=>{const token='{{CSRF}}';const el=id=>document.getElementById(id);let rev=null;
-async function api(path,body){const headers={'X-Setup-Token':token};const init={method:body===undefined?'GET':'POST',headers,cache:'no-store',credentials:'omit',redirect:'error'};if(body!==undefined){headers['Content-Type']='application/json';init.body=JSON.stringify(body);}const r=await fetch(path,init);if(!r.ok)throw Error('请求失败 ('+r.status+')');return r.json();}
-async function status(){try{const s=await api('/api/status');el('identity').textContent='Device: '+(s.device_id||'未设置')+'\nModel: '+(s.model||'未设置')+'\nHardware: '+(s.hw_rev||'未设置')+'\nIdentity ready: '+(s.identity_ready?'是':'否');el('state').textContent=String(s.state||'')+' '+String(s.error||'');el('checks').textContent=JSON.stringify(s.checks||{},null,2);if(rev!==s.revision){rev=s.revision;el('origin').value=s.origin||'';el('site').value=s.site||'';}}catch(e){el('state').textContent='连接中断：请重新连接设备热点并打开 http://192.168.4.1/';}}
-async function scan(){try{const s=await api('/api/scan');for(const n of (s.networks||[])){const o=document.createElement('option');o.value=n.ssid;o.textContent=String(n.ssid)+' ('+String(n.rssi)+' dBm, '+String(n.auth)+')';el('networks').appendChild(o);}}catch(e){el('state').textContent=e.message;}}
-el('networks').addEventListener('change',()=>{el('ssid').value=el('networks').value;});
-el('setup').addEventListener('submit',async e=>{e.preventDefault();if(!confirm('将断开热点进行验证。失败后需重新连接同名热点。继续？'))return;const body={};for(const k of ['ssid','password','origin','site','access_key'])body[k]=el(k).value;try{await api('/api/verify',body);el('state').textContent='已排队，热点即将断开。成功将保存并重启；失败请重新连接。';}catch(e){el('state').textContent=e.message;}finally{body.password='';body.access_key='';el('password').value='';el('access_key').value='';}});
-el('rescan').addEventListener('click',async()=>{if(!confirm('将断开热点重新扫描；请随后重新连接同名热点。继续？'))return;try{await api('/api/rescan',{});el('state').textContent='已排队，请重新连接热点。';}catch(e){el('state').textContent=e.message;}});
-el('cancel').addEventListener('click',async()=>{try{await api('/api/cancel',{});el('state').textContent='取消已排队，热点将关闭。';}catch(e){el('state').textContent=e.message;}});
-status();scan();setInterval(status,2000);
+(() => {
+  const token='{{CSRF}}';
+  const el=id=>document.getElementById(id);
+  const panels=Array.from(document.querySelectorAll('[data-step-panel]'));
+  const indicators=Array.from(document.querySelectorAll('[data-step-indicator]'));
+  const dirty=new Set();
+  let currentStep=1,revision=null,latestStatus=null,submitting=false;
+
+  const stateInfo={
+    idle:{label:'配置窗口结束',tone:'neutral',message:'当前配置窗口已结束。'},
+    quiescing:{label:'准备配置',tone:'pending',message:'设备正在安全暂停现有工作并准备配置入口。'},
+    waiting:{label:'等待配置',tone:'neutral',message:'设备已准备就绪，请完成 Wi-Fi 和服务器设置。'},
+    queued:{label:'请求已排队',tone:'pending',message:'设备已接收请求。HTTP 202 只代表请求已排队，不代表验证或保存成功。'},
+    scanning:{label:'重新扫描中',tone:'pending',message:'设备正在重新扫描 Wi-Fi。配置热点会短暂断开，请等待热点恢复后重新连接。'},
+    candidate_connecting:{label:'验证连接中',tone:'pending',message:'设备正在连接候选 Wi-Fi 并验证服务器会话。配置热点暂时关闭。'},
+    committing:{label:'保存配置中',tone:'pending',message:'必要的网络与服务器检查已通过，设备正在原子提交配置。'},
+    saved_rebooting:{label:'正在重启',tone:'success',message:'设备已确认配置持久化，正在关闭配置热点并重启。'},
+    failed:{label:'验证失败',tone:'error',message:'候选配置未保存。设备会重新开放同名配置热点；请重新连接后查看失败层级并修正设置。'},
+    reboot_required:{label:'需要重启检查',tone:'error',message:'配置或无线恢复状态不确定。设备已停止继续接受配置，请按维护流程重启并检查持久化状态。'}
+  };
+  const errorInfo={
+    identity_missing_preprovision_v1_identity_locally:'设备身份尚未完成可信预配置。请先通过受信任的本地配置流程配置身份。',
+    wifi_authentication_failed:'Wi-Fi 密码或认证方式不正确，请检查密码后重试。',
+    wifi_ap_not_found:'未找到指定 Wi-Fi。请确认路由器已开启 2.4 GHz 网络，并检查 SSID。',
+    wifi_association_timeout:'设备未能在限定时间内连接 Wi-Fi。请检查信号强度和路由器状态。',
+    wifi_dhcp_timeout:'Wi-Fi 已关联，但未能取得 DHCP 地址。请检查路由器 DHCP 服务。',
+    wifi_driver_error:'无线驱动未能完成候选网络连接，请重新尝试。',
+    time_unavailable_tls_not_verified:'设备无法取得可信时间，因此没有执行 TLS 证书验证。',
+    server_validation_failed_see_layered_checks:'服务器连接验证未全部通过。请查看下方各层检查结果。',
+    candidate_epoch_or_window_expired:'验证期间网络连接或配置窗口已失效。请重新连接配置热点后重试。',
+    candidate_epoch_or_window_expired_before_commit:'提交前网络连接或配置窗口已失效，候选配置未提交。',
+    old_target_has_pending_receipt_cancel_and_resolve_on_old_target:'旧服务器仍有待确认回执。请先在原服务器完成回执处理，再修改服务器目标。',
+    receipt_storage_unavailable:'设备无法读取本地回执状态，未提交候选配置。',
+    commit_rejected:'配置存储拒绝了本次提交，原配置未被本次候选值替换。',
+    commit_uncertain_or_revision_changed_reboot_required:'配置提交结果不确定或配置版本已变化。设备要求重启检查，不能安全地自动重试。',
+    configuration_or_radio_outcome_uncertain:'配置或无线恢复状态不确定。设备已关闭继续操作，需要重启检查。',
+    portal_stop_failed:'设备未能安全关闭配置服务，未继续执行候选验证。',
+    candidate_invalid:'提交的数据不符合设备当前配置约束，请检查字段格式。'
+  };
+  const checkInfo={
+    not_run:{label:'未执行',tone:'neutral'},
+    pending:{label:'检查中',tone:'pending'},
+    pass:{label:'通过',tone:'success'},
+    fail:{label:'失败',tone:'error'}
+  };
+
+  function setBanner(message,tone){
+    el('status-message').textContent=message;
+    el('status-message').dataset.state=tone||'neutral';
+  }
+  function setState(state,error){
+    const info=stateInfo[state]||{label:'设备状态',tone:'neutral',message:'设备返回了未识别的状态，请查看工程诊断信息。'};
+    el('state-pill').textContent=info.label;
+    el('state-pill').dataset.state=info.tone;
+    setBanner(info.message+(error?' '+(errorInfo[error]||'设备报告了未分类错误，请检查工程诊断信息。'):''),info.tone);
+  }
+  function setCheck(id,value){
+    const info=id==='site-binding'&&value==='not_tested_protocol_has_no_side_effect_free_probe'
+      ?{label:'未验证',tone:'warning'}:(checkInfo[value]||{label:'未知',tone:'warning'});
+    el('check-'+id).textContent=info.label;
+    el('check-'+id).dataset.state=info.tone;
+  }
+  function renderChecks(checks){
+    ['wifi','dns','tls','auth','bootstrap','ready'].forEach(key=>setCheck(key,checks[key]||'not_run'));
+    setCheck('site-binding',checks.site_binding||'not_tested_protocol_has_no_side_effect_free_probe');
+  }
+  function renderStatus(status){
+    latestStatus=status;
+    if(revision!==status.revision){
+      revision=status.revision;
+      if(!dirty.has('origin'))el('origin').value=status.origin||'';
+      if(!dirty.has('site'))el('site').value=status.site||'';
+    }
+    el('identity').textContent=[
+      'Device ID   '+(status.device_id||'未设置'),
+      'Model       '+(status.model||'未设置'),
+      'Hardware    '+(status.hw_rev||'未设置'),
+      'Identity    '+(status.identity_ready?'READY':'NOT PROVISIONED')
+    ].join('\n');
+    el('identity-state').textContent=status.identity_ready?'身份已预配置':'身份未预配置';
+    el('identity-warning').classList.toggle('is-visible',!status.identity_ready);
+    el('submit').disabled=submitting||!status.identity_ready;
+    setState(status.state||'idle',status.error||'');
+    renderChecks(status.checks||{});
+    const checks=status.checks||{};
+    el('diagnostics').textContent='Revision: '+String(status.revision===undefined?'—':status.revision)+
+      '\nHTTP status: '+String(checks.http_status===undefined?'—':checks.http_status)+
+      '\nError layer: '+(checks.error_layer||'—');
+    if(status.last_candidate_observations_not_current_online){
+      el('verify-warning').classList.add('is-visible');
+      el('verify-warning').textContent='这些检查属于最近一次候选连接尝试，不代表当前活动会话仍在线。Site Binding 也未经过协议验证。';
+    }
+  }
+  async function api(path,body){
+    const headers={'X-Setup-Token':token};
+    const init={method:body===undefined?'GET':'POST',headers,cache:'no-store',credentials:'omit',redirect:'error'};
+    if(body!==undefined){headers['Content-Type']='application/json';init.body=JSON.stringify(body);}
+    const response=await fetch(path,init);
+    const raw=await response.text();
+    let data={};
+    try{data=raw?JSON.parse(raw):{};}catch{data={};}
+    if(!response.ok){
+      const error=new Error('请求失败 ('+response.status+')');
+      error.status=response.status;error.payload=data;throw error;
+    }
+    return data;
+  }
+  async function refreshStatus(){
+    try{renderStatus(await api('/api/status'));}
+    catch{setBanner('暂时无法读取设备状态。如果设备正在切换网络，请等待配置热点恢复后重新连接，再打开 http://192.168.4.1/。','warning');}
+  }
+  function securityName(auth){
+    const labels={0:'开放网络（不支持）',1:'WEP',2:'WPA-PSK',3:'WPA2-PSK',4:'WPA/WPA2-PSK',5:'Enterprise',6:'WPA3-PSK',7:'WPA2/WPA3-PSK',8:'WAPI',9:'OWE'};
+    return Object.prototype.hasOwnProperty.call(labels,auth)?labels[auth]:'其他加密方式（'+String(auth)+'）';
+  }
+  function signalName(rssi){
+    if(!Number.isFinite(rssi))return '信号未知';
+    if(rssi>=-55)return '信号强';
+    if(rssi>=-67)return '信号良好';
+    if(rssi>=-75)return '信号一般';
+    return '信号较弱';
+  }
+  async function scanNetworks(){
+    const select=el('networks');
+    select.replaceChildren(new Option('选择扫描结果，或手动输入',''));
+    el('scan-message').textContent='正在读取设备扫描结果…';
+    try{
+      const result=await api('/api/scan');
+      const networks=Array.isArray(result.networks)?result.networks:[];
+      networks.forEach(network=>{
+        const ssid=String(network.ssid||'');
+        if(!ssid)return;
+        const option=document.createElement('option');
+        option.value=ssid;
+        const auth=Number(network.auth);
+        option.textContent=ssid+' · '+signalName(Number(network.rssi))+' · '+securityName(auth);
+        if(auth===0)option.disabled=true;
+        select.append(option);
+      });
+      el('scan-message').textContent=networks.length
+        ?'发现 '+networks.length+' 个网络。开放网络不支持此配置流程；隐藏网络可在下方手动输入。'
+        :'没有发现可用网络。请手动输入隐藏 SSID，或稍后重新扫描。';
+    }catch{el('scan-message').textContent='暂时无法读取扫描结果。可以手动输入隐藏 SSID。';}
+  }
+  function showStep(step){
+    currentStep=step;
+    panels.forEach(panel=>{panel.hidden=Number(panel.dataset.stepPanel)!==step;});
+    indicators.forEach(item=>{
+      const number=Number(item.dataset.stepIndicator);
+      item.classList.toggle('is-complete',number<step);
+      if(number===step)item.setAttribute('aria-current','step');
+      else item.removeAttribute('aria-current');
+    });
+    if(step===3)updateReview();
+    const heading=el(step===1?'wifi-heading':step===2?'server-heading':'verify-heading');
+    heading.setAttribute('tabindex','-1');
+    heading.focus({preventScroll:true});
+    heading.scrollIntoView({behavior:'smooth',block:'start'});
+  }
+  function validateFields(ids,customMessage){
+    for(const id of ids){
+      const field=el(id);
+      field.setCustomValidity(customMessage(id,field.value));
+      const valid=field.reportValidity();
+      field.setCustomValidity('');
+      if(!valid)return false;
+    }
+    return true;
+  }
+  function validateWifi(){
+    return validateFields(['ssid','password'],(id,value)=>{
+      const bytes=new TextEncoder().encode(value).length;
+      if(id==='ssid'&&(!bytes||bytes>32))return 'SSID 必须为 1–32 个 UTF-8 字节。';
+      if(id==='password'&&(bytes<8||bytes>63))return 'Wi-Fi 密码必须为 8–63 个字节。';
+      return '';
+    });
+  }
+  function validateServer(){
+    return validateFields(['origin','site','access_key'],(id,value)=>{
+      if(id==='origin'){
+        if(value.length>127||!value.startsWith('https://'))return '请输入不超过 127 字节的 HTTPS DNS 域名 Origin。';
+        const host=value.slice(8);
+        if(!host||host.endsWith('/')||!/^[A-Za-z0-9.-]+$/.test(host)||/^[0-9.]+$/.test(host))
+          return 'Origin 只能包含 DNS 主机名，不得包含端口、路径、IP 地址或凭据。';
+        const labels=host.split('.');
+        if(labels.some(label=>!label||label.length>63||label.startsWith('-')||label.endsWith('-')))
+          return 'DNS 域名标签格式不正确。';
+      }
+      if(id==='site'&&!/^[A-Za-z0-9-]{1,32}$/.test(value))return 'Site ID 必须为 1–32 位字母、数字或连字符。';
+      if(id==='access_key'&&!/^[\x21-\x7e]{32,192}$/.test(value))return '设备接入密钥必须为 32–192 位可见 ASCII 字符。';
+      return '';
+    });
+  }
+  function updateReview(){
+    el('review-ssid').textContent=el('ssid').value||'尚未填写';
+    el('review-origin').textContent=el('origin').value||'尚未填写';
+    el('review-site').textContent=el('site').value||'尚未填写';
+    el('review-key').textContent=el('access_key').value?'已填写 · 内容已隐藏':'尚未填写';
+  }
+
+  el('networks').addEventListener('change',()=>{
+    if(el('networks').value)el('ssid').value=el('networks').value;
+    dirty.add('ssid');
+  });
+  ['ssid','password','origin','site','access_key'].forEach(id=>{
+    el(id).addEventListener('input',()=>{dirty.add(id);if(currentStep===3)updateReview();});
+  });
+  el('access-key-toggle').addEventListener('click',()=>{
+    const input=el('access_key'),reveal=input.type==='password';
+    input.type=reveal?'text':'password';
+    el('access-key-toggle').textContent=reveal?'隐藏':'显示';
+    el('access-key-toggle').setAttribute('aria-pressed',reveal?'true':'false');
+  });
+  el('next-wifi').addEventListener('click',()=>{if(validateWifi())showStep(2);});
+  el('back-wifi').addEventListener('click',()=>showStep(1));
+  el('next-server').addEventListener('click',()=>{if(validateServer())showStep(3);});
+  el('back-server').addEventListener('click',()=>showStep(2));
+
+  el('setup').addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(submitting||currentStep!==3)return;
+    if(!validateWifi()){showStep(1);return;}
+    if(!validateServer()){showStep(2);return;}
+    if(!latestStatus||!latestStatus.identity_ready){
+      el('identity-warning').classList.add('is-visible');
+      setBanner('设备身份未完成可信预配置，当前不能执行服务器认证或保存配置。','warning');
+      showStep(2);return;
+    }
+    if(!window.confirm('设备将断开配置热点，验证候选 Wi-Fi 和服务器会话。失败时需要重新连接同名热点；全部必要检查通过后才会保存并重启。继续？'))return;
+    const candidate={
+      ssid:el('ssid').value,password:el('password').value,origin:el('origin').value,
+      site:el('site').value,access_key:el('access_key').value
+    };
+    submitting=true;el('submit').disabled=true;
+    setBanner('正在将配置请求发送给设备…','pending');
+    try{
+      const result=await api('/api/verify',candidate);
+      if(result.queued){
+        el('verify-warning').classList.add('is-visible');
+        el('verify-warning').textContent='请求已排队。设备即将关闭配置热点并执行验证；此响应不代表验证通过或配置已保存。若验证失败，请重新连接同名热点并打开本页面。';
+        setBanner('请求已排队，设备即将断开配置热点。请等待验证结果；不要将 HTTP 202 当作保存成功。','pending');
+      }
+    }catch(error){
+      const detail=error&&error.payload&&error.payload.error;
+      setBanner(detail?(errorInfo[detail]||'设备拒绝了请求，请重新检查配置状态。'):'无法提交配置请求，请检查设备热点连接后重试。','error');
+      submitting=false;el('submit').disabled=!latestStatus||!latestStatus.identity_ready;
+    }finally{
+      candidate.password='';candidate.access_key='';
+      el('password').value='';el('access_key').value='';
+      updateReview();
+    }
+  });
+
+  el('rescan').addEventListener('click',async()=>{
+    if(!window.confirm('设备将暂时关闭配置热点并重新扫描 Wi-Fi。扫描完成后请重新连接同名热点。继续？'))return;
+    el('rescan').disabled=true;
+    try{
+      const result=await api('/api/rescan',{});
+      if(result.queued)setBanner('重新扫描请求已排队。配置热点将短暂断开，请等待其恢复后重新连接。','pending');
+    }catch{
+      setBanner('无法启动重新扫描，请检查设备连接后重试。','error');
+      el('rescan').disabled=false;
+    }
+  });
+  el('cancel').addEventListener('click',async()=>{
+    if(!window.confirm('取消本次配置将关闭临时配置热点。确定继续？'))return;
+    el('cancel').disabled=true;
+    try{
+      await api('/api/cancel',{});
+      setBanner('取消请求已排队，设备将关闭配置热点并恢复原有运行状态。','pending');
+    }catch{
+      setBanner('无法取消配置，请检查设备连接状态。','error');
+      el('cancel').disabled=false;
+    }
+  });
+
+  refreshStatus();
+  scanNetworks();
+  window.setInterval(refreshStatus,2000);
 })();
-</script></body></html>
+</script>
+</body>
+</html>

@@ -102,9 +102,9 @@ static bool response_head(int fd, int code, const char *type, size_t len, bool r
         "Cache-Control: no-store, max-age=0\r\nPragma: no-cache\r\nExpires: 0\r\n"
         "X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n"
         "X-Frame-Options: DENY\r\nPermissions-Policy: camera=(), microphone=(), geolocation=()\r\n"
-        "Content-Security-Policy: default-src 'none'; script-src 'nonce-%s'; connect-src 'self'; "
+        "Content-Security-Policy: default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; "
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n%s\r\n",
-        code, reason, type, (unsigned)len, p.token,
+        code, reason, type, (unsigned)len, p.token, p.token,
         redirect ? "Location: http://192.168.4.1/\r\n" : "");
     bool ok = n > 0 && (size_t)n < sizeof h && send_all(fd, h, (size_t)n, end);
     wipe(h, sizeof h);
