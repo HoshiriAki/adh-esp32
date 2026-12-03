@@ -22,27 +22,6 @@ static bool ascii_alphanumeric(char c)
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
 }
 
-static bool valid_host_url(char *url)
-{
-    size_t length = strlen(url);
-    if (length <= 8 || strncmp(url, "https://", 8) != 0) return false;
-    if (url[length - 1] == '/') url[--length] = '\0';
-    if (length <= 8) return false;
-    for (const char *c = url + 8; *c; c++) {
-        if (!ascii_alphanumeric(*c) && *c != '.' && *c != '-') return false;
-    }
-    return true;
-}
-
-static bool valid_site(const char *site)
-{
-    if (!*site) return false;
-    for (const char *c = site; *c; c++) {
-        if (!ascii_alphanumeric(*c) && *c != '-') return false;
-    }
-    return true;
-}
-
 esp_err_t erp_gateway_init(void)
 {
     configured = false;
@@ -59,10 +38,7 @@ esp_err_t erp_gateway_init(void)
     }
     if (error != ESP_OK) return error;
 
-    if (!valid_host_url(base_url) || !valid_site(site_id) || !authorization[7]) return ESP_ERR_INVALID_ARG;
-    for (const unsigned char *c = (const unsigned char *)authorization + 7; *c; c++) {
-        if (*c < 0x21 || *c > 0x7e) return ESP_ERR_INVALID_ARG;
-    }
+    /* Config Store validates persisted origin/site/token on load and commit. */
     memcpy(authorization, "Bearer ", 7);
     configured = true;
     return ESP_OK;

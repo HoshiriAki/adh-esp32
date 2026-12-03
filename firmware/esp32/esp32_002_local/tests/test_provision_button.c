@@ -105,26 +105,35 @@ int main(void)
     sample(&f, false, 5161, false);
     assert(!f.armed);
 
-    /* Clock rollback while held disarms, never unsigned-underflows. */
-    arm(&f, 10000);
-    sample(&f, true, 10101, false);
-    sample(&f, true, 10131, false);
-    sample(&f, true, 100, false);
-    sample(&f, true, 100000, false);
+    /* A debounced but only 99 ms release after firing must not rearm.
+     * Use a nonzero uptime and delayed sampling, as in the timer adapter. */
+    arm(&f, 123456000);
+    sample(&f, true, 123456101, false);
+    sample(&f, true, 123456141, false); /* sampler delayed beyond 30 ms */
+    sample(&f, true, 123461140, false);
+    sample(&f, true, 123461141, true);
+    sample(&f, false, 123461142, false);
+    sample(&f, false, 123461172, false);
+    sample(&f, false, 123461241, false);
     assert(!f.armed);
-    /* Integer wrap is treated like rollback, requires a new release. */
-    arm(&f, UINT64_MAX - 10000);
-    sample(&f, true, UINT64_MAX - 9899, false);
-    sample(&f, true, UINT64_MAX - 9869, false);
-    sample(&f, true, 1, false);
-    sample(&f, true, 10000, false);
+    sample(&f, true, 123461242, false);
+    sample(&f, true, 123461272, false);
+    sample(&f, true, 123471272, false);
+    /* A subsequent full release rearms; hold still starts at debounce. */
+    sample(&f, false, 123471273, false);
+    sample(&f, false, 123471372, false);
     assert(!f.armed);
-    sample(&f, false, 10001, false);
-    sample(&f, false, 10101, false);
-    sample(&f, true, 10102, false);
-    sample(&f, true, 10132, false);
-    sample(&f, true, 15132, true);
-    /* Near maximum without overflow still works. */
+    sample(&f, false, 123471373, false);
+    assert(f.armed);
+    sample(&f, false, 123471373, false); /* equal timestamps are allowed */
+    sample(&f, true, 123471374, false);
+    sample(&f, true, 123471403, false);
+    assert(!f.stable_pressed);
+    sample(&f, true, 123471404, false);
+    sample(&f, true, 123476403, false);
+    sample(&f, true, 123476404, true);
+
+    /* Existing non-wrapping monotonic boundary remains supported. */
     arm(&f, UINT64_MAX - 6000);
     sample(&f, true, UINT64_MAX - 5899, false);
     sample(&f, true, UINT64_MAX - 5869, false);

@@ -18,7 +18,7 @@ static int64_t ms;
 static time_t utc;
 static char trace[65536];
 static config_setup_snapshot_t snapshot;
-static esp_err_t snapshot_error, validate_error, commit_error, receipt_error;
+static esp_err_t snapshot_error, commit_error, receipt_error;
 static uint32_t revision, epoch;
 static int commits, probes, sntps, button_calls, restores, portal_starts;
 static bool pending, ip, paused, held, restored_credentials, drift_epoch, expire_probe, sntp_sets_clock;
@@ -80,7 +80,7 @@ esp_err_t local_http_stop(void) { assert(ms>=quiescent_at&&paused);event("http_s
 esp_err_t config_store_setup_snapshot(config_setup_snapshot_t *out) { snapshots++;event("snapshot");*out=snapshot;return snapshot_error; }
 esp_err_t config_store_setup_begin(uint32_t expected) { begins++;event("lease_begin");assert(held&&paused&&before("http_stop","acquire"));if(begin_error)return begin_error;if(lease||!revision||expected!=revision)return ESP_ERR_INVALID_STATE;lease=true;lease_owner=owner_identity;return ESP_OK; }
 void config_store_setup_end(void) { assert(lease&&lease_owner==owner_identity&&!held&&!paused);event("lease_end");lease=false;ends++; }
-esp_err_t config_store_setup_validate(const config_setup_candidate_t *c) { assert(c->ssid[0]);event("validate");return validate_error; }
+esp_err_t config_store_setup_validate(const config_setup_candidate_t *c) { (void)c;assert(!"worker must not revalidate an HTTP-parsed candidate");return ESP_ERR_INVALID_STATE; }
 esp_err_t config_store_setup_commit(uint32_t old,const config_setup_candidate_t *c,uint32_t *next) { assert(old==snapshot.revision&&c->ssid[0]);assert(held&&paused&&lease&&setup.lease_held&&lease_owner==owner_identity);commits++;event("commit");*next=revision+1;return commit_error; }
 esp_err_t config_store_apply_patch(const char *token,uint32_t expected,const uint8_t *patch,size_t size,uint32_t *next) { (void)token;(void)patch;(void)size;patch_attempts++;if(lease||!revision||expected!=revision){event("patch_rejected");return ESP_ERR_INVALID_STATE;}patch_writes++;revision++;snapshot.revision=revision;strcpy(snapshot.values.origin,"https://console-B.example");strcpy(snapshot.values.site,"console-B");*next=revision;event("patch_written");return ESP_OK; }
 static esp_err_t external_patch(void) { uint32_t next=0;return config_store_apply_patch("EXISTING_LOCAL_TOKEN",revision,NULL,0,&next); }
@@ -105,7 +105,7 @@ esp_err_t esp_netif_sntp_sync_wait(unsigned wait) { ms+=wait;if(sntp_sets_clock)
 static void clean(void) { if(setup.commands)vQueueDelete(setup.commands);if(setup.mutex)vSemaphoreDelete(setup.mutex);if(setup.startup)vSemaphoreDelete(setup.startup);assert(allocations==0);memset(&setup,0,sizeof setup); }
 static void reset(void) {
     clean();ms=0;utc=1800000000;trace[0]=0;alloc_attempt=alloc_fail=task_fail=task_calls=0;
-    snapshot_error=validate_error=commit_error=receipt_error=prepare_error=portal_error=random_error=candidate_error=close_error=key_error=mac_error=ESP_OK;
+    snapshot_error=commit_error=receipt_error=prepare_error=portal_error=random_error=candidate_error=close_error=key_error=mac_error=ESP_OK;
     random_calls=key_calls=0;key_size=32;
     commits=probes=sntps=button_calls=restores=portal_starts=0;pending=paused=held=drift_epoch=expire_probe=owner_running=sntp_sets_clock=false;restore_error=0;receipt_delay=0;receipt_drift=false;inject_action=0;ip=true;quiescent_at=60;revision=7;epoch=9;
     snapshot=(config_setup_snapshot_t){.revision=7,.wifi_state=CONFIG_WIFI_CONFIGURED,.identity_ready=true};
@@ -149,7 +149,6 @@ static void test_validation(void) {
     reset();enter();drift_epoch=true;c=candidate();rejected(&c);
     reset();enter();expire_probe=true;c=candidate();candidate_verify(&c);assert(!commits&&!held&&!paused&&restores==1);
     reset();enter();ip=false;c=candidate();rejected(&c);
-    reset();enter();validate_error=ESP_ERR_INVALID_ARG;c=candidate();rejected(&c);assert(!probes);
 }
 static void test_receipt_and_commit(void) {
     static config_setup_candidate_t c;

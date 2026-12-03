@@ -158,7 +158,10 @@ int main(void)
     assert(wifi_link_start()==ESP_ERR_NVS_NOT_FOUND && !rf);
     fail_register=1;
     assert(wifi_link_provision_prepare()==ESP_FAIL);
+    atomic_store(&http_ready,true);
     assert(wifi_link_provision_prepare()==ESP_OK);
+    assert(owned() && previous_http_ready && !atomic_load(&http_ready));
+    assert(wifi_link_provision_prepare()==ESP_OK && previous_http_ready);
     assert(netifs==1 && connects==0);
     xEventGroupSetBits(events,retry); /* A retry consumed before prepare cannot bypass its gate. */
     reconnect_once();
@@ -218,7 +221,13 @@ int main(void)
     assert(wifi_link_provision_candidate("x","12345678",100,&r)==ESP_FAIL && !rf);
     fence_fail=false;
     have_creds=true;
+    fail_config=1;
+    assert(wifi_link_provision_restore(true)==ESP_FAIL && owned());
+    owner_id=1;
+    assert(wifi_link_provision_restore(true)==ESP_ERR_INVALID_STATE);
+    owner_id=0;
     assert(wifi_link_provision_restore(true)==ESP_OK && rf && tasks==1);
+    assert(!setup_owner && !owned() && atomic_load(&http_ready));
     assert(!strcmp((char *)config.sta.ssid,"old-network") && !strcmp((char *)config.sta.password,"old-password"));
     assert(xEventGroupGetBits(events)&retry);
     int before=connects;

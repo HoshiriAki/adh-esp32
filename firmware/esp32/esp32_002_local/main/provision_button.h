@@ -10,10 +10,10 @@
 #define PROVISION_BUTTON_RELEASE_MS 100u
 #define PROVISION_BUTTON_HOLD_MS 5000u
 
-/* Pure, active-low FSM. Millisecond timestamps must be monotonic uint64_t.
- * A backwards/wrapped clock disarms until a fresh stable release. */
+/* Pure, active-low FSM. now_ms must be monotonic, nondecreasing milliseconds
+ * (production: nonnegative esp_timer_get_time() / 1000); no rollback or wrap. */
 typedef struct {
-    uint64_t last_ms, raw_since_ms, press_since_ms;
+    uint64_t raw_since_ms, press_since_ms;
     bool initialized, raw_pressed, stable_pressed, armed, fired;
 } provision_button_fsm_t;
 

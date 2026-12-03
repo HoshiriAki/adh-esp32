@@ -19,7 +19,6 @@ void network_manager_confirm_wifi_recovery(void)
         network_manager_invalidate(); atomic_store(&route, NETWORK_WIFI); atomic_store(&state, NETWORK_WIFI_ONLINE);
     }
 }
-static atomic_bool online;
 static uint32_t wifi_epoch;
 static network_post_fn cell_post;
 static bool (*cell_available)(void);
@@ -49,7 +48,7 @@ bool network_manager_wifi_recovery_due(void)
 void network_manager_defer_wifi_recovery(void)
 {
     wifi_probe_at = esp_timer_get_time() + WIFI_RECOVERY_INTERVAL_US;
-    atomic_store(&state, atomic_load(&online) ? NETWORK_SERVER_READY : NETWORK_CELLULAR_ONLINE);
+    atomic_store(&state, network_manager_server_online() ? NETWORK_SERVER_READY : NETWORK_CELLULAR_ONLINE);
 }
 static _Atomic uint32_t authenticated_epoch;
 void network_manager_set_cell_transport(network_post_fn post, bool (*available)(void))
@@ -59,7 +58,7 @@ void network_manager_set_cell_transport(network_post_fn post, bool (*available)(
 
 void network_manager_invalidate(void)
 {
-    atomic_store(&online, false);
+    atomic_store(&authenticated_epoch, 0);
     atomic_store(&state, NETWORK_RECOVERING);
     /* Never wrap into an old valid lease: after UINT32_MAX lock out until reboot. */
     uint32_t old = atomic_load(&generation);
@@ -111,9 +110,9 @@ void network_manager_server_result(uint32_t epoch, bool authenticated)
         network_manager_invalidate(); network_manager_refresh(); return;
     }
     if (network_manager_transport() == NETWORK_WIFI) reset_wifi_backoff();
-    atomic_store(&authenticated_epoch, epoch); atomic_store(&online, true); atomic_store(&state, NETWORK_SERVER_READY);
+    atomic_store(&authenticated_epoch, epoch); atomic_store(&state, NETWORK_SERVER_READY);
 }
-bool network_manager_server_online(void) { return atomic_load(&online) && network_manager_is_current(atomic_load(&authenticated_epoch)); }
+bool network_manager_server_online(void) { return network_manager_is_current(atomic_load(&authenticated_epoch)); }
 esp_err_t network_manager_post(const char *url, const char *json, const char *auth,
                                char *response, size_t capacity, int *status)
 {

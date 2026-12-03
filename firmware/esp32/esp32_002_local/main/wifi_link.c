@@ -35,7 +35,7 @@ static atomic_bool http_ready, radio_active, provisioning, normal_enabled;
 static atomic_bool candidate_live, candidate_associated, candidate_dhcp;
 static _Atomic int candidate_failure;
 static bool driver_initialized, wifi_registered, ip_registered, fence_registered;
-static bool reconnect_created, prepared, ap_running, previous_http_ready;
+static bool reconnect_created, ap_running, previous_http_ready;
 static uint32_t sequence, previous_address, candidate_epoch, candidate_address;
 static char candidate_ssid[33];
 static uint8_t candidate_bssid[6];
@@ -339,7 +339,6 @@ static esp_err_t stored_station(void)
     size_t s = sizeof ssid, p = sizeof password;
     esp_err_t error = config_store_get_str("wifi_cfg", "ssid", ssid, &s);
     if (error == ESP_OK) error = config_store_get_str("wifi_cfg", "password", password, &p);
-    if (error == ESP_OK && (s < 2 || s > 33 || p < 9 || p > 64)) error = ESP_ERR_INVALID_ARG;
     if (error == ESP_OK) error = configure_sta(ssid, password);
     /* Credentials never leave RAM/driver RAM and are not logged. */
     volatile char *wipe = password;
@@ -375,23 +374,22 @@ esp_err_t wifi_link_start(void)
 
 static bool owned(void)
 {
-    return prepared && setup_owner == xTaskGetCurrentTaskHandle();
+    return setup_owner && setup_owner == xTaskGetCurrentTaskHandle();
 }
 esp_err_t wifi_link_provision_prepare(void)
 {
     if (setup_owner && setup_owner != xTaskGetCurrentTaskHandle()) return ESP_ERR_INVALID_STATE;
     esp_err_t error = ensure_driver();
     if (error != ESP_OK) return error;
-    setup_owner = xTaskGetCurrentTaskHandle();
     xSemaphoreTake(connect_gate, portMAX_DELAY);
+    if (!setup_owner) previous_http_ready = atomic_load(&http_ready);
+    setup_owner = xTaskGetCurrentTaskHandle();
     atomic_store(&provisioning, true);
     atomic_store(&normal_enabled, false);
-    if (!prepared) previous_http_ready = atomic_load(&http_ready);
     atomic_store(&http_ready, false);
     xEventGroupClearBits(events, retry);
     invalidate();
     xSemaphoreGive(connect_gate);
-    prepared = true; /* Even on failure only restore/prepare may release ownership. */
     return radio_stop();
 }
 
@@ -579,7 +577,6 @@ esp_err_t wifi_link_provision_restore(bool had_credentials)
     atomic_store(&http_ready, previous_http_ready);
     atomic_store(&normal_enabled, had_credentials);
     atomic_store(&provisioning, false);
-    prepared = false;
     setup_owner = NULL;
     if (had_credentials) xEventGroupSetBits(events, retry);
     xSemaphoreGive(connect_gate);

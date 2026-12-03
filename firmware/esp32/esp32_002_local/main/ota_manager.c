@@ -111,8 +111,10 @@ esp_err_t ota_manager_confirm_health(bool healthy)
                    : esp_ota_mark_app_invalid_rollback_and_reboot();
 }
 esp_err_t ota_manager_install(const ota_manifest_t *m, const ota_policy_t *policy,
-                              const ota_transport_t *t, const ota_maintenance_t *lock)
+                              const ota_transport_t *t, const ota_maintenance_t *lock,
+                              bool *manifest_rejected)
 {
+    if (manifest_rejected) *manifest_rejected = false;
 #if !defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE) || !CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
     (void)m; (void)policy; (void)t; (void)lock;
     return ESP_ERR_NOT_SUPPORTED;
@@ -120,7 +122,10 @@ esp_err_t ota_manager_install(const ota_manifest_t *m, const ota_policy_t *polic
     if (!t || !t->open || !t->read || !t->valid || !t->close ||
         !lock || !lock->acquire || !lock->release) return ESP_ERR_INVALID_ARG;
     esp_err_t err = ota_manifest_verify(m, policy, OTA_IMAGE_ESP32);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        if (manifest_rejected) *manifest_rejected = true;
+        return err;
+    }
     bool pending;
     err = ota_manager_pending(&pending);
     if (err != ESP_OK || pending) return err == ESP_OK ? ESP_ERR_INVALID_STATE : err;
