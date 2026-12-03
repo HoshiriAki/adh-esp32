@@ -1,0 +1,18 @@
+/build*/
+/sdkconfig
+/sdkconfig.*
+!/sdkconfig.defaults
+!/sdkconfig.lab.defaults
+!/sdkconfig.erp.defaults
+/managed_components/
+/private/
+__pycache__/
+*.bin
+!/sdkconfig.ota.defaults
+!/sdkconfig.production.defaults
+!/sdkconfig.combined.defaults
+# Provisioning/patch material contains credentials. Keep inside /private/.
+/local-config*/
+/*-token.txt
+/*.patch.json
+/*.private.json

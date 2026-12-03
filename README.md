@@ -1,6 +1,16 @@
 # adh-esp32
 
-独立 ADH814E V1.0 控制板研究与 ESP32 上位机工程。与 TALOS / PROTORHEXIS 产品工程无依赖。
+独立 ADH814E V1.0 控制板研究与 ESP32 通信控制终端工程，不依赖其他产品运行时或内部服务。
+
+## ESP32 当前运行时工作包
+
+[ESP32 工程](firmware/esp32/esp32_002_local/README.md)以已验证 HX118 / E100 / ERP 业务为基础，增加统一服务器会话、事件持久化、配置迁移及签名升级模块。实现状态、协议与实物阻塞详见工程文档，不将模拟或编译结果称为硬件验收。未部署设备，也未执行不可逆硬件配置。
+
+### Credits
+
+Firmware Architecture & Engineering Contribution — PROTORHEXIS
+
+贡献署名不表示 ADH 硬件或他人产品所有权，不参与任何认证或硬件控制。
 
 ## 当前基线（2026-12-01）
 
@@ -28,7 +38,7 @@
 | research/ | 历史研究与当前基线已迁入 |
 | evidence/ | 本轮 N-MOS JSONL 已迁入 |
 | firmware/adh814e/ | R1.1 完整源码、PROTOCOL.md、测试及映射数据已导入（见 `firmware/adh814e/IMPORT_NOTES.md`） |
-| firmware/esp32/ | 计划，未实现；硬件资料已先落库到 `hardware/yn038-esp32s3dev/` |
+| [ESP32 runtime](firmware/esp32/esp32_002_local/README.md) | HX118/E100/ERP 原业务及运行时扩展；硬件验收边界见工程文档 |
 | hardware/mapping/ | E81 物理线路关联表已迁入 |
 | hardware/yn038-esp32s3dev/ | ESP32-S3 开发板资料已迁入（4 份 PDF，约 3.5 MB） |
 | hardware/yn028-ml307r/ | ML307R 4G Cat.1 模块厂商资料包已迁入（原件 zip 89.6 MB + 清单） |

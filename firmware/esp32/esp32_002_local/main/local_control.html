@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADH814E Local Control</title>
+<style>
+:root {
+    color-scheme: dark;
+    font: 16px/1.5 system-ui, sans-serif;
+    color: #eef3f8;
+    background: #101820;
+    --panel: #182530;
+    --edge: #354752;
+    --muted: #b6c5ce;
+    --accent: #87e7d1;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 45rem; margin: auto; padding: clamp(.8rem, 3vw, 1.6rem); }
+h1 { font-size: clamp(1.25rem, 4.5vw, 1.85rem); margin: .4rem 0 1rem; }
+h2 { font-size: 1.05rem; margin: 0 0 .65rem; }
+section { border: 1px solid var(--edge); border-radius: .8rem; padding: .85rem; margin: .75rem 0; background: var(--panel); }
+dl { display: grid; gap: .55rem 1rem; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); margin: 0; }
+dt { color: var(--muted); font-size: .84rem; }
+dd { margin: .12rem 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+form { display: grid; gap: .55rem; }
+.credentials { display: flex; flex-wrap: wrap; gap: .45rem; }
+input, button { font: inherit; min-height: 2.75rem; border: 1px solid var(--edge); border-radius: .45rem; }
+input { flex: 1 1 10rem; min-width: 0; padding: .5rem .65rem; background: #111c25; color: inherit; }
+button { padding: .5rem .8rem; color: inherit; background: #203542; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .55; cursor: default; }
+button[type=submit] { background: var(--accent); color: #102523; font-weight: 650; }
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
+.grid button { padding: .35rem 0; font-variant-numeric: tabular-nums; }
+p { margin: .5rem 0; }
+.hint { color: var(--muted); font-size: .87rem; }
+#notice { min-height: 1.5em; }
+#action { min-height: 1.5em; font-weight: 600; }
+[data-state=success] { color: var(--accent); }
+[data-state=warning] { color: #ffd68b; }
+</style>
+</head>
+<body>
+<main>
+<h1>ADH814E Local Control</h1>
+<section aria-labelledby="connection-heading">
+    <h2 id="connection-heading">连接状态</h2>
+    <dl>
+        <div><dt>Wi-Fi / IP</dt><dd id="wifi">—</dd></div>
+        <div><dt>HX118 USB</dt><dd id="usb">—</dd></div>
+        <div><dt>ADH814E</dt><dd id="adh">—</dd></div>
+        <div><dt>固件 FW</dt><dd id="fw">—</dd></div>
+        <div><dt>型号 MODEL</dt><dd id="model">—</dd></div>
+        <div><dt>能力 CAPABILITY</dt><dd id="capability">—</dd></div>
+    </dl>
+</section>
+<section aria-labelledby="maintenance-heading">
+    <h2 id="maintenance-heading">本地维护</h2>
+    <form id="login" autocomplete="off">
+        <label for="token">维护 Token</label>
+        <div class="credentials">
+            <input id="token" type="password" minlength="32" maxlength="128" required
+                   autocapitalize="off" spellcheck="false" autocomplete="off">
+            <button type="submit" id="enter">进入维护</button>
+            <button type="button" id="leave" disabled>退出</button>
+        </div>
+    </form>
+    <p id="notice" class="hint" role="status" aria-live="polite">输入 Token 后查看柜机状态。</p>
+</section>
+<section aria-labelledby="locker-heading">
+    <h2 id="locker-heading">柜格（行,列）</h2>
+    <p class="hint">控制器应答后，仍需现场确认柜门状态。</p>
+    <p id="action" role="status" aria-live="polite">请选择一个柜格。</p>
+    <div id="grid" class="grid" aria-label="10 行 4 列柜格"></div>
+</section>
+<section aria-label="About">
+    <details>
+        <summary>About / Engineering Credits</summary>
+        <pre style="font-family:monospace;color:#efb0b0">+--[ PROTORHEXIS ]--+</pre>
+        <p>Firmware Architecture &amp; Engineering Contribution<br>PROTORHEXIS</p>
+        <p class="hint">独立 ADH / ESP32 通信与控制终端。工程贡献署名不表示硬件产品所有权。</p>
+    </details>
+</section>
+</main>
+<script>
+(() => {
+    'use strict';
+
+    const field = id => document.getElementById(id);
+    const grid = field('grid');
+    const input = field('token');
+    const buttons = [];
+    const messages = {
+        accepted: ['控制器已应答，门状态待现场确认。', 'success'],
+        rejected: ['控制器拒绝请求，门状态未确认。', 'warning'],
+        unknown: ['结果未知，请现场确认。', 'warning'],
+        not_sent: ['控制帧未发送，请检查连接。', 'warning'],
+        busy: ['控制器忙，本次未发送。', 'warning'],
+        unauthorized: ['维护 Token 未通过验证，本次未发送。', 'warning'],
+        session_expired: ['维护会话已过期，本次未发送。', 'warning'],
+        invalid_coordinate: ['柜格坐标无效，本次未发送。', 'warning'],
+        device_not_qualified: ['控制器身份不匹配，本次未发送。', 'warning'],
+        wifi_offline: ['Wi-Fi 离线，本次未发送。', 'warning']
+    };
+    let token = '';
+    let sessionVersion = 0;
+    let expiresAt = 0;
+    let status = null;
+    let pending = false;
+    let polling = false;
+    let connecting = false;
+    let ownResult = false;
+
+    function showAction(label, outcome) {
+        const [message, color] = messages[outcome] || messages.unknown;
+        field('action').textContent = label + ' ' + message;
+        field('action').dataset.state = color;
+    }
+
+    function updateControls() {
+        const enabled = token && status && !pending && !status.busy &&
+                        status.hx118.connected && status.adh.qualified &&
+                        performance.now() < expiresAt;
+        for (const button of buttons) {
+            button.disabled = !enabled;
+        }
+        field('enter').disabled = pending || connecting;
+        field('leave').disabled = !token || pending;
+        input.disabled = pending || connecting;
+    }
+
+    function showStatus() {
+        const adh = status?.adh;
+        const hex = value => '0x' + value.toString(16).toUpperCase().padStart(4, '0');
+        field('wifi').textContent = status ? '已连接 · ' + status.wifi.ip : '—';
+        const usb = status?.hx118;
+        const probe = usb?.probe;
+        let usbText = usb ? (usb.connected ? '已连接' : '未连接') : '—';
+        if (probe) {
+            usbText = '等待识别 ' + probe.expected;
+            if (probe.seen) {
+                usbText = (probe.last === probe.expected ? '最近识别 ' : '最近识别到其他设备 ') +
+                          probe.last + (probe.interfaces ? ' · ' + probe.interfaces : '');
+            }
+        }
+        field('usb').textContent = usbText;
+        field('adh').textContent = adh
+            ? (adh.online ? (adh.qualified ? '在线 · 资格匹配' : '在线 · 身份不匹配') : '离线')
+            : '—';
+        field('fw').textContent = adh?.online ? hex(adh.fw_version) : '—';
+        field('model').textContent = adh?.online ? hex(adh.model_code) : '—';
+        field('capability').textContent = adh?.online ? hex(adh.capability) : '—';
+        if (!pending && !ownResult && status?.last_open) {
+            const last = status.last_open;
+            showAction('最近操作 (' + last.row + ',' + last.column + ')', last.result);
+        }
+        updateControls();
+    }
+
+    function closeSession(message) {
+        token = '';
+        status = null;
+        expiresAt = 0;
+        ++sessionVersion;
+        field('notice').textContent = message;
+        showStatus();
+    }
+
+    async function request(path, options = {}) {
+        const controller = new AbortController();
+        const cancel = setTimeout(() => controller.abort(), 6000);
+        try {
+            const response = await fetch(path, {
+                cache: 'no-store',
+                credentials: 'omit',
+                mode: 'same-origin',
+                redirect: 'error',
+                signal: controller.signal,
+                ...options
+            });
+            return [response, await response.json()];
+        } finally {
+            clearTimeout(cancel);
+        }
+    }
+
+    async function refresh(renew = false) {
+        if (!token || (polling && !renew)) return;
+        if (!renew && performance.now() >= expiresAt) {
+            closeSession('维护会话已过期，请重新输入 Token。');
+            return;
+        }
+        const version = sessionVersion;
+        const headers = {Authorization: 'Bearer ' + token};
+        if (renew) headers['X-Maintenance-Session'] = 'start';
+        polling = true;
+        try {
+            const [response, data] = await request('/api/v1/status', {headers});
+            if (version !== sessionVersion) return;
+            if (response.status === 401) {
+                const expired = data.result === 'session_expired';
+                closeSession(expired ? '维护会话已过期，请重新输入 Token。' : '维护 Token 验证失败。');
+                return;
+            }
+            if (!response.ok) throw new Error('status unavailable');
+            status = data;
+            expiresAt = performance.now() + data.session_remaining_ms;
+            field('notice').textContent = '维护已启用。';
+            showStatus();
+        } catch {
+            if (version !== sessionVersion) return;
+            if (renew) {
+                closeSession('无法验证 Token，请检查本地连接后重试。');
+            } else {
+                status = null;
+                field('notice').textContent = '连接中断，柜格控制已暂停。';
+                showStatus();
+            }
+        } finally {
+            if (version === sessionVersion || !token) polling = false;
+        }
+    }
+
+    async function openLocker(row, column) {
+        if (pending || !token || !status?.adh.qualified || status.busy ||
+            performance.now() >= expiresAt) return;
+        const label = '(' + row + ',' + column + ')';
+        if (!window.confirm('打开柜格 ' + label + '？')) return;
+        if (!token || performance.now() >= expiresAt) {
+            closeSession('维护会话已过期，请重新输入 Token。');
+            return;
+        }
+        pending = true;
+        ownResult = true;
+        field('action').textContent = label + ' 开门请求已提交，等待控制器应答。';
+        field('action').dataset.state = '';
+        updateControls();
+        try {
+            const [response, data] = await request('/api/v1/locker/open', {
+                method: 'POST',
+                headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+                body: JSON.stringify({row, column})
+            });
+            showAction(label, data.result);
+            if (response.status === 401) closeSession('请重新输入维护 Token。');
+        } catch {
+            showAction(label, 'unknown');
+        } finally {
+            pending = false;
+            updateControls();
+            void refresh();
+        }
+    }
+
+    for (let row = 1; row <= 10; row++) {
+        for (let column = 1; column <= 4; column++) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = '(' + row + ',' + column + ')';
+            button.disabled = true;
+            button.addEventListener('click', () => void openLocker(row, column));
+            grid.append(button);
+            buttons.push(button);
+        }
+    }
+
+    field('login').addEventListener('submit', async event => {
+        event.preventDefault();
+        if (connecting || pending) return;
+        connecting = true;
+        token = input.value.trim();
+        input.value = '';
+        ++sessionVersion;
+        status = null;
+        showStatus();
+        await refresh(true);
+        connecting = false;
+        updateControls();
+    });
+    field('leave').addEventListener('click', () => closeSession('已退出本次维护。'));
+    setInterval(() => void refresh(), 5000);
+    updateControls();
+})();
+</script>
+</body>
+</html>

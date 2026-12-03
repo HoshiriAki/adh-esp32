@@ -1,0 +1,122 @@
+# Device protocol v1 — implementation and acceptance boundary
+
+## Status (2026-12-03)
+
+Implemented: WiFi HTTPS with certificate chain/hostname verification, single provisioned remote origin and bearer identity, mandatory two-phase application session by default, generation-bound ERP execution, bounded event upload with exact ACK, and shared authenticated OTA streaming. Host tests compile the **actual** network manager, session, ERP parser and AT parser with cJSON, not a Python reimplementation.
+
+**Cellular implementation status must be read with its dedicated source/tests:** ML307R UART diagnostics and cached-HTTP receive parser are implemented. The module's own TLS dialect stays **fail-closed** because supplied SSL documentation does not establish server hostname verification. The integrated implementation uses documented AT TCP sockets with **ESP-side mbedTLS custom BIO** (CA chain, hostname and time verification), a valid non-PPP alternative rather than pretending modem TLS is secure. See [Cellular transport implementation and evidence](CELLULAR_TRANSPORT.md). Network/session code routes through that adapter, and the shared same-origin OTA stream dispatches over either WiFi or cellular. Injectable verified transport exercises failover and autonomous recovery. Do not claim cellular hardware/server acceptance solely from those injected tests. There is no PPP, SIM PIN guessing, power cycling, EN GPIO, fabricated AT dialect, or claim of hardware validation.
+
+The requested Yuque URL `https://www.yuque.com/zn-iot/ynprd/cmum9yvxph1v6v2w` returned HTTP 200 titled `YN038-ESP32-S3-DevKitC-1`, not an ML307 HTTPS specification, during this work. Session history service was unavailable; current source and local git history were independently inspected.
+
+## Configuration / integration
+
+All reads go through the shared config store, not a second credential database:
+
+- `erp_cfg.base_url`: strict `https://DNS-name` origin (no port, path, query, userinfo); `site_id`; `token` (192 printable non-space bytes maximum).
+- `device_cfg.device_id` (64 bytes max), `model` (48), `hw_rev` (32): restricted `[A-Za-z0-9_.-]` identifiers.
+- `device_cfg.protocol` u8: **missing means 1** (strict v1). Only explicitly provisioned `0` permits legacy ERP migration. Unknown values fail closed. Missing v1 identity blocks new commands, but an already durable ERP receipt may still be delivered using the existing ERP identity.
+- `cell_cfg.enabled` u8; `rx` i32 (must be 11), `tx` i32 (must be 12), `baud` u32 (9600..921600, default 115200); optional `apn` is retained configuration but **not applied to an unverified data path**. No EN/power pin is assumed. UART1 is exclusively owned while enabled; hardware owner must verify the actual harness and supply.
+
+`erp_worker_start()` initializes gateway/session/modem and allocates the network task, but the task blocks on a notification before any ERP poll, receipt delivery, session exchange, OTA check or physical dispatch. Main must call `erp_worker_activate()` **once, only after boot-health/OTA rollback validation succeeds**. This allows task-allocation health testing without sending FC10 before an image might roll back. The activated worker owns all session operations. `network_manager_refresh()` selects only an available candidate. WiFi events invalidate generations immediately on lost/replaced IP. `server_session_ready()` is distinct from IP acquisition and modem registration. A failed application ACK also invalidates the generation and can trigger cellular selection when a separately verified adapter is bound. No network request is automatically replayed by the transport manager.
+
+Network states: `INITIALIZING`, `WIFI_CONNECTING`, `WIFI_ONLINE` (link candidate only), `CELLULAR_CONNECTING`, `CELLULAR_ONLINE` (link candidate only), `SERVER_HANDSHAKE`, `SERVER_READY`, `NETWORK_UNAVAILABLE`, `RECOVERING`. The online link states do **not** authorize operations. The 60-second WiFi recovery interval only makes WiFi a candidate: an active cellular route/session remains intact. `server_session_tick()` automatically performs an independent candidate HELLO+REPORT exchange over WiFi using the same codec and credentials but a separate random session nonce/context. Failed probes preserve the active cellular session and defer for 60 seconds; only both validated candidate ACKs invoke `network_manager_confirm_wifi_recovery()`, invalidate old commands, switch route and establish a fresh active generation. Tests cover failed candidate preservation and autonomous successful cutback. No external manual confirmation is needed.
+
+## Transport requirements
+
+Every endpoint below uses HTTP POST, UTF-8 JSON, `Content-Type: application/json`, `Authorization: Bearer <same ERP token>`, and the **same origin**. Success requires HTTP 200 and the expected application body. Redirects are disabled, including same-origin redirects. TLS verification is not disabled. JSON bodies and recursion are bounded; duplicate identity/protocol fields and decoded NUL are rejected. No credentials appear in telemetry or logs.
+
+Device v1 base: `/api/device/v1/`. ERP compatibility wire remains `/api/lockers/gateway/{siteId}/poll` and `/commands/{uuid}/result`.
+
+## Two mandatory phases
+
+### 1. DEVICE_HELLO → SERVER_HELLO_ACK
+
+POST `session/bootstrap`, before ADH is available if necessary:
+
+```json
+{"version":1,"type":"DEVICE_HELLO","deviceId":"cabinet-gateway-1","model":"YN038","hwRev":"rev-a","firmwareVersion":"1.0.0","bootId":"32-lowercase-hex-random-bytes","generation":7,"sessionNonce":"32hex-session-random","requestId":"32hex-per-request-random","capabilities":["erp-e100","events-v1"]}
+```
+
+`bootId` is a fresh 128-bit random value per boot. All session random material uses the shared boot-seeded cryptographic DRBG, not an assumed RF-less hardware RNG; RNG failure revokes readiness and propagates an error. Successful WiFi startup explicitly sets `WIFI_PS_NONE` to keep the RF entropy source awake for allowed reseeding; this reliability/security configuration is not a battery/modem-sleep target. If that setting fails after RF start, `radio_active` remains truthful and main blocks network startup rather than relabeling RF off or enabling conflicting SAR entropy. `generation` is a local uint32 monotonically increasing invalidation epoch; zero is unusable, exhaustion locks out until reboot. The pair prevents a prior boot/transport ACK authorizing the current run. The server must authenticate device/site ownership from credentials, not trust a body identifier alone.
+
+Required response:
+
+```json
+{"version":1,"type":"SERVER_HELLO_ACK","deviceId":"cabinet-gateway-1","bootId":"32-lowercase-hex-random-bytes","generation":7,"sessionNonce":"32hex-session-random","requestId":"32hex-per-request-random","sessionId":"server-generated-session"}
+```
+
+All echoes must match exactly, including `requestId` and `sessionNonce` in **both** ACK types. `sessionNonce` is fresh random 128-bit data per session generation/candidate; `requestId` is fresh random 128-bit data per HELLO, REPORT or heartbeat request. A stored ACK from the same boot/generation still cannot satisfy another request. `sessionId` is 1..64 restricted identifier bytes. A TCP connection, modem `OK`, HTTP 200 with invalid JSON, or this ACK alone **does not authorize ERP execution**.
+
+### 2. DEVICE_SESSION_REPORT → SERVER_REPORT_ACK
+
+POST `session/ready`:
+
+```json
+{"version":1,"type":"DEVICE_SESSION_REPORT","deviceId":"cabinet-gateway-1","bootId":"32-lowercase-hex-random-bytes","generation":7,"sessionNonce":"32hex-session-random","requestId":"32hex-per-request-random","sessionId":"server-generated-session","adh":{"online":false,"qualified":false,"busy":false,"firmwareVersion":0,"modelCode":0,"capability":0},"status":{"transport":"wifi","rssiDbm":-65,"uptimeMs":"12345","resetReason":1,"freeHeapBytes":123456,"events":{"durable":2,"staged":0,"storageError":0},"adh":{"online":false,"qualified":false,"busy":false,"firmwareVersion":0,"modelCode":0,"capability":0},"cellular":{"state":0,"simReady":false,"registered":false,"attached":false,"rssiRaw":null,"rssiDbm":null,"rssiCached":true},"operation":{"last":null,"unknownCountBoot":0},"ota":{"enabled":false,"phase":"disabled","lastResult":262,"lastCheckMs":"0","runningRelease":null},"diagnostics":{"networkState":5,"cellularTlsCapable":false}}}
+```
+
+ADH status is truthful and may be absent/offline. The compatibility `adh` wrapper is copied from the same frozen `status.adh` object, not independently cached authority; identity is meaningful only while `qualified=true`. The unified snapshot also exposes actual free heap, WiFi RSSI or `null`, cached cellular CSQ (explicit `rssiCached=true`, unknown/disabled signal `null`), queue statistics or `null`, the latest shared ERP/local operation result and a saturating **boot-local** unknown count, and the actual OTA service state/policy. `operation.last=null` means no operation observed since boot; this is not persistent fleet/lifetime accounting. OTA `runningRelease=null` means trusted policy unprovisioned; no download percentage or successful reboot is fabricated. ADH changes trigger a fresh report rather than waiting only for the periodic heartbeat. Its absence does not prevent gateway authentication, event delivery or remote status reporting. New ERP operations still require independently qualified/nonbusy ADH at claim and final physical guard.
+
+Required ACK:
+
+```json
+{"version":1,"type":"SERVER_REPORT_ACK","deviceId":"cabinet-gateway-1","bootId":"32-lowercase-hex-random-bytes","generation":7,"sessionNonce":"32hex-session-random","requestId":"32hex-per-request-random","sessionId":"server-generated-session","leaseMs":60000}
+```
+
+Integer lease 5000..120000 ms, measured with local monotonic clock **after** ACK receipt. Reports renew at half lease; expired leases invalidate the generation before another handshake. Only this ACK establishes `SERVER_READY`. Wrong/missing/duplicate fields, changed session ID, disconnect, TLS/transport failure, or 401/403/5xx revoke the generation. Old responses cannot revive it. Network time is needed for certificate validation and ERP UTC lease validation; SNTP is initialized by the worker. **Actual extra destinations:** WiFi SNTP uses `ntp.aliyun.com` and the modem-owned documented `AT+MNTP` UTC bootstrap uses `ntp1.aliyun.com` (DNS plus UDP/123), in addition to DHCP/DNS and authenticated HTTPS to the configured origin. This build must not be represented as zero-other-destination traffic. WiFi SNTP starts only when WiFi has an IP. The registered cellular owner bootstraps UTC via documented `AT+CCLK?` with strict date and quarter-hour time-zone parsing when system time is invalid, and falls back to documented TCP/IP §3.15 `AT+MNTP="ntp1.aliyun.com",123,1,10`, validated asynchronous completion and another CCLK read when needed; exact acceptance checks and tests are in the cellular implementation. Worker accepts a plausible retained/platform/registered-cell clock (2025+) instead of requiring a WiFi SNTP event. **Both plain SNTP and cellular network clock are unauthenticated time-bootstrap trust assumptions**, not cryptographic time proofs. TLS still verifies certificate time, chain and hostname; an invalid/unavailable clock blocks new ERP commands/TLS rather than bypassing verification. Making the inherited NTP hostname provisionable is a future configuration extension, not silently implemented here.
+
+Phase bodies may gain optional fields in later minor revisions, but `version=1` and these required fields are strict. OTA manifest schema and signing are separately specified in OTA design.
+
+## ERP compatibility, no physical replay
+
+Default v1 must complete both phases before polling ERP. Explicit `protocol=0` is visibly a migration mode, **not two-phase**: only a valid authenticated ERP poll observed by the worker establishes legacy command readiness (receipt ACK alone does not grant new command authority); it does not silently downgrade on a v1 failure. Legacy mode disables v1 events and OTA.
+
+Layering is deliberately one-way: Session may use Gateway's shared authenticated identity/post accessors, but Gateway does not include or call Session. Gateway is only bounded wire/parse/transport plus local network-generation binding; its `erp_gateway_command_is_current()` checks **UTC lease only, not authorization**. Worker owns the ready/explicit-legacy poll gate, observes validated legacy responses and combines command-generation equality, current network generation, session authorization and UTC lease again in its final physical guard.
+
+ERP response retains `command.id/siteId/mappingVersion/holdMs/row/column/expiresAt`; only E100, 200ms hold and validated coordinates are accepted. A **local-only** generation is added after parsing. It is never accepted from server JSON. The final authorization guard checks current network/session generation, unexpired session lease and ERP command UTC lease, in addition to ADH state. A session generation change therefore invalidates already fetched commands.
+
+The ERP durable receipt is committed `unknown` **before FC10**. A reset or ambiguous transport result is report-only: never resend FC10. Pending receipts are delivered even if the cabinet disappears or v1 device identity is missing. An ACK must refer to the exact UUID and terminal operation status. Network failure retries only the receipt, not the physical operation.
+
+The ERP safety owner extends the journal with bounded durable UUID history and a lease expiry watermark. Server contract is indispensable: a UUID has immutable command contents **and immutable expiresAt for its entire lifetime**, expiresAt leases are strictly ordered as assumed by the watermark, terminal operations are never leased again, and duplicate results are idempotent. Bounded history is **not unlimited dedup against a malicious authenticated server rewriting very old UUIDs/expiry after eviction**. Physical transmission authorization is linearized by the shared ADH/HX transport guard; software checking is not a promise that a radio disconnect after transmission can undo a sent byte.
+
+## Durable events
+
+POST `events` only after v1 ready. One durable event per attempt, oldest first:
+
+```json
+{"version":1,"type":"DEVICE_EVENT","sessionId":"server-generated-session","generation":7,"id":"32hex-installation-0000000000000001","sequence":"1","uptimeMs":"12345","eventType":4,"encoding":"hex","payload":"7b7d"}
+```
+
+Sequence/uptime use decimal strings to preserve uint64 precision. Payload is exact length-delimited journal bytes encoded hex, not assumed to be a NUL-terminated JSON string. Server idempotently stores by the **full event ID**, then responds:
+
+```json
+{"version":1,"type":"EVENT_ACK","sessionId":"server-generated-session","generation":7,"id":"32hex-installation-0000000000000001"}
+```
+
+Only exact positive ACK under the current session removes the durable head. Wrong/stale/duplicate ACK cannot remove another event. Upload failure or transport switch retains the same ID. The journal producer path is zero-wait RAM staging, not guaranteed durable until writer commit; bounded queues retain old durable records and reject new data when full. Lost ACK may duplicate an upload, never silently delete a record.
+
+Type codes: 1 boot, 2 WiFi, 3 cellular, 4 network, 5 session, 6 ADH link, 7 ADH identity, 8 operation, 9 OTA, 10 error.
+
+## OTA shared stream
+
+`https_ota_transport()` uses the same configured origin and bearer credential, certificate bundle and hostname validation. It rejects other origins, embedded fragments/backslashes/control bytes, redirects and non-200 responses. Open requires a ready authenticated session; the OTA caller verifies the signed manifest **before opening**. Each read and final `valid()` checks the captured network generation/route plus a fixed total **15-minute download deadline**. A prevalidated signed manifest authorizes this bounded download independently of the much shorter control-session lease; an OTA transfer never extends physical-command rights. Thus multi-minute cellular images do not fail merely because the control heartbeat is paused in the synchronous installer. Route/generation change or 15-minute expiry still aborts. A short/incomplete stream is an error, not EOF success. Signed target/hash/length/native image validation is owned by OTA, not replaced by TLS.
+
+## Real ML307R source evidence and module-owned TLS boundary
+
+Trusted source is the repository's original `hardware/yn028-ml307r/vendor/野牛-YN028-ML307R-AT.zip`, SHA-256 documented in its README. Extractor is reproducible but generated manual copies are not retained in the worktree.
+
+- `AT_Commands_Reference_Guide_4G_Series_V1.7.0.pdf`: §§6.3 CSQ, 7.1 CGDCONT, 7.3 CGATT, 7.5 CGPADDR, 7.9 CEREG, 8.1 CPIN. UART worker sends AT, ATE0, CPIN?, CEREG?, CGATT?, CSQ with bounded lines/timeouts and capped retry; unsolicited registration loss never means command success. It does not auto-enter PIN or activate a PDP context it cannot use safely.
+- `HTTP_HTTPS用户手册_V6.0.5.pdf`: §§3.1..3.10 real dialect `MHTTPCFG`, `MHTTPCREATE`, `MHTTPHEADER`, `MHTTPCONTENT`, `MHTTPREQUEST`, `MHTTPREAD`, `MHTTPDEL`, `MHTTPTERM`; §4.2 HTTPS uses `MSSLCERTWR`, `MSSLCFG="cert"`, `MSSLCFG="auth",1,1` and `MHTTPCFG="ssl",0,1,1`. Cached completion is `+MHTTPURC: "recv",id,status,header_len,body_len`, body reads `+MHTTPREAD: id,1,unread,length,<exact binary bytes>`; `OK` alone is not request completion. Receive state machine tests include payload newlines and `OK` text, malformed lengths, unrelated IDs and error URCs.
+- `SSL用户手册_V5.1.0.pdf` pp15–17: `auth` default **0/no identity authentication**; `ignorestamp` default **1/ignore certificate timestamp**; `ignoreverify` default 0; TLS1.2 is version3. Merely enabling SSL is insecure. The command list/parameter definitions do **not specify SNI, DNS-name-to-SAN/CN matching, or guarantee hostname verification**. CA-chain verification alone cannot authenticate the configured server hostname.
+
+Before replacing the implemented ESP-side TLS with module-owned TLS, supplier acceptance would be needed: exact installed ML307R firmware version; documented hostname verification/SNI behavior and configuration; successful correct-host test plus rejection of wrong-host, wrong-CA, expired/not-yet-valid certificates; trustworthy module UTC provisioning; bounded redirect/header/body behavior; certificate install/readback/update semantics and a recorded UART transcript. Until those properties are established the **module-owned TLS** path cannot be bound. This does not block the alternative ESP-side mbedTLS-over-AT-TCP implementation, whose code, TLS-negative tests and hardware validation must be evaluated separately; `ml307_at_https_available()` reports the integrated adapter's actual availability, not that registration alone authenticates a server. This is a concrete blocker for one protocol path, not evidence that every secure cellular implementation is impossible.
+
+## Tests
+
+From repository root in WSL:
+
+```sh
+sh firmware/esp32/esp32_002_local/tests/test_network_session.sh
+```
+
+The runner requires `CJSON_DIR` pointing to a cJSON source checkout, or `IDF_PATH` set by sourcing ESP-IDF; it has no machine-specific fallback. Set `CFLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer'` for the sanitizer run (also passed here). It additionally performs 10,000 actual session invalidation/recovery cycles with a stale-generation guard assertion after every recovery, plus RNG-failure revocation and rich-snapshot/exact-event-ACK checks. The runner also extracts the actual production worker loop/activation function verbatim and compiles it against RTOS/I/O mocks to verify the boot-health activation barrier, strict/explicit-legacy poll gates and pending-receipt-only flow. The separate journal tests compile the actual final worker guard/execute path to ensure a valid wire lease without session authorization can never reach FC10. Compiles real production C with `-std=c11 -Wall -Wextra -Werror` and mocks only OS/HTTPS/config/journal boundaries. Covers both ACK phases, IP-without-server, wrong/duplicate ACK, in-flight disconnect, stale command generation, lease expiry, injected verified cellular fallback without request replay, 60s recovery-candidate hysteresis without dropping active cell, independent two-phase WiFi probes with failed-probe preservation and autonomous cutback, request-ID/nonce tampering rejection, explicit legacy mode, CPIN/CEREG/CGATT/CSQ URCs, real cached-HTTP frame completion/length/error handling. ESP-IDF firmware matrix and hardware/server acceptance remain separate evidence.
