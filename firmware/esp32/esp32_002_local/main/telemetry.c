@@ -29,6 +29,16 @@ esp_err_t telemetry_snapshot(char *json, size_t capacity, network_transport_t li
         snprintf(cell_raw, sizeof cell_raw, "%u", cell.rssi);
     }
     if (link == NETWORK_CELLULAR) memcpy(rssi, cell_dbm, sizeof rssi);
+    static const char *const pdp_states[] = {"unknown", "inactive", "active_without_address", "ready"};
+    const char *pdp_state = (unsigned)cell.pdp_state < sizeof pdp_states/sizeof pdp_states[0] ? pdp_states[cell.pdp_state] : "unknown";
+    char active_cid[16] = "null", ipv4[sizeof cell.ipv4 + 2] = "null", ipv6[sizeof cell.ipv6 + 2] = "null";
+    /* The modem parser owns address validation. Only the actually selected,
+     * active, addressed PDP is exposed; CID 0 is valid and is not a sentinel. */
+    if (cell.pdp_state == ML307_PDP_READY) {
+        snprintf(active_cid, sizeof active_cid, "%u", cell.active_cid);
+        if (cell.ipv4[0]) snprintf(ipv4, sizeof ipv4, "\"%s\"", cell.ipv4);
+        if (cell.ipv6[0]) snprintf(ipv6, sizeof ipv6, "\"%s\"", cell.ipv6);
+    }
     adh_local_operation_status_t operation; adh_local_operation_status(&operation);
     char last[192] = "null";
     static const char *const outcomes[] = {"accepted", "not_sent", "unknown", "busy", "rejected"};
@@ -39,10 +49,10 @@ esp_err_t telemetry_snapshot(char *json, size_t capacity, network_transport_t li
     if (ota.enabled) snprintf(release, sizeof release, "%lu", (unsigned long)ota.running_release);
     snprintf(ota_json, sizeof ota_json, "{\"enabled\":%s,\"phase\":\"%s\",\"lastResult\":%d,\"lastCheckMs\":\"%llu\",\"runningRelease\":%s}",
         ota.enabled?"true":"false", ota.phase?ota.phase:"unknown", ota.last_result, (unsigned long long)ota.last_check_ms, release);
-    int n = snprintf(json, capacity, "{\"transport\":\"%s\",\"rssiDbm\":%s,\"uptimeMs\":\"%llu\",\"resetReason\":%u,\"freeHeapBytes\":%u,\"events\":%s,\"adh\":{\"online\":%s,\"qualified\":%s,\"busy\":%s,\"firmwareVersion\":%u,\"modelCode\":%u,\"capability\":%u},\"cellular\":{\"state\":%u,\"simReady\":%s,\"registered\":%s,\"attached\":%s,\"rssiRaw\":%s,\"rssiDbm\":%s,\"rssiCached\":true},\"operation\":{\"last\":%s,\"unknownCountBoot\":%lu},\"ota\":%s,\"diagnostics\":{\"networkState\":%u,\"cellularTlsCapable\":%s}}",
+    int n = snprintf(json, capacity, "{\"transport\":\"%s\",\"rssiDbm\":%s,\"uptimeMs\":\"%llu\",\"resetReason\":%u,\"freeHeapBytes\":%u,\"events\":%s,\"adh\":{\"online\":%s,\"qualified\":%s,\"busy\":%s,\"firmwareVersion\":%u,\"modelCode\":%u,\"capability\":%u},\"cellular\":{\"state\":%u,\"simReady\":%s,\"registered\":%s,\"attached\":%s,\"pdpState\":\"%s\",\"pdpContextCount\":%u,\"activeCid\":%s,\"ipv4\":%s,\"ipv6\":%s,\"rssiRaw\":%s,\"rssiDbm\":%s,\"rssiCached\":true},\"operation\":{\"last\":%s,\"unknownCountBoot\":%lu},\"ota\":%s,\"diagnostics\":{\"networkState\":%u,\"cellularTlsCapable\":%s}}",
         transport, rssi, (unsigned long long)(esp_timer_get_time()/1000), (unsigned)esp_reset_reason(), (unsigned)esp_get_free_heap_size(), events,
         adh.online?"true":"false", adh.qualified?"true":"false", adh.busy?"true":"false", adh.fw_version, adh.model_code, adh.capability,
-        cell.state, cell.sim_ready?"true":"false", cell.registered?"true":"false", cell.attached?"true":"false", cell_raw, cell_dbm,
+        cell.state, cell.sim_ready?"true":"false", cell.registered?"true":"false", cell.attached?"true":"false", pdp_state, cell.pdp_context_count, active_cid, ipv4, ipv6, cell_raw, cell_dbm,
         last, (unsigned long)operation.unknown_count, ota_json, network_manager_state(), ml307_at_https_available()?"true":"false");
     return n < 0 || (size_t)n >= capacity ? ESP_ERR_INVALID_SIZE : ESP_OK;
 }

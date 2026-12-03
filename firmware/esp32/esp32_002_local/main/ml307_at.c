@@ -72,6 +72,148 @@ bad:
     r->state = ML307_HTTP_FAILED; return ESP_ERR_INVALID_RESPONSE;
 }
 
+/* OneMO 4G V1.8.1 §§7.4-7.5 pp94-97: read all contexts, never select or
+ * reconfigure a CID/APN. Query phases prevent unsolicited/stale lines granting
+ * readiness. A malformed or incomplete snapshot is UNKNOWN even if another
+ * context happened to look usable. */
+#ifdef ESP_PLATFORM
+#include "lwip/sockets.h" /* IDF provides AF_INET{,6} and inet_pton here. */
+#else
+#include <arpa/inet.h>
+#endif
+static bool address_usable(const char *text, int family)
+{
+    unsigned char b[16] = {0};
+    if (inet_pton(family,text,b) != 1) return false;
+    if (family == AF_INET)
+        return b[0] != 0 && b[0] != 127 && b[0] < 224 && !(b[0] == 169 && b[1] == 254);
+    static const unsigned char zero[16] = {0};
+    static const unsigned char loopback[16] = {[15]=1};
+    return memcmp(b,zero,16) && memcmp(b,loopback,16) && b[0] != 0xff &&
+        !(b[0] == 0xfe && (b[1] & 0xc0) == 0x80);
+}
+bool ml307_at_status_eligible(const ml307_status_t *s)
+{
+    return s && s->sim_ready && s->registered && s->attached && s->pdp_state == ML307_PDP_READY;
+}
+typedef struct {
+    ml307_socket_io_t original;
+    ml307_status_t *status;
+    unsigned phase, act_seen, addr_seen;
+    bool malformed;
+} pdp_query_t;
+static void pdp_error(pdp_query_t *q, const char *reason)
+{
+    if (!q->status->pdp_error[0]) snprintf(q->status->pdp_error,sizeof q->status->pdp_error,"%s",reason);
+    q->malformed = true;
+}
+static void skip_space(const char **p) { while (**p == ' ') ++*p; }
+static bool decimal(const char **p, unsigned *out)
+{
+    skip_space(p);
+    if (**p < '0' || **p > '9') return false;
+    unsigned n = 0;
+    do { n = n*10 + (unsigned)(*(*p)++ - '0'); if (n > 255) return false; } while (**p >= '0' && **p <= '9');
+    skip_space(p); *out = n; return true;
+}
+static ml307_pdp_context_t *context(pdp_query_t *q, unsigned cid)
+{
+    for (unsigned i=0;i<q->status->pdp_context_count;i++)
+        if (q->status->pdp_contexts[i].cid == cid) return &q->status->pdp_contexts[i];
+    return NULL;
+}
+static bool parse_address(const char **p, ml307_pdp_context_t *c)
+{
+    skip_space(p);
+    if (**p != '"') return false;
+    const char *start=++*p, *end=strchr(start,'"');
+    if (!end || (size_t)(end-start) >= 46) return false;
+    char text[46]; memcpy(text,start,(size_t)(end-start)); text[end-start]=0;
+    *p=end+1; skip_space(p);
+    if (!*text) return true; /* Explicit no-address result. */
+    unsigned char bytes[16];
+    if (inet_pton(AF_INET,text,bytes)==1) {
+        if (c->ipv4[0] || strlen(text)>=sizeof c->ipv4) return false;
+        strcpy(c->ipv4,text);
+    } else if (inet_pton(AF_INET6,text,bytes)==1) {
+        if (c->ipv6[0]) return false;
+        strcpy(c->ipv6,text);
+    } else return false;
+    return true;
+}
+static void pdp_line(void *ctx, const char *line)
+{
+    pdp_query_t *q=ctx; const char *p; unsigned cid, active;
+    if (!strcmp(line,"ERROR") || !strncmp(line,"+CME ERROR:",11)) {
+        /* Prefer the actual modem terminal over an earlier parse diagnostic. */
+        snprintf(q->status->pdp_error,sizeof q->status->pdp_error,"%s",line);
+        pdp_error(q,line);
+    }
+    else if (!strncmp(line,"+CGACT:",7)) {
+        p=line+7;
+        if (q->phase != 1 || !decimal(&p,&cid) || cid >= ML307_PDP_MAX_CONTEXTS || *p++ != ',' ||
+            !decimal(&p,&active) || active > 1 || *p || (q->act_seen & (1u<<cid))) pdp_error(q,"Malformed/duplicate CGACT response");
+        else {
+            q->act_seen |= 1u<<cid;
+            ml307_pdp_context_t *c=&q->status->pdp_contexts[q->status->pdp_context_count++];
+            c->cid=cid; c->active=active==1;
+        }
+    } else if (!strncmp(line,"+CGPADDR:",9)) {
+        p=line+9; ml307_pdp_context_t *c=NULL;
+        if (q->phase != 2 || !decimal(&p,&cid) || cid >= ML307_PDP_MAX_CONTEXTS ||
+            !(c=context(q,cid)) || (q->addr_seen & (1u<<cid))) pdp_error(q,"Malformed/duplicate CGPADDR CID");
+        else {
+            q->addr_seen |= 1u<<cid;
+            if (*p) {
+                if (*p++ != ',' || !parse_address(&p,c)) pdp_error(q,"Malformed CGPADDR address");
+                else if (*p && (*p++ != ',' || !parse_address(&p,c))) pdp_error(q,"Malformed CGPADDR second address");
+                if (*p) pdp_error(q,"Trailing CGPADDR data");
+            }
+        }
+    }
+    if (q->original.line) q->original.line(q->original.ctx,line);
+}
+static int pdp_write(void *ctx,const void *p,size_t n)
+{ pdp_query_t *q=ctx; return q->original.write(q->original.ctx,p,n); }
+static int pdp_read(void *ctx,void *p,size_t n,unsigned ms)
+{ pdp_query_t *q=ctx; return q->original.read(q->original.ctx,p,n,ms); }
+static int64_t pdp_now(void *ctx)
+{ pdp_query_t *q=ctx; return q->original.now(q->original.ctx); }
+static bool pdp_valid(void *ctx)
+{ pdp_query_t *q=ctx; return !q->original.valid || q->original.valid(q->original.ctx); }
+esp_err_t ml307_at_query_pdp(ml307_socket_t *socket, ml307_status_t *s)
+{
+    if (!socket || !s) return ESP_ERR_INVALID_ARG;
+    s->pdp_state=ML307_PDP_UNKNOWN; s->pdp_context_count=0; s->active_cid=0;
+    s->ipv4[0]=s->ipv6[0]=s->pdp_error[0]=0;
+    memset(s->pdp_contexts,0,sizeof s->pdp_contexts);
+    pdp_query_t q={.original=socket->io,.status=s,.phase=1};
+    socket->io=(ml307_socket_io_t){.ctx=&q,.write=pdp_write,.read=pdp_read,.now=pdp_now,.line=pdp_line,.valid=pdp_valid};
+    int e=ml307_socket_command(socket,"AT+CGACT?");
+    if (e) pdp_error(&q,"CGACT query failed (UART/timeout/cancel)");
+    if (!q.act_seen) pdp_error(&q,"CGACT returned no context state");
+    if (!e && !q.malformed) {
+        q.phase=2;
+        e=ml307_socket_command(socket,"AT+CGPADDR");
+        if (e) pdp_error(&q,"CGPADDR query failed (UART/timeout/cancel)");
+    }
+    socket->io=q.original;
+    bool active=false;
+    for (unsigned i=0;i<s->pdp_context_count;i++) {
+        ml307_pdp_context_t *c=&s->pdp_contexts[i];
+        if (!c->active) continue;
+        active=true;
+        if (!(q.addr_seen & (1u<<c->cid))) pdp_error(&q,"CGPADDR missing active CID");
+        if (s->pdp_state != ML307_PDP_READY && (address_usable(c->ipv4,AF_INET) || address_usable(c->ipv6,AF_INET6))) {
+            s->pdp_state=ML307_PDP_READY; s->active_cid=c->cid;
+            strcpy(s->ipv4,c->ipv4); strcpy(s->ipv6,c->ipv6);
+        }
+    }
+    if (q.malformed) { s->pdp_state=ML307_PDP_UNKNOWN; s->active_cid=0; s->ipv4[0]=s->ipv6[0]=0; return ESP_ERR_INVALID_RESPONSE; }
+    if (s->pdp_state != ML307_PDP_READY) s->pdp_state=active?ML307_PDP_ACTIVE_WITHOUT_ADDRESS:ML307_PDP_INACTIVE;
+    return ESP_OK;
+}
+
 #ifndef ML307_HOST_TEST
 #include "config_store.h"
 #include <stdatomic.h>
@@ -99,7 +241,8 @@ static void publish_candidate(bool ready)
 }
 static ml307_socket_t socket_core;
 static int64_t clock_sample;
-static const uart_port_t port=UART_NUM_1;
+_Static_assert(ML307_UART_NUMBER == UART_NUM_2, "ML307 must use UART2; UART0 debug/UART1 ISP reserved");
+static const uart_port_t port=UART_NUM_2;
 static int io_write(void *ctx,const void *p,size_t n) { (void)ctx;return uart_write_bytes(port,p,n); }
 static int io_read(void *ctx,void *p,size_t n,unsigned ms) { (void)ctx;return uart_read_bytes(port,p,n,pdMS_TO_TICKS(ms)); }
 static int64_t io_now(void *ctx) { (void)ctx;return esp_timer_get_time()/1000; }
@@ -109,7 +252,7 @@ static void io_line(void *ctx,const char *line)
     (void)ml307_at_parse_clock(line,&clock_sample);
     xSemaphoreTake(status_lock,portMAX_DELAY);
     ml307_at_parse_line(&status,line);
-    bool ready=status.sim_ready&&status.registered&&status.attached;
+    bool ready=ml307_at_status_eligible(&status);
     bool probing=status.state==ML307_PROBING;
     xSemaphoreGive(status_lock);
     /* Refresh while a leased OTA exchanges bytes, without another UART owner. */
@@ -145,10 +288,19 @@ static esp_err_t probe(void)
     if(socket_core.broken && !recover()) e=-1;
     const char *cmds[]={"AT","ATE0","AT+CPIN?","AT+CEREG?","AT+CGATT?","AT+CSQ"};
     for(unsigned i=0;!e && i<sizeof cmds/sizeof cmds[0];i++) e=ml307_socket_command(&socket_core,cmds[i]);
+    /* Parse into a private PDP snapshot, then atomically publish it alongside
+     * the latest SIM/registration URCs. No half-parsed PDP status is exposed. */
+    ml307_status_t snapshot={0};
+    if (!e) e=ml307_at_query_pdp(&socket_core,&snapshot);
+    else snprintf(snapshot.pdp_error,sizeof snapshot.pdp_error,"Basic modem query failed");
+    if(e) ESP_LOGW("ml307","PDP qualification unknown: %s",snapshot.pdp_error);
     xSemaphoreTake(status_lock,portMAX_DELAY);
+    snapshot.sim_ready=status.sim_ready; snapshot.registered=status.registered;
+    snapshot.attached=status.attached; snapshot.rssi=status.rssi;
+    status=snapshot;
     status.state=e?ML307_RETRY:!status.sim_ready?ML307_SIM_LOCKED:
         status.registered&&status.attached?ML307_REGISTERED:ML307_REGISTERING;
-    bool ready=status.state==ML307_REGISTERED;
+    bool ready=ml307_at_status_eligible(&status);
     xSemaphoreGive(status_lock);
     publish_candidate(ready);
     if(!e && ready && time(NULL)<1735689600) {
@@ -217,11 +369,11 @@ esp_err_t ml307_at_start(void)
     if(e!=ESP_OK&&e!=ESP_ERR_NVS_NOT_FOUND)return e;
     e=ml307_at_validate_apn(apn);
     if(e!=ESP_OK) {ESP_LOGE("ml307","Custom APN requires explicit PDP provisioning; refusing default-APN fallback");return e;}
-    int32_t rx=11,tx=12;uint32_t baud=115200;
+    int32_t rx=ML307_UART_RX_GPIO,tx=ML307_UART_TX_GPIO;uint32_t baud=ML307_UART_DEFAULT_BAUD;
     e=config_store_get_i32("cell_cfg","rx",&rx);if(e!=ESP_OK&&e!=ESP_ERR_NVS_NOT_FOUND)return e;
     e=config_store_get_i32("cell_cfg","tx",&tx);if(e!=ESP_OK&&e!=ESP_ERR_NVS_NOT_FOUND)return e;
     e=config_store_get_u32("cell_cfg","baud",&baud);if(e!=ESP_OK&&e!=ESP_ERR_NVS_NOT_FOUND)return e;
-    if(rx!=11||tx!=12||baud<9600||baud>921600)return ESP_ERR_INVALID_ARG;
+    if(rx!=ML307_UART_RX_GPIO||tx!=ML307_UART_TX_GPIO||baud<ML307_UART_MIN_BAUD||baud>ML307_UART_MAX_BAUD)return ESP_ERR_INVALID_ARG;
     lease=xSemaphoreCreateMutex();status_lock=xSemaphoreCreateMutex();
     if(!lease||!status_lock)return ESP_ERR_NO_MEM;
     const uart_config_t cfg={.baud_rate=(int)baud,.data_bits=UART_DATA_8_BITS,.parity=UART_PARITY_DISABLE,
