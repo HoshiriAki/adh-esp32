@@ -7,10 +7,9 @@ set(sources main.c serial_console.c config_store.c event_journal.c runtime_rando
     server_session.c ml307_at.c ml307_socket.c ml307_tls.c telemetry.c ota_service.c ethernet_link.c)
 set(requires console esp_driver_uart esp_driver_rmt esp_driver_gpio esp_event esp_netif esp_timer
     esp_wifi nvs_flash usb app_update spi_flash mbedtls esp-tls esp_http_client json
-    esp_http_server bootloader_support tcp_transport lwip)
-if(CONFIG_CAB_ETHERNET_W5500)
-    list(APPEND requires esp_eth esp_driver_spi)
-endif()
+    esp_http_server bootloader_support tcp_transport lwip esp_eth esp_driver_spi)
+# IDF discovers dependencies before sdkconfig is loaded. Declare native optional
+# components here; driver code stays gated off. Recovery is a separate project.
 set(embedded provisioning.html)
 if(CONFIG_CAB_LOCAL_CONTROL_LAB)
     list(APPEND sources local_http.c local_http_policy.c)

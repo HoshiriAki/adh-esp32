@@ -173,7 +173,7 @@ static void telemetry_four_values(void)
     const network_transport_t links[]={NETWORK_NONE,NETWORK_WIFI,NETWORK_CELLULAR,NETWORK_ETHERNET};
     const char *names[]={"none","wifi","cellular","ethernet"};
     assert(NETWORK_NONE==0 && NETWORK_WIFI==1 && NETWORK_CELLULAR==2 && NETWORK_ETHERNET==3);
-    assert(NETWORK_RECOVERING==8 && NETWORK_ETHERNET_CONNECTING==9 && NETWORK_ETHERNET_ONLINE==10);
+    assert(NETWORK_RECOVERING==8 && NETWORK_ETHERNET_ONLINE==9);
     for (unsigned i=0;i<4;++i) {
         char text[1536];assert(telemetry_snapshot(text,sizeof text,links[i])==ESP_OK);
         cJSON *j=cJSON_Parse(text);assert(j);
