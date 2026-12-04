@@ -45,7 +45,8 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *c)
 {
     assert(c->crt_bundle_attach==esp_crt_bundle_attach && c->disable_auto_redirect && c->timeout_ms==8000 && c->max_authorization_retries==-1);
     if(c->common_name){
-        assert(c->transport && c->is_async);
+        assert(c->transport && (c->is_async || c->method == HTTP_METHOD_GET));
+        if (c->method == HTTP_METHOD_POST) assert(c->is_async);
         assert(!strcmp(c->url,"https://192.0.2.42/path"));
         assert(!strcmp(c->common_name,"candidate.example"));
     } else assert(!strcmp(c->url,"https://candidate.example/path"));

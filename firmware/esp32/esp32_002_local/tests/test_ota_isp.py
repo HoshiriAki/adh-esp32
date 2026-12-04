@@ -162,7 +162,7 @@ def main():
         cmd = [gcc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-DADH_ISP_HOST_SIM',
                '-include', str(build / 'ota_test_policy.h'),
                '-I' + str(build), '-I' + str(ROOT / 'main'), '-I' + str(mbed / 'include'),
-               *map(str, sources), '-o', str(exe)]
+               *map(str, sources), '-Wl,--wrap=mbedtls_pk_verify', '-o', str(exe)]
         if os.name == 'nt':
             cmd += ['-lws2_32']
         subprocess.run(cmd, env=env, check=True)

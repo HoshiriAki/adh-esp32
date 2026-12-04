@@ -1,0 +1,59 @@
+menu "Optional W5500 Ethernet (hardware qualification required)"
+    config CAB_ETHERNET_W5500
+        bool "Enable native W5500 software support"
+        depends on IDF_TARGET_ESP32S3
+        default n
+        select ETH_USE_SPI_ETHERNET
+        select ETH_SPI_ETHERNET_W5500
+        select ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF
+        help
+            Uses the existing native TCP/IP stack, not W5500 socket offload.
+            All existing profiles remain disabled unless deliberately configured.
+    config CAB_ETHERNET_HARDWARE_CONFIRMED
+        bool "Owner confirmed exact module, power, levels and all wiring"
+        depends on CAB_ETHERNET_W5500
+        default n
+        help
+            Do not enable from generic W5500 or similar Lite module examples.
+            Confirm module revision, voltage, maximum SPI clock, reset and INT
+            wiring (or explicitly no INT), and board resource conflicts first.
+            Without this gate start allocates nothing and returns unsupported.
+    if CAB_ETHERNET_W5500
+    config CAB_ETHERNET_SPI_HOST
+        int "Exclusive SPI host (2 or 3; no shared bus takeover)"
+        range 2 3
+        default 2
+    config CAB_ETHERNET_SPI_CLOCK_MHZ
+        int "SPI clock MHz (confirm against exact module and harness)"
+        range 1 40
+        default 1
+    config CAB_ETHERNET_SCLK_GPIO
+        int "SCLK GPIO (-1 means unconfigured)"
+        range -1 48
+        default -1
+    config CAB_ETHERNET_MOSI_GPIO
+        int "MOSI GPIO (-1 means unconfigured)"
+        range -1 48
+        default -1
+    config CAB_ETHERNET_MISO_GPIO
+        int "MISO GPIO (-1 means unconfigured)"
+        range -1 48
+        default -1
+    config CAB_ETHERNET_CS_GPIO
+        int "CS GPIO (-1 means unconfigured)"
+        range -1 48
+        default -1
+    config CAB_ETHERNET_INT_GPIO
+        int "INT GPIO (-1 uses SDK bounded RX polling)"
+        range -1 48
+        default -1
+    config CAB_ETHERNET_RESET_GPIO
+        int "RESET GPIO (-1 only when module reset behavior confirmed)"
+        range -1 48
+        default -1
+    config CAB_ETHERNET_POLL_MS
+        int "SDK RX polling interval when INT is -1 (ms)"
+        range 10 1000
+        default 20
+    endif
+endmenu

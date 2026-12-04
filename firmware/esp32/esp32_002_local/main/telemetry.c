@@ -14,7 +14,14 @@
 esp_err_t telemetry_snapshot(char *json, size_t capacity, network_transport_t link)
 {
     if (!json || !capacity) return ESP_ERR_INVALID_ARG;
-    const char *transport = link == NETWORK_WIFI ? "wifi" : link == NETWORK_CELLULAR ? "cellular" : "none";
+    const char *transport;
+    switch (link) {
+    case NETWORK_NONE: transport = "none"; break;
+    case NETWORK_WIFI: transport = "wifi"; break;
+    case NETWORK_CELLULAR: transport = "cellular"; break;
+    case NETWORK_ETHERNET: transport = "ethernet"; break;
+    default: return ESP_ERR_INVALID_ARG;
+    }
     char rssi[16] = "null"; int signal;
     if (link == NETWORK_WIFI && wifi_link_rssi(&signal)) snprintf(rssi, sizeof rssi, "%d", signal);
     event_journal_stats_t stats;

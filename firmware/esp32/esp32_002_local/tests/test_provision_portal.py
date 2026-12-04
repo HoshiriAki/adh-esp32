@@ -183,8 +183,12 @@ class Portal(unittest.TestCase):
         for key, length in [('ssid', 33), ('password', 64), ('origin', 128), ('site', 33), ('access_key', 193)]:
             c = self.candidate(); c[key] = 'X' * length
             self.code(self.post('/api/verify', c), 400)
-        c = self.candidate(); c['access_key'] = ''
-        self.code(self.post('/api/verify', c), 400)
+        # Well-formed, in-buffer JSON must still pass the input validator before
+        # submit (not just the JSON decoder/field-capacity checks above).
+        for key, value in [('ssid', ''), ('password', 'short'), ('origin', 'http://server.example'),
+                           ('site', ''), ('access_key', ''), ('access_key', 'K' * 31)]:
+            c = self.candidate(); c[key] = value
+            self.code(self.post('/api/verify', c), 400)
         self.assertEqual(self.stats()[0], before + 2)
 
     def test_03_http_policy(self):
@@ -275,6 +279,53 @@ class Portal(unittest.TestCase):
             self.assertIsNone(self.dns_exchange(bytes(rng.randrange(256) for _ in range(rng.randrange(0, 512)))))
         self.code(self.req(), 200)
 
+    def test_06_edns_opaque_and_record_boundary(self):
+        # OPT data has no consumer: neither interpret nor reflect any suboptions.
+        opt = b'\x00\x00\x29\x04\xd0\x00\x00\x80\x00'
+        for qtype in (1, 28):
+            question = self.dns_packet(qtype)
+            expected = self.dns_exchange(question)
+            self.assertIsNotNone(expected)
+            edns = bytearray(question); edns[11] = 1
+            self.assertEqual(self.dns_exchange(bytes(edns) + opt[:7] + b'\x00\x00\x00\x00'), expected)
+            for options in (b'',
+                            b'\x00\x0a\x00\x08abcdefgh',  # COOKIE
+                            b'\x00\x0c\x00\x04\x00\x00\x00\x00',  # padding
+                            b'\xfd\xe9\x00\x03xyz\x00\x0c\x00\x00',  # unknown + empty
+                            b'\xff', b'\xff\xee\xdd',
+                            b'\xfd\xe9\xff\xffopaque'):
+                with self.subTest(qtype=qtype, options=options):
+                    packet = bytes(edns) + opt + struct.pack('!H', len(options)) + options
+                    # Byte-exact plain response proves ARCOUNT=0, no OPT or data echo,
+                    # A still local and AAAA still NODATA, regardless of opaque bytes.
+                    self.assertEqual(self.dns_exchange(packet), expected)
+
+        edns = bytearray(self.dns_packet()); edns[11] = 1
+        empty = bytes(edns) + opt + b'\x00\x00'
+        invalid = [empty[:-1], empty + b'x',
+                   bytes(edns) + opt + b'\x00\x02x',  # RDLEN too large
+                   bytes(edns) + opt + b'\x00\x01xy',  # RDLEN too small
+                   empty + opt + b'\x00\x00']  # uncounted extra record
+        for offset, value in ((0, 0xc0), (1, 1), (2, 40), (5, 1), (6, 1)):
+            bad = bytearray(empty); bad[len(edns) + offset] = value
+            invalid.append(bytes(bad))  # owner/type/extended RCODE/version
+        for offset in (4, 6, 8, 10):
+            bad = bytearray(empty); bad[offset] = 1
+            invalid.append(bytes(bad))  # high question/answer/authority/additional count
+        for offset, flags in ((2, 0x80), (2, 0x08), (2, 0x04), (2, 0x02),
+                              (3, 0x80), (3, 0x40), (3, 1)):
+            bad = bytearray(empty); bad[offset] |= flags
+            invalid.append(bytes(bad))  # existing DNS header flag constraints
+        for offset, count in ((5, 2), (7, 1), (9, 1), (11, 2)):
+            bad = bytearray(empty); bad[offset] = count
+            invalid.append(bytes(bad))
+        two_opts = bytearray(empty + opt + b'\x00\x00'); two_opts[11] = 2
+        invalid.append(bytes(two_opts))
+        for packet in invalid:
+            with self.subTest(packet=packet):
+                self.assertIsNone(self.dns_exchange(packet))
+        self.code(self.req(), 200)
+
     def test_07_bind_scope_and_deadline_stop(self):
         # 127.0.0.2 is another local interface/address: wildcard binding would accept it.
         with socket.socket() as s:
@@ -306,6 +357,28 @@ class Portal(unittest.TestCase):
             self.assertLess(time.monotonic() - start, .7)
         self.code(self.req(), 200)
         self.assertIsNotNone(self.dns_exchange(self.dns_packet()))
+
+    def test_08_repeated_stop_and_descriptor_reuse(self):
+        # Repeated accept/close/rebind cycles exercise reuse of the worker's fd.
+        # Keep the old peer open across restart; stop must wait for worker close,
+        # not shut down a stale descriptor after the next listener/client opens.
+        for cycle in range(12):
+            with socket.create_connection(('127.0.0.1', self.http)) as slow:
+                slow.sendall(b'G' if cycle % 2 else
+                             f'POST /api/cancel HTTP/1.1\r\nHost: {self.host}\r\nOrigin: {self.origin}\r\nX-Setup-Token: {TOKEN}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{'.encode())
+                time.sleep(.01)
+                start = time.monotonic()
+                self.proc.stdin.write('restart\n'); self.proc.stdin.flush()
+                self.assertEqual(self.proc.stdout.readline().strip(), 'RESTARTED')
+                self.assertLess(time.monotonic() - start, .7)
+                slow.settimeout(.7)
+                self.assertEqual(slow.recv(1024), b'')
+                self.code(self.req(), 200)
+                self.assertIsNotNone(self.dns_exchange(self.dns_packet()))
+            # Abruptly disconnected clients must also leave the next fd usable.
+            with socket.create_connection(('127.0.0.1', self.http)) as dropped:
+                dropped.sendall(b'GET / HTTP/1.1\r\n')
+            self.code(self.req(), 200)
 
 
 if __name__ == '__main__':

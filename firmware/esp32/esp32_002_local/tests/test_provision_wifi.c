@@ -8,6 +8,14 @@
 
 static jmp_buf reconnect_exit;
 static bool run_reconnect_once;
+static network_transport_t active_route;
+static unsigned network_invalidations;
+network_transport_t network_manager_transport(void) { return active_route; }
+void network_manager_invalidate(void) { ++network_invalidations; }
+void network_manager_wifi_changed_locked(void)
+{
+    if (active_route != NETWORK_CELLULAR && active_route != NETWORK_ETHERNET) network_manager_invalidate();
+}
 
 esp_event_base_t WIFI_EVENT = "wifi", IP_EVENT = "ip";
 static esp_netif_t sta_stub, ap_stub;
@@ -158,7 +166,10 @@ int main(void)
     assert(wifi_link_start()==ESP_ERR_NVS_NOT_FOUND && !rf);
     fail_register=1;
     assert(wifi_link_provision_prepare()==ESP_FAIL);
+    atomic_store(&http_ready,true);
     assert(wifi_link_provision_prepare()==ESP_OK);
+    assert(owned() && previous_http_ready && !atomic_load(&http_ready));
+    assert(wifi_link_provision_prepare()==ESP_OK && previous_http_ready);
     assert(netifs==1 && connects==0);
     xEventGroupSetBits(events,retry); /* A retry consumed before prepare cannot bypass its gate. */
     reconnect_once();
@@ -218,7 +229,13 @@ int main(void)
     assert(wifi_link_provision_candidate("x","12345678",100,&r)==ESP_FAIL && !rf);
     fence_fail=false;
     have_creds=true;
+    fail_config=1;
+    assert(wifi_link_provision_restore(true)==ESP_FAIL && owned());
+    owner_id=1;
+    assert(wifi_link_provision_restore(true)==ESP_ERR_INVALID_STATE);
+    owner_id=0;
     assert(wifi_link_provision_restore(true)==ESP_OK && rf && tasks==1);
+    assert(!setup_owner && !owned() && atomic_load(&http_ready));
     assert(!strcmp((char *)config.sta.ssid,"old-network") && !strcmp((char *)config.sta.password,"old-password"));
     assert(xEventGroupGetBits(events)&retry);
     int before=connects;
@@ -226,6 +243,17 @@ int main(void)
     assert(journal==0 && led==0);
     association(); got_ip(true); /* Normal path keeps its original journal/LED behavior. */
     assert(wifi_link_session() && journal==1 && led==1);
+#if CONFIG_CAB_ERP_GATEWAY
+    const network_transport_t routes[] = {NETWORK_ETHERNET, NETWORK_CELLULAR, NETWORK_WIFI, NETWORK_NONE};
+    for (unsigned i=0;i<4;++i) {
+        active_route=routes[i];unsigned prior=network_invalidations;
+        wifi_event_sta_disconnected_t lost={.reason=WIFI_REASON_NO_AP_FOUND};
+        emit(WIFI_EVENT,WIFI_EVENT_STA_DISCONNECTED,&lost);
+        got_ip(true);emit(IP_EVENT,IP_EVENT_STA_LOST_IP,NULL);
+        assert(network_invalidations==prior+(i<2?0:3));
+    }
+    puts("PASS real WiFi callbacks: unused WiFi disconnect/IP replace/lost-IP preserve active Ethernet/Cellular generation");
+#endif
     assert(wifi_link_provision_prepare()==ESP_OK && !wifi_link_session());
     assert(wifi_link_provision_restore(false)==ESP_OK && !rf);
     before=connects;

@@ -16,7 +16,7 @@ assert (CJSON / 'cJSON.c').is_file(), 'Set IDF_PATH to ESP-IDF with real cJSON'
 with tempfile.TemporaryDirectory(prefix='provision-controller-') as tmp:
     root = Path(tmp)
     for name in ('wifi_provisioning.c', 'wifi_provisioning.h', 'config_store.h',
-                 'server_session.h', 'wifi_link.h', 'provision_portal.h', 'provision_ap_key.h', 'adh_local.h', 'ml307_at.h', 'ml307_socket.h'):
+                 'server_session.h', 'wifi_link.h', 'ethernet_link.h', 'provision_portal.h', 'provision_ap_key.h', 'adh_local.h', 'ml307_at.h', 'ml307_socket.h'):
         shutil.copy2(MAIN / name, root / name)
     shutil.copy2(HERE / 'provisioning_stubs/controller_boundary.h', root)
     for name in ('esp_err.h', 'erp_worker.h', 'esp_mac.h',
@@ -27,9 +27,12 @@ with tempfile.TemporaryDirectory(prefix='provision-controller-') as tmp:
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('#include "controller_boundary.h"\n')
-    output = root / 'controller'
-    subprocess.run([os.environ.get('CC', 'cc'), '-std=c11', '-Wall', '-Wextra', '-Werror',
-                    '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-fno-pie', '-no-pie',
-                    '-I', str(root), '-I', str(CJSON), str(HERE / 'test_provisioning_controller.c'),
-                    str(CJSON / 'cJSON.c'), '-lm', '-o', str(output)], check=True)
-    subprocess.run([str(output)], check=True)
+    (root / 'esp_netif.h').write_text('typedef struct esp_netif_obj esp_netif_t;\n')
+    for ethernet, gateway in ((0, 0), (1, 1), (1, 0)):
+        output = root / f'controller-{ethernet}-{gateway}'
+        subprocess.run([os.environ.get('CC', 'cc'), '-std=c11', '-Wall', '-Wextra', '-Werror',
+                        '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-fno-pie', '-no-pie',
+                        f'-DCONFIG_CAB_ETHERNET_W5500={ethernet}', f'-DCONFIG_CAB_ERP_GATEWAY={gateway}',
+                        '-I', str(root), '-I', str(CJSON), str(HERE / 'test_provisioning_controller.c'),
+                        str(CJSON / 'cJSON.c'), '-lm', '-o', str(output)], check=True)
+        subprocess.run([str(output)], check=True)

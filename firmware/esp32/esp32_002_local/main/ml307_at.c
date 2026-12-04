@@ -216,7 +216,6 @@ esp_err_t ml307_at_query_pdp(ml307_socket_t *socket, ml307_status_t *s)
 
 #ifndef ML307_HOST_TEST
 #include "config_store.h"
-#include <stdatomic.h>
 #include <time.h>
 #include <sys/time.h>
 #include "esp_log.h"
@@ -231,14 +230,6 @@ esp_err_t ml307_at_query_pdp(ml307_socket_t *socket, ml307_status_t *s)
 static ml307_status_t status;
 static SemaphoreHandle_t lease, status_lock;
 static bool started;
-static atomic_bool candidate;
-static atomic_uint measured_ms;
-static void publish_candidate(bool ready)
-{
-    bool previous=atomic_exchange(&candidate,ready);
-    if(ready)atomic_store(&measured_ms,(unsigned)(esp_timer_get_time()/1000));
-    if(previous && !ready && network_manager_transport()==NETWORK_CELLULAR)network_manager_invalidate();
-}
 static ml307_socket_t socket_core;
 static int64_t clock_sample;
 _Static_assert(ML307_UART_NUMBER == UART_NUM_2, "ML307 must use UART2; UART0 debug/UART1 ISP reserved");
@@ -256,7 +247,7 @@ static void io_line(void *ctx,const char *line)
     bool probing=status.state==ML307_PROBING;
     xSemaphoreGive(status_lock);
     /* Refresh while a leased OTA exchanges bytes, without another UART owner. */
-    if(!probing && atomic_load(&candidate))publish_candidate(ready);
+    if(!probing && ml307_at_https_available()) network_manager_publish_cellular(ready);
 }
 static const ml307_socket_io_t uart_io={.write=io_write,.read=io_read,.now=io_now,.line=io_line};
 /* On desynchronization drain until a quiet second, bounded at eight seconds.
@@ -302,7 +293,7 @@ static esp_err_t probe(void)
         status.registered&&status.attached?ML307_REGISTERED:ML307_REGISTERING;
     bool ready=ml307_at_status_eligible(&status);
     xSemaphoreGive(status_lock);
-    publish_candidate(ready);
+    network_manager_publish_cellular(ready);
     if(!e && ready && time(NULL)<1735689600) {
         clock_sample=0;
         int clock_error=ml307_socket_command(&socket_core,"AT+CCLK?");
@@ -312,7 +303,7 @@ static esp_err_t probe(void)
             struct timeval tv={.tv_sec=(time_t)clock_sample,.tv_usec=0};
             if(settimeofday(&tv,NULL)==0)ESP_LOGW("ml307","Clock bootstrapped from unauthenticated modem/network CCLK; TLS validity checks remain mandatory");
         }
-        if(socket_core.broken) {publish_candidate(false);return ESP_FAIL;}
+        if(socket_core.broken) {network_manager_publish_cellular(false);return ESP_FAIL;}
     }
     return e?ESP_FAIL:ESP_OK;
 }
@@ -334,9 +325,7 @@ void ml307_at_status(ml307_status_t *out)
 }
 bool ml307_at_https_available(void)
 {
-    if(!started)return false;
-    return atomic_load(&candidate) &&
-        (unsigned)((unsigned)io_now(NULL)-atomic_load(&measured_ms))<45000;
+    return network_manager_cellular_available();
 }
 esp_err_t ml307_at_acquire(ml307_socket_t **out)
 {
@@ -352,7 +341,7 @@ void ml307_at_release(void)
     if(!socket_core.broken && socket_core.connected)(void)ml307_socket_close(&socket_core);
     if(socket_core.broken) {
         xSemaphoreTake(status_lock,portMAX_DELAY);status.state=ML307_RETRY;xSemaphoreGive(status_lock);
-        publish_candidate(false);
+        network_manager_publish_cellular(false);
     }
     xSemaphoreGive(lease);
 }
@@ -385,7 +374,7 @@ esp_err_t ml307_at_start(void)
     ml307_socket_init(&socket_core,&uart_io);socket_core.broken=true;
     started=true;
     if(xTaskCreate(worker,"ml307_at",4096,NULL,2,NULL)!=pdPASS){started=false;return ESP_ERR_NO_MEM;}
-    network_manager_set_cell_transport(ml307_tls_post,ml307_at_https_available);
+    network_manager_set_cell_transport(ml307_tls_post);
     return ESP_OK;
 }
 #else

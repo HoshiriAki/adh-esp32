@@ -10,17 +10,14 @@ bool provision_button_fsm_sample(provision_button_fsm_t *fsm,
                                  bool pressed, uint64_t now_ms)
 {
     if (!fsm) return false;
-    if (!fsm->initialized || now_ms < fsm->last_ms) {
-        /* Clock discontinuities (including uint64 wrap) fail closed, even if
-         * the button is currently held. Never subtract an unordered time. */
+    if (!fsm->initialized) {
         provision_button_fsm_init(fsm);
         fsm->initialized = true;
         fsm->raw_pressed = pressed;
         fsm->stable_pressed = pressed;
-        fsm->last_ms = fsm->raw_since_ms = now_ms;
+        fsm->raw_since_ms = now_ms;
         return false;
     }
-    fsm->last_ms = now_ms;
     if (pressed != fsm->raw_pressed) {
         fsm->raw_pressed = pressed;
         fsm->raw_since_ms = now_ms;

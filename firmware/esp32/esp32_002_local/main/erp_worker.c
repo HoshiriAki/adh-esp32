@@ -55,7 +55,7 @@ static bool clock_ready(void)
     static int64_t try_start_at;
     if (synchronized || time(NULL) >= 1735689600) return true; /* valid RTC/platform/registered-cell clock */
     const int64_t now = esp_timer_get_time();
-    if (!sntp_started && wifi_link_has_ip() && now >= try_start_at) {
+    if (!sntp_started && (wifi_link_has_ip() || network_manager_transport() == NETWORK_ETHERNET) && now >= try_start_at) {
         const esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("ntp.aliyun.com");
         esp_err_t error = esp_netif_sntp_init(&config);
         sntp_started = error == ESP_OK;

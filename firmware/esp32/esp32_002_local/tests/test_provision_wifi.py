@@ -26,11 +26,13 @@ with tempfile.TemporaryDirectory(prefix='provision-wifi-') as temp:
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text('#include "test_provision_wifi_stubs.h"\n')
-    output = root / 'test-wifi'
-    subprocess.run([os.environ.get('CC', 'cc'), '-D_POSIX_C_SOURCE=200809L', '-std=c11',
-                    '-Wall', '-Wextra', '-Werror', '-g', *shlex.split(os.environ.get('CFLAGS', '')),
-                    '-I', str(root), str(HERE / 'test_provision_wifi.c'), '-o', str(output)], check=True)
-    subprocess.run([str(output)], check=True)
+    for gateway in (0, 1):
+        output = root / f'test-wifi-{gateway}'
+        subprocess.run([os.environ.get('CC', 'cc'), '-D_POSIX_C_SOURCE=200809L', '-std=c11',
+                        '-Wall', '-Wextra', '-Werror', '-g', *shlex.split(os.environ.get('CFLAGS', '')),
+                        f'-DCONFIG_CAB_ERP_GATEWAY={gateway}',
+                        '-I', str(root), str(HERE / 'test_provision_wifi.c'), '-o', str(output)], check=True)
+        subprocess.run([str(output)], check=True)
     source = os.environ.get('ML307_MBED_SOURCE')
     if not source and os.environ.get('IDF_PATH'):
         source = str(Path(os.environ['IDF_PATH']) / 'components/mbedtls/mbedtls')

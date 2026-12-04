@@ -1,4 +1,7 @@
 #pragma once
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -22,3 +25,17 @@ esp_err_t https_post_diagnosed(const char *url, const char *json, const char *au
 esp_err_t https_post(const char *url, const char *json, const char *authorization,
                      char *response, size_t capacity, int *status);
 ota_transport_t https_ota_transport(void);
+
+/* Explicit native candidates: never change default route. With W5500 enabled,
+ * DNS UDP and TLS TCP are bound to the selected interface and captured epoch.
+ * Per-interface IPv4 DNS/A only (bounded CNAME, no TCP/IPv6 DNS fallback).
+ * diagnosed is ALWAYS Wi-Fi, including when Ethernet is the default route. */
+#if CONFIG_CAB_ETHERNET_W5500
+esp_err_t https_post_wifi(const char *url, const char *json, const char *authorization,
+    char *response, size_t capacity, int *status);
+esp_err_t https_post_ethernet(const char *url, const char *json, const char *authorization,
+    char *response, size_t capacity, int *status);
+#else
+#define https_post_wifi https_post
+#define https_post_ethernet https_post
+#endif

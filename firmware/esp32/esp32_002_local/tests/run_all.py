@@ -3,6 +3,7 @@
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = [
@@ -13,6 +14,7 @@ COMMANDS = [
     [sys.executable, "tests/test_erp_journal.py"],
     ["sh", "tests/test_event_journal.sh"],
     [sys.executable, "tests/test_config_store.py"],
+    [sys.executable, "tests/test_server_config_contract.py"],
     ["sh", "tests/test_network_session.sh"],
     [sys.executable, "tests/test_ml307.py"],
     [sys.executable, "tests/test_ota_isp.py"],
@@ -26,6 +28,12 @@ COMMANDS = [
     [sys.executable, "tests/test_provisioning_ui.py"],
     [sys.executable, "tests/test_provisioning_controller.py"],
     [sys.executable, "tests/test_provisioning_local_http.py"],
+    [sys.executable, "tests/test_ethernet_link.py"],
+    [sys.executable, "tests/test_ethernet_https.py"],
+    [sys.executable, "tests/test_ethernet_session.py", "--output-dir",
+     str(Path(tempfile.gettempdir()) / "adh-esp32-ethernet-session-tests")],
+    [sys.executable, "tests/test_wifi_linearization.py", "--output-dir",
+     str(Path(tempfile.gettempdir()) / "adh-esp32-wifi-linearization-tests")],
 ]
 
 

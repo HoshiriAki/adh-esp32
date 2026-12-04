@@ -14,6 +14,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#if CONFIG_CAB_ETHERNET_W5500
+#include <stdlib.h>
+#endif
 
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -78,9 +81,8 @@ static bool socket_ipv4(const struct sockaddr_storage *address, uint32_t *value)
     return false;
 }
 
-static bool socket_on_sta_subnet(httpd_req_t *request, const char *ip)
+static bool fd_on_sta_subnet(int socket_fd, const char *ip)
 {
-    const int socket_fd = httpd_req_to_sockfd(request);
     esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
     esp_netif_ip_info_t network;
     struct in_addr expected;
@@ -102,6 +104,34 @@ static bool socket_on_sta_subnet(httpd_req_t *request, const char *ip)
     return local_ip == network.ip.addr &&
            (peer_ip & network.netmask.addr) == (network.ip.addr & network.netmask.addr);
 }
+
+static bool socket_on_sta_subnet(httpd_req_t *request, const char *ip)
+{
+    return fd_on_sta_subnet(httpd_req_to_sockfd(request), ip);
+}
+
+#if CONFIG_CAB_ETHERNET_W5500
+/* ESP-IDF's listener remains ANY. open_fn runs AFTER accept but BEFORE HTTP
+ * parsing: reject a non-STA endpoint, then bind the accepted fd to STA. This is
+ * not a SYN firewall; TCP and data may already be queued before this callback.
+ * Existing per-request subnet/origin/token/lease checks remain authoritative. */
+static esp_err_t sta_socket_open(httpd_handle_t handle, int fd)
+{
+    uint32_t epoch = wifi_link_session();
+    char ip[INET_ADDRSTRLEN];
+    struct ifreq interface = {0};
+    if (!epoch || !wifi_link_get_ip(ip, sizeof ip) || !fd_on_sta_subnet(fd, ip) ||
+        wifi_link_get_ifname(interface.ifr_name, sizeof interface.ifr_name) != ESP_OK ||
+        setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, &interface, sizeof interface) != 0 ||
+        !fd_on_sta_subnet(fd, ip) || epoch != wifi_link_session()) return ESP_FAIL;
+    uint32_t *accepted_epoch = malloc(sizeof *accepted_epoch);
+    if (!accepted_epoch) return ESP_ERR_NO_MEM;
+    *accepted_epoch = epoch;
+    /* Public SDK session context is released on socket close, including stop. */
+    httpd_sess_set_ctx(handle, fd, accepted_epoch, free);
+    return ESP_OK;
+}
+#endif
 
 static bool request_is_same_origin(httpd_req_t *request, const char *ip)
 {
@@ -165,6 +195,13 @@ static bool check_request(httpd_req_t *request, uint32_t id, bool authenticated,
         *reply = request_error(request, id, "503 Service Unavailable", "wifi_offline");
         return false;
     }
+#if CONFIG_CAB_ETHERNET_W5500
+    const uint32_t *accepted_epoch = httpd_sess_get_ctx(request->handle, httpd_req_to_sockfd(request));
+    if (!accepted_epoch || *accepted_epoch != network) {
+        *reply = request_error(request, id, "503 Service Unavailable", "wifi_offline");
+        return false;
+    }
+#endif
     if (!socket_on_sta_subnet(request, ip) || !request_is_same_origin(request, ip) ||
         network != wifi_link_session()) {
         *reply = request_error(request, id, "403 Forbidden", "origin_not_allowed");
@@ -452,6 +489,9 @@ esp_err_t local_http_start(const char *token)
         config.recv_wait_timeout = 2;
         config.send_wait_timeout = 2;
         config.lru_purge_enable = true;
+#if CONFIG_CAB_ETHERNET_W5500
+        config.open_fn = sta_socket_open;
+#endif
         result = httpd_start(&server, &config);
     }
     if (result == ESP_OK) {

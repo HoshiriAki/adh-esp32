@@ -4,21 +4,38 @@
 #include <stdint.h>
 #include "esp_err.h"
 
-typedef enum { NETWORK_NONE, NETWORK_WIFI, NETWORK_CELLULAR } network_transport_t;
+/* Keep existing wire/debug enum values stable; Ethernet is an additive value. */
+typedef enum { NETWORK_NONE, NETWORK_WIFI, NETWORK_CELLULAR, NETWORK_ETHERNET } network_transport_t;
 typedef enum { NETWORK_INITIALIZING, NETWORK_WIFI_CONNECTING, NETWORK_WIFI_ONLINE,
     NETWORK_CELLULAR_CONNECTING, NETWORK_CELLULAR_ONLINE, NETWORK_SERVER_HANDSHAKE,
-    NETWORK_SERVER_READY, NETWORK_UNAVAILABLE, NETWORK_RECOVERING } network_state_t;
+    NETWORK_SERVER_READY, NETWORK_UNAVAILABLE, NETWORK_RECOVERING,
+    NETWORK_ETHERNET_ONLINE } network_state_t;
+/* Worker-owned candidate: neither link/IP nor a failed probe cuts an active
+ * lower-priority session. Promotion requires both ACKs in the next generation. */
+bool network_manager_ethernet_recovery_due(void);
+void network_manager_defer_ethernet_recovery(void);
+typedef struct { void *previous_default; } network_ethernet_promotion_t;
+bool network_manager_confirm_ethernet_recovery(uint32_t active_generation, uint32_t ethernet_epoch,
+                                               network_ethernet_promotion_t *promotion);
+/* Called by the selection worker if the committed link is lost before adoption. */
+void network_manager_reject_ethernet_recovery(network_ethernet_promotion_t promotion);
 network_state_t network_manager_state(void);
-void network_manager_handshaking(void);
+bool network_manager_handshaking(uint32_t generation);
 /* Candidate IP is insufficient. Call only AFTER a separate authenticated,
  * full application handshake over WiFi succeeds. Active cellular stays intact
  * until then. No speculative cutback occurs. */
-void network_manager_confirm_wifi_recovery(void);
+bool network_manager_confirm_wifi_recovery(uint32_t active_generation, uint32_t wifi_epoch);
 /* Cellular recovery candidates use a separate fixed 60s probe clock. */
 bool network_manager_wifi_recovery_due(void);
 void network_manager_defer_wifi_recovery(void);
 /* One network worker owns route selection; invalidate may run in the Wi-Fi event task. */
 void network_manager_invalidate(void);
+/* WifiLink calls under its session mux after publishing epoch/validity changes.
+ * Atomic-only; must never invoke availability callbacks or acquire that mux. */
+void network_manager_wifi_changed_locked(void);
+/* The modem publishes ready renewals and loss after checking PDP eligibility. */
+void network_manager_publish_cellular(bool ready);
+bool network_manager_cellular_available(void);
 uint32_t network_manager_generation(void);
 bool network_manager_is_current(uint32_t generation);
 network_transport_t network_manager_transport(void);
@@ -33,7 +50,7 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
  * transport. Never bind a mere registered modem or insecure HTTP implementation.
  * post is not retried automatically: the caller controls idempotency. */
 typedef esp_err_t (*network_post_fn)(const char *, const char *, const char *, char *, size_t, int *);
-void network_manager_set_cell_transport(network_post_fn post, bool (*available)(void));
+void network_manager_set_cell_transport(network_post_fn post);
 /* Only a validated application response establishes server reachability. */
-void network_manager_server_result(uint32_t generation, bool authenticated);
+bool network_manager_server_result(uint32_t generation, bool authenticated);
 bool network_manager_server_online(void);

@@ -26,6 +26,9 @@
 #include "runtime_random.h"
 #include "server_session.h"
 #include "wifi_link.h"
+#if CONFIG_CAB_ETHERNET_W5500
+#include "ethernet_link.h"
+#endif
 #if CONFIG_CAB_LOCAL_CONTROL_LAB
 #include "local_http.h"
 #endif
@@ -332,8 +335,6 @@ static void candidate_run(config_setup_candidate_t *candidate, bool persist)
     if(e!=ESP_OK){atomic_store(&setup.frozen,true);failure="portal_stop_failed";goto failed;}
     /* HTTP callbacks have now joined; candidate/result updates have one owner. */
     memset(&setup.probe,0,sizeof setup.probe);setup.wifi=PROVISION_CHECK_PENDING;
-    e=config_store_setup_validate(candidate);
-    if(e!=ESP_OK)goto failed;
     state("candidate_connecting","");led_status_set_provisioning_state(LED_PROVISION_TEST);
     wifi_setup_result_t result={0};
     e=wifi_link_provision_candidate(candidate->ssid,candidate->password,30000,&result);
@@ -407,8 +408,15 @@ static void owner(void *unused)
     (void)unused;setup.startup_error=config_store_setup_snapshot(&setup.saved);
     if(setup.startup_error==ESP_OK&&setup.saved.revision!=setup.startup_revision)
         setup.startup_error=ESP_ERR_INVALID_STATE;
-    if(setup.startup_error==ESP_OK&&setup.saved.wifi_state==CONFIG_WIFI_ABSENT)
-        setup.startup_error=window_enter();
+    bool needs_wifi=setup.saved.wifi_state==CONFIG_WIFI_ABSENT;
+#if CONFIG_CAB_ETHERNET_W5500 && CONFIG_CAB_ERP_GATEWAY
+    /* A genuinely configured wired-only gateway need not enter WiFi maintenance.
+     * Identity alone is insufficient: first setup must remain reachable when
+     * the server credentials are absent. Physical admission is unchanged. */
+    if(setup.saved.identity_ready&&setup.saved.values.origin[0]&&setup.saved.values.site[0]&&
+       setup.saved.values.access_key[0]&&ethernet_link_has_ip())needs_wifi=false;
+#endif
+    if(setup.startup_error==ESP_OK&&needs_wifi)setup.startup_error=window_enter();
     xSemaphoreGive(setup.startup);
     for(;;) {
         command_t command={0};

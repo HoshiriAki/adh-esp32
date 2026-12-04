@@ -1,4 +1,7 @@
 #pragma once
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -38,10 +41,22 @@ esp_err_t wifi_link_provision_candidate(const char *ssid, const char *password,
                                        uint32_t timeout_ms, wifi_setup_result_t *result);
 esp_err_t wifi_link_provision_restore(bool had_credentials);
 
+#if CONFIG_CAB_ETHERNET_W5500
+#include "esp_netif.h"
+/* Interface binding is independent of the active Network Manager route. */
+esp_netif_t *wifi_link_netif(void);
+esp_err_t wifi_link_get_ifname(char *out, size_t capacity);
+esp_err_t wifi_link_make_default(void);
+#endif
 esp_err_t wifi_link_start(void);
 bool wifi_link_get_ip(char *out, size_t size);
 bool wifi_link_has_ip(void);
 uint32_t wifi_link_session(void);
+/* Task-context short boundary shared with Manager promotion. No SDK, callbacks,
+ * event groups or logs while held. session_locked requires this lock. */
+void wifi_link_session_lock(void);
+void wifi_link_session_unlock(void);
+uint32_t wifi_link_session_locked(void);
 void wifi_link_publish_http(void);
 bool wifi_link_rssi(int *rssi);
 /* True after RF start even when disconnected, or when partial-start cleanup

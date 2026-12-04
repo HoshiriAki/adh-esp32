@@ -32,4 +32,5 @@ menu "ESP32-002 cabinet maintenance"
             in default NVS. Disable persistent host UART logging.
             Production requires a separately reviewed label/QR/secure-injection
             handoff; this prototype option is not a manufacturing credential plan.
+    rsource "Kconfig.ethernet"
 endmenu
