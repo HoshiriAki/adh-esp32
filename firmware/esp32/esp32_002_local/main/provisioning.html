@@ -97,13 +97,19 @@ h1{
 .stepper li[aria-current="step"] .step-number,.stepper li.is-complete .step-number{background:var(--accent);color:#fff}
 .stepper li[aria-current="step"] .step-number{transform:scale(1.04)}
 .stepper li[aria-current="step"] .step-copy strong,.stepper li.is-complete .step-copy strong{color:var(--ink)}
-.wizard-stage{display:grid;min-width:0;align-items:start}
+.wizard-stage{position:relative;isolation:isolate;display:grid;min-width:0;align-items:start}
 .wizard-stage>.step-panel{grid-area:1 / 1;min-width:0;width:100%}
 .step-panel{
   margin:0;padding:clamp(23px,4vw,34px);border:1px solid #e8e8ed;border-radius:22px;
   background:var(--panel);box-shadow:var(--shadow);transform-origin:50% 20%;backface-visibility:hidden
 }
 .step-panel[hidden]{display:none}
+.step-panel.is-resizing{
+  display:flex;flex-direction:column;overflow:hidden;
+  transition:height 340ms var(--ease-apple)
+}
+.step-panel.is-resizing>*{flex:0 0 auto}
+.step-panel.is-resizing>.wizard-actions{margin-top:auto;padding-top:45px}
 .step-panel.is-leaving-forward,.step-panel.is-leaving-backward,.step-panel.is-entering-forward,.step-panel.is-entering-backward{pointer-events:none}
 .step-panel.is-leaving-forward{animation:step-leave-forward 240ms cubic-bezier(.4,0,1,1) both}
 .step-panel.is-leaving-backward{animation:step-leave-backward 240ms cubic-bezier(.4,0,1,1) both}
@@ -514,6 +520,7 @@ Error layer: —</pre>
     if(!outgoing||!incoming)return;
     const forward=step>previousStep;
     const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const outgoingHeight=outgoing.getBoundingClientRect().height;
     currentStep=step;
     transitionBusy=!reducedMotion;
     indicators.forEach(item=>{
@@ -531,6 +538,33 @@ Error layer: —</pre>
       outgoing.setAttribute('inert','');
       outgoing.setAttribute('aria-hidden','true');
     }else{
+      /* Remove the outgoing panel from grid sizing, then animate the incoming
+       * card's own height. Its action row uses an auto top margin, so the
+       * Back/Continue controls travel with the card instead of jumping. */
+      outgoing.style.position='absolute';
+      outgoing.style.inset='0 auto auto 0';
+      outgoing.style.width='100%';
+      outgoing.style.zIndex='0';
+      incoming.style.position='relative';
+      incoming.style.zIndex='1';
+      incoming.classList.add('is-resizing');
+      incoming.style.height='auto';
+      const incomingHeight=incoming.getBoundingClientRect().height;
+      incoming.style.height=outgoingHeight+'px';
+      void incoming.offsetHeight;
+      if(Math.abs(incomingHeight-outgoingHeight)<1){
+        incoming.style.height='';
+        incoming.classList.remove('is-resizing');
+      }else{
+        const finishHeight=event=>{
+          if(event.target!==incoming||event.propertyName!=='height')return;
+          incoming.removeEventListener('transitionend',finishHeight);
+          incoming.style.height='';
+          incoming.classList.remove('is-resizing');
+        };
+        incoming.addEventListener('transitionend',finishHeight);
+        requestAnimationFrame(()=>{incoming.style.height=incomingHeight+'px';});
+      }
       outgoing.setAttribute('inert','');
       outgoing.setAttribute('aria-hidden','true');
       outgoing.classList.add(forward?'is-leaving-forward':'is-leaving-backward');
@@ -540,7 +574,13 @@ Error layer: —</pre>
         incoming.removeEventListener('animationend',finish);
         outgoing.hidden=true;
         outgoing.classList.remove('is-leaving-forward','is-leaving-backward');
+        outgoing.style.position='';
+        outgoing.style.inset='';
+        outgoing.style.width='';
+        outgoing.style.zIndex='';
         incoming.classList.remove('is-entering-forward','is-entering-backward');
+        incoming.style.position='';
+        incoming.style.zIndex='';
         transitionBusy=false;
       };
       incoming.addEventListener('animationend',finish);
