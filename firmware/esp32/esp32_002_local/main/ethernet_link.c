@@ -313,12 +313,11 @@ fail:
     return err;
 }
 
-uint32_t ethernet_link_session(void)
+void ethernet_link_session_lock(void) { portENTER_CRITICAL(&state_lock); }
+void ethernet_link_session_unlock(void) { portEXIT_CRITICAL(&state_lock); }
+uint32_t ethernet_link_session_locked(void)
 {
-    portENTER_CRITICAL(&state_lock);
-    uint32_t result = accepting && link_up && ready && !exhausted ? generation : 0;
-    portEXIT_CRITICAL(&state_lock);
-    return result;
+    return accepting && link_up && ready && !exhausted ? generation : 0;
 }
 bool ethernet_link_has_ip(void) { return ethernet_link_session() != 0; }
 esp_netif_t *ethernet_link_netif(void) { return netif; }
@@ -336,7 +335,9 @@ esp_err_t ethernet_link_make_default(void)
 esp_err_t ethernet_link_start(void) { return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t ethernet_link_stop(void) { return ESP_OK; }
 bool ethernet_link_has_ip(void) { return false; }
-uint32_t ethernet_link_session(void) { return 0; }
+void ethernet_link_session_lock(void) {}
+void ethernet_link_session_unlock(void) {}
+uint32_t ethernet_link_session_locked(void) { return 0; }
 esp_netif_t *ethernet_link_netif(void) { return NULL; }
 esp_err_t ethernet_link_get_ifname(char *out, size_t capacity)
 {
@@ -345,3 +346,12 @@ esp_err_t ethernet_link_get_ifname(char *out, size_t capacity)
 }
 esp_err_t ethernet_link_make_default(void) { return ESP_ERR_NOT_SUPPORTED; }
 #endif
+
+
+uint32_t ethernet_link_session(void)
+{
+    ethernet_link_session_lock();
+    uint32_t epoch = ethernet_link_session_locked();
+    ethernet_link_session_unlock();
+    return epoch;
+}

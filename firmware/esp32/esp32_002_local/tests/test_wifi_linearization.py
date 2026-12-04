@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Deterministic real WiFi event/Manager commit ordering; external immutable evidence."""
-import argparse,datetime,hashlib,json,os,shlex,subprocess
+import argparse,datetime,hashlib,json,os,shlex,subprocess,sys
 from pathlib import Path
 P=Path(__file__).resolve().parents[1]
-a=argparse.ArgumentParser();a.add_argument('--output-dir',type=Path,required=True);a.add_argument('--baseline',help='Read only WiFi/Manager implementation from this git revision for RED');a=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument('--output-dir',type=Path,required=True);a.add_argument('--baseline',help='Read only WiFi/Manager implementation from this git revision for RED');a.add_argument('--ethernet-baseline',help='Use the baseline Manager and run the Ethernet CAS regression');a=a.parse_args()
 out=a.output_dir/('run-'+datetime.datetime.now().strftime('%Y%m%dT%H%M%S-%f'));out.mkdir(parents=True)
 s=out/'source';hashes={}
 files=list((P/'main').glob('*.[ch]'))+list((P/'tests').glob('test_*session.c'))+[P/'tests/test_wifi_linearization.c',P/'tests/test_wifi_linearization.py',P/'tests/test_provision_wifi_stubs.h']
 files += [p for f in ('network_stubs','ethernet_session_stubs') for p in (P/'tests'/f).rglob('*') if p.is_file()]
 for p in files:
  r=p.relative_to(P);t=s/r;t.parent.mkdir(parents=True,exist_ok=True);t.write_bytes(p.read_bytes());hashes[str(r)]=hashlib.sha256(p.read_bytes()).hexdigest()
+if a.ethernet_baseline:
+ (s/'main/network_manager.c').write_bytes(subprocess.check_output(['git','show',a.ethernet_baseline+':firmware/esp32/esp32_002_local/main/network_manager.c'],cwd=P))
 if a.baseline:
  for n in ('wifi_link.c','wifi_link.h','network_manager.c','network_manager.h'):
   data=subprocess.check_output(['git',*(['--git-dir='+os.environ['BASELINE_GIT_DIR']] if os.environ.get('BASELINE_GIT_DIR') else []),'show',a.baseline+':firmware/esp32/esp32_002_local/main/'+n],cwd=P)
@@ -36,10 +38,39 @@ for n in ('esp_event.h','esp_log.h','esp_netif.h','esp_wifi.h','freertos/FreeRTO
 #endif
 #include "wifi_link.c"
 #include <assert.h>
-static int depth;
-void test_lock_enter(void) {assert(!depth);depth=1;}
-void test_lock_exit(void) {assert(depth==1);depth=0;}
-void test_assert_unlocked(void) {assert(!depth);}
+#include <errno.h>
+#include <pthread.h>
+
+static pthread_mutex_t session_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t schedule_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t event_progress = PTHREAD_COND_INITIALIZER;
+static pthread_t event_thread;
+static _Thread_local bool depth, scheduled_event;
+static bool event_contended, event_finished;
+static unsigned scheduled_kind;
+
+void test_lock_enter(void)
+{
+    assert(!depth);
+    if (scheduled_event) {
+        int rc = pthread_mutex_trylock(&session_lock);
+        if (rc == EBUSY) {
+            assert(!pthread_mutex_lock(&schedule_lock));
+            event_contended = true;
+            assert(!pthread_cond_signal(&event_progress));
+            assert(!pthread_mutex_unlock(&schedule_lock));
+            assert(!pthread_mutex_lock(&session_lock));
+        } else assert(!rc);
+    } else assert(!pthread_mutex_lock(&session_lock));
+    depth = true;
+}
+void test_lock_exit(void)
+{
+    assert(depth);
+    depth = false;
+    assert(!pthread_mutex_unlock(&session_lock));
+}
+void test_assert_unlocked(void) { assert(!depth); }
 static struct {uint32_t bits;} group;
 esp_event_base_t WIFI_EVENT="wifi",IP_EVENT="ip";
 void *test_sta_pointer(void);
@@ -47,11 +78,44 @@ void test_wifi_init(void) {events=(EventGroupHandle_t)&group;sta=test_sta_pointe
 void test_wifi_event(unsigned kind) {
  assert(!depth);
  ip_event_got_ip_t ip={.esp_netif=sta};
- ip.ip_info.ip.addr=++group.bits+0xc0a80100;
+ static uint32_t ip_sequence;
+ ip.ip_info.ip.addr=++ip_sequence+0xc0a80100;
  if(kind==0)wifi_event(NULL,IP_EVENT,IP_EVENT_STA_LOST_IP,NULL);
  else if(kind==1)wifi_event(NULL,WIFI_EVENT,WIFI_EVENT_STA_DISCONNECTED,NULL);
  else wifi_event(NULL,IP_EVENT,IP_EVENT_STA_GOT_IP,&ip);
 }
+/* Return only when the real event reaches the held mux or finishes with
+ * an uncontended mux. The latter reproduces the old CAS/publication gap. */
+static void *publish_event(void *unused)
+{
+    (void)unused;
+    scheduled_event = true;
+    test_wifi_event(scheduled_kind);
+    assert(!pthread_mutex_lock(&schedule_lock));
+    event_finished = true;
+    assert(!pthread_cond_signal(&event_progress));
+    assert(!pthread_mutex_unlock(&schedule_lock));
+    return NULL;
+}
+bool test_start_wifi_event(unsigned kind)
+{
+    assert(!pthread_mutex_lock(&schedule_lock));
+    event_contended = event_finished = false;
+    scheduled_kind = kind;
+    assert(!pthread_create(&event_thread, NULL, publish_event, NULL));
+    while (!event_contended && !event_finished)
+        assert(!pthread_cond_wait(&event_progress, &schedule_lock));
+    assert(event_contended != event_finished);
+    bool contended = event_contended;
+    assert(!pthread_mutex_unlock(&schedule_lock));
+    return contended;
+}
+void test_join_wifi_event(void)
+{
+    assert(!depth);
+    assert(!pthread_join(event_thread, NULL));
+}
+
 EventBits_t xEventGroupClearBits(EventGroupHandle_t g,EventBits_t b) {assert(!depth);uint32_t old=g->bits;g->bits&=~b;return old;}
 EventBits_t xEventGroupSetBits(EventGroupHandle_t g,EventBits_t b) {assert(!depth);return g->bits|=b;}
 EventBits_t xEventGroupGetBits(EventGroupHandle_t g) {assert(!depth);return g->bits;}
@@ -59,10 +123,26 @@ esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *p) {assert(!depth);memset(p
 esp_err_t esp_netif_get_ip_info(esp_netif_t *n,esp_netif_ip_info_t *p) {(void)n;(void)p;assert(!depth);return ESP_FAIL;}
 void led_status_post(int p) {(void)p;assert(!depth);}
 ''')
-cmd=[os.environ.get('CC','gcc'),*shlex.split(os.environ.get('CFLAGS','')),'-std=c11','-D_POSIX_C_SOURCE=200809L','-Wall','-Wextra','-Werror','-DML307_HOST_TEST','-DWIFI_LINK_LINEARIZATION_TEST=1','-DCONFIG_CAB_ETHERNET_W5500=1','-DCONFIG_CAB_ERP_GATEWAY=1','-ffunction-sections','-fdata-sections','-Itests/ethernet_session_stubs','-Itests/network_stubs','-Imain','-Icjson','-Iwifi','tests/test_wifi_linearization.c','wifi/adapter.c','main/network_manager.c','main/server_session.c','main/erp_gateway.c','main/ml307_at.c','main/ml307_socket.c','main/telemetry.c','cjson/cJSON.c','-lm','-Wl,--gc-sections','-o',str((out/'wifi-linearization').resolve())]
+# Instrument only the Manager's successful strong CAS. Keep the seam outside
+# production and use the same splice on the baseline and the fixed source.
+(w/'manager.c').write_text('''#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+void test_manager_cas_committed(void);
+static bool test_manager_cas(_Atomic uint32_t *value, uint32_t *expected, uint32_t next)
+{
+    if (!atomic_compare_exchange_strong(value, expected, next)) return false;
+    test_manager_cas_committed();
+    return true;
+}
+#undef atomic_compare_exchange_strong
+#define atomic_compare_exchange_strong test_manager_cas
+#include "../main/network_manager.c"
+''')
+cmd=[os.environ.get('CC','gcc'),*shlex.split(os.environ.get('CFLAGS','')),'-std=c11','-D_POSIX_C_SOURCE=200809L','-Wall','-Wextra','-Werror','-DML307_HOST_TEST','-DWIFI_LINK_LINEARIZATION_TEST=1','-DCONFIG_CAB_ETHERNET_W5500=1','-DCONFIG_CAB_ERP_GATEWAY=1','-ffunction-sections','-fdata-sections','-Itests/ethernet_session_stubs','-Itests/network_stubs','-Imain','-Icjson','-Iwifi','tests/test_wifi_linearization.c','wifi/adapter.c','wifi/manager.c','main/server_session.c','main/erp_gateway.c','main/ml307_at.c','main/ml307_socket.c','main/telemetry.c','cjson/cJSON.c','-lm','-pthread','-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections','-o',str((out/'wifi-linearization').resolve())]
 codes=[]
 with (out/'commands.log').open('w') as log:
- runs=[[str((out/'wifi-linearization').resolve()),str(i)] for i in range(3)] if a.baseline else [[str((out/'wifi-linearization').resolve())]]
+ runs=[[str((out/'wifi-linearization').resolve()),str(i)] for i in range(3)] if a.baseline else [[str((out/'wifi-linearization').resolve()), 'ethernet-race']] if a.ethernet_baseline else [[str((out/'wifi-linearization').resolve())]]
  for i,c in enumerate([cmd,*runs]):
   print('COMMAND '+shlex.join(c),file=log,flush=True)
   r=subprocess.run(c,cwd=s,stdout=log,stderr=subprocess.STDOUT);codes.append(r.returncode);print('EXIT '+str(r.returncode),file=log,flush=True)
@@ -70,6 +150,6 @@ with (out/'commands.log').open('w') as log:
 for p in s.rglob('*'):
  if p.is_file():hashes[str(p.relative_to(s))]=hashlib.sha256(p.read_bytes()).hexdigest()
 (out/'source-sha256.json').write_text(json.dumps(hashes,indent=2)+'\n')
-result={'phase':'DIRTY iteration, not final HEAD qualification','baseline_implementation_revision':a.baseline,'output':str(out),'exits':codes,'CFLAGS':os.environ.get('CFLAGS',''),'log_sha256':hashlib.sha256((out/'commands.log').read_bytes()).hexdigest()}
+result={'phase':'DIRTY iteration, not final HEAD qualification','baseline_implementation_revision':a.baseline or a.ethernet_baseline,'output':str(out),'exits':codes,'CFLAGS':os.environ.get('CFLAGS',''),'log_sha256':hashlib.sha256((out/'commands.log').read_bytes()).hexdigest()}
 (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2));print((out/'commands.log').read_text())
 raise SystemExit(int(any(codes)))

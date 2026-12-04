@@ -357,8 +357,14 @@ esp_err_t server_session_tick(bool online, bool qualified, bool busy)
             device_id, model, hw_rev, boot_id, NULL, &p);
         if (e == ESP_OK && candidate.ready && ethernet_candidate_current(&p) &&
             network_manager_confirm_ethernet_recovery(p.base_generation, p.link_epoch)) {
+            /* A link loss after commit can revoke the candidate before adoption. */
+            if (!network_manager_is_current(candidate.epoch)) return ESP_ERR_INVALID_STATE;
             active = candidate;
             network_manager_server_result(active.epoch, true);
+            if (!network_manager_server_online()) {
+                active.ready = false;
+                return ESP_ERR_INVALID_STATE;
+            }
             const char event[] = "{\"phase\":\"ethernet_report_ack\",\"serverOnline\":true}";
             esp_err_t staged = event_journal_submit(RUNTIME_EVENT_SESSION, event, sizeof event - 1, esp_timer_get_time()/1000);
             if (staged != ESP_OK) ESP_LOGW("session", "event staging failed: %d", staged);

@@ -29,6 +29,9 @@ static char candidate_nonce[33], candidate_request[33];
 enum { NONE, HELLO_TIMEOUT, REPORT_TIMEOUT, HELLO_BAD_ACK, REPORT_BAD_ACK,
        HELLO_EPOCH, REPORT_EPOCH, REPORT_DROP, REPORT_GENERATION };
 uint32_t ethernet_link_session(void) { return eth; }
+uint32_t ethernet_link_session_locked(void) { return eth; }
+void ethernet_link_session_lock(void) {}
+void ethernet_link_session_unlock(void) {}
 esp_err_t ethernet_link_make_default(void)
 {
     ++default_eth;

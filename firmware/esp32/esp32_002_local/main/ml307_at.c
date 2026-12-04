@@ -237,7 +237,7 @@ static void publish_candidate(bool ready)
 {
     bool previous=atomic_exchange(&candidate,ready);
     if(ready)atomic_store(&measured_ms,(unsigned)(esp_timer_get_time()/1000));
-    if(previous && !ready && network_manager_transport()==NETWORK_CELLULAR)network_manager_invalidate();
+    if(previous && !ready)network_manager_cellular_lost();
 }
 static ml307_socket_t socket_core;
 static int64_t clock_sample;

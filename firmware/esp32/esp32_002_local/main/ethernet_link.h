@@ -16,6 +16,11 @@ bool ethernet_link_has_ip(void);
  * epoch, including stop/start; exhaustion fails closed until reboot. Not an
  * authenticated server session. */
 uint32_t ethernet_link_session(void);
+/* Pin the epoch through a local Manager commit. When both are needed, take
+ * the Wi-Fi session mux first. Link callbacks only take the Ethernet lock. */
+void ethernet_link_session_lock(void);
+uint32_t ethernet_link_session_locked(void);
+void ethernet_link_session_unlock(void);
 /* Borrowed pointer: owner must not stop while using it. Only network manager
  * may promote the route. Merely obtaining DHCP never promotes Ethernet. */
 esp_netif_t *ethernet_link_netif(void);

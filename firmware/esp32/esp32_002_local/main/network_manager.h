@@ -29,6 +29,8 @@ void network_manager_invalidate(void);
 /* WifiLink calls under its session mux after publishing epoch/validity changes.
  * Atomic-only; must never invoke availability callbacks or acquire that mux. */
 void network_manager_wifi_changed_locked(void);
+/* Called by the modem after loss; revoke only a still-selected Cellular route. */
+void network_manager_cellular_lost(void);
 uint32_t network_manager_generation(void);
 bool network_manager_is_current(uint32_t generation);
 network_transport_t network_manager_transport(void);

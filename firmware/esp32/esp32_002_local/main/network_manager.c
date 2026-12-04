@@ -97,20 +97,38 @@ void network_manager_wifi_changed_locked(void)
     if (current != NETWORK_CELLULAR && current != NETWORK_ETHERNET)
         invalidate_local(); /* local atomics only; caller already holds mux */
 }
+void network_manager_cellular_lost(void)
+{
+    wifi_link_session_lock();
+    if (network_manager_transport() == NETWORK_CELLULAR) invalidate_local();
+    wifi_link_session_unlock();
+}
+
+static bool wifi_epoch_current_locked(void)
+{
+    return wifi_epoch && wifi_link_session_locked() == wifi_epoch;
+}
+
 uint32_t network_manager_generation(void) { return atomic_load(&generation); }
 bool network_manager_is_current(uint32_t epoch)
 {
-    if (!epoch || epoch != network_manager_generation()) return false;
+    if (!epoch) return false;
+    wifi_link_session_lock();
     network_transport_t active_route = network_manager_transport();
-    if (active_route == NETWORK_WIFI) { uint32_t wifi = wifi_link_session(); return wifi && wifi == wifi_epoch; }
-    if (active_route == NETWORK_ETHERNET) return ethernet_epoch && ethernet_epoch == ethernet_epoch_now();
-    return active_route == NETWORK_CELLULAR && cell_available && cell_available();
+    bool current = epoch == network_manager_generation();
+    if (current && active_route == NETWORK_WIFI) current = wifi_epoch_current_locked();
+    if (current && active_route == NETWORK_ETHERNET)
+        current = ethernet_epoch && ethernet_epoch == ethernet_epoch_now();
+    wifi_link_session_unlock();
+    if (active_route == NETWORK_CELLULAR)
+        return current && cell_available && cell_available() && epoch == network_manager_generation();
+    return current && active_route != NETWORK_NONE;
 }
 network_transport_t network_manager_transport(void) { return (network_transport_t)atomic_load(&route); }
-static void route_event(network_transport_t next)
+static void route_event(network_transport_t next, uint32_t committed_generation)
 {
     char body[96];
-    int n = snprintf(body, sizeof body, "{\"candidate\":%u,\"generation\":%lu,\"serverOnline\":false}", next, (unsigned long)network_manager_generation());
+    int n = snprintf(body, sizeof body, "{\"candidate\":%u,\"generation\":%lu,\"serverOnline\":false}", next, (unsigned long)committed_generation);
     esp_err_t e = event_journal_submit(RUNTIME_EVENT_NETWORK, body, (size_t)n, esp_timer_get_time()/1000);
     if (e != ESP_OK) ESP_LOGW("network", "event staging failed: %d", e);
 }
@@ -126,26 +144,45 @@ void network_manager_defer_ethernet_recovery(void)
 bool network_manager_confirm_ethernet_recovery(uint32_t base, uint32_t link_epoch)
 {
 #if CONFIG_CAB_ETHERNET_W5500
-    if (!base || base == UINT32_MAX || !network_manager_is_current(base) ||
-        !link_epoch || link_epoch != ethernet_epoch_now()) return false;
+    network_transport_t active_route = network_manager_transport();
+    if (!base || base == UINT32_MAX || (active_route != NETWORK_WIFI && active_route != NETWORK_CELLULAR) ||
+        !network_manager_is_current(base) || !link_epoch || link_epoch != ethernet_epoch_now()) return false;
     /* Cellular is not a native netif: save the actual default, not route enum.
      * Native IDF cannot restore NULL, so do not start a swap without a target. */
     esp_netif_t *previous = esp_netif_get_default_netif();
     if (!previous || !native_default(NETWORK_ETHERNET)) return false;
-    /* Default/DNS selection runs on tcpip and can overlap a link event. */
-    uint32_t expected = base;
-    if (link_epoch != ethernet_epoch_now() || !network_manager_is_current(base) ||
-        !atomic_compare_exchange_strong(&generation, &expected, base + 1)) {
+    bool cell_ready = active_route == NETWORK_CELLULAR && cell_available && cell_available();
+
+    /* The worker owns promotion. Wi-Fi/Cellular invalidation shares this mux;
+     * the Ethernet driver holds only its own state lock in link/IP callbacks.
+     * Keep that lock through publication so its epoch cannot change after validation. */
+    bool committed = false;
+    const uint32_t next = base + 1;
+    wifi_link_session_lock();
+    if (network_manager_transport() == active_route &&
+        (active_route == NETWORK_WIFI ? wifi_epoch_current_locked() : cell_ready)) {
+        ethernet_link_session_lock();
+        uint32_t expected = base;
+        if (link_epoch == ethernet_link_session_locked() &&
+            atomic_compare_exchange_strong(&generation, &expected, next)) {
+            atomic_store(&authenticated_epoch, 0);
+            ethernet_epoch = link_epoch;
+            atomic_store(&route, NETWORK_ETHERNET);
+            atomic_store(&state, NETWORK_ETHERNET_ONLINE);
+            ethernet_failures = 0;
+            ethernet_retry_at = 0;
+            committed = true;
+        }
+        ethernet_link_session_unlock();
+    }
+    wifi_link_session_unlock();
+
+    if (!committed) {
         esp_err_t error = esp_netif_set_default_netif(previous);
         if (error != ESP_OK) ESP_LOGW("network", "default restore failed: %d", error);
         return false;
     }
-    atomic_store(&authenticated_epoch, 0);
-    ethernet_epoch = link_epoch;
-    atomic_store(&route, NETWORK_ETHERNET);
-    atomic_store(&state, NETWORK_ETHERNET_ONLINE);
-    ethernet_failures = 0; ethernet_retry_at = 0;
-    route_event(NETWORK_ETHERNET);
+    route_event(NETWORK_ETHERNET, next);
     return true;
 #else
     (void)base; (void)link_epoch;
@@ -217,16 +254,21 @@ void network_manager_refresh(void)
     if (current == NETWORK_CELLULAR && cell && wifi && esp_timer_get_time() >= wifi_probe_at)
         atomic_store(&state, NETWORK_RECOVERING);
     if (!wifi && next == NETWORK_NONE) atomic_store(&state, cell_post ? NETWORK_CELLULAR_CONNECTING : NETWORK_UNAVAILABLE);
-    if ((next == NETWORK_WIFI && wifi_epoch != wifi) ||
-        (next == NETWORK_ETHERNET && ethernet_epoch != eth) || next != current) {
-        network_manager_invalidate();
-        wifi_epoch = wifi; ethernet_epoch = eth;
+    bool replace = (next == NETWORK_WIFI && wifi_epoch != wifi) ||
+        (next == NETWORK_ETHERNET && ethernet_epoch != eth) || next != current;
+    uint32_t committed_generation = 0;
+    wifi_link_session_lock();
+    wifi_epoch = wifi;
+    if (replace) {
+        invalidate_local();
+        ethernet_epoch = eth;
         atomic_store(&route, next);
         atomic_store(&state, next == NETWORK_ETHERNET ? NETWORK_ETHERNET_ONLINE :
             next == NETWORK_WIFI ? NETWORK_WIFI_ONLINE : next == NETWORK_CELLULAR ? NETWORK_CELLULAR_ONLINE : NETWORK_UNAVAILABLE);
-        route_event(next);
+        committed_generation = network_manager_generation();
     }
-    wifi_epoch = wifi;
+    wifi_link_session_unlock();
+    if (replace) route_event(next, committed_generation);
 }
 void network_manager_server_result(uint32_t epoch, bool authenticated)
 {

@@ -17,6 +17,9 @@ void wifi_link_session_lock(void) {}
 void wifi_link_session_unlock(void) {}
 uint32_t wifi_link_session_locked(void) { return fake_wifi; }
 uint32_t ethernet_link_session(void) { return fake_eth; }
+uint32_t ethernet_link_session_locked(void) { return fake_eth; }
+void ethernet_link_session_lock(void) {}
+void ethernet_link_session_unlock(void) {}
 esp_err_t wifi_link_make_default(void) { ++wifi_setter_calls;return ESP_OK; }
 esp_err_t ethernet_link_make_default(void) { ++setter_calls;return ESP_OK; }
 esp_err_t event_journal_submit(uint16_t type,const void *body,size_t len,uint64_t uptime)
@@ -76,6 +79,8 @@ int main(void)
     assert(network_manager_transport()==NETWORK_ETHERNET && network_manager_is_current(UINT32_MAX));
     assert(!network_manager_server_online());
     network_manager_server_result(UINT32_MAX,true);assert(network_manager_server_online());
+    network_manager_cellular_lost();
+    assert(network_manager_generation()==UINT32_MAX && network_manager_server_online());
     calls=setter_calls;
     assert(!network_manager_confirm_ethernet_recovery(UINT32_MAX,9));
     assert(setter_calls==calls && network_manager_generation()==UINT32_MAX && network_manager_server_online());
