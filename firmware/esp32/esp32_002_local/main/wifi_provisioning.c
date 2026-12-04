@@ -168,7 +168,12 @@ static esp_err_t enqueue(action_t action, const config_setup_candidate_t *candid
     command_t command={.action=action};if(candidate)command.candidate=*candidate;
     lock();bool allowed=accepting()&&((action!=VERIFY&&action!=PREVERIFY)||setup.saved.identity_ready);
     if(allowed) allowed=xQueueSend(setup.commands,&command,0)==pdTRUE;
-    if(allowed) { setup.operation++;setup.state="queued";setup.error=""; }
+    if(allowed) {
+        setup.operation++;setup.state="queued";setup.error="";
+        if(action==VERIFY||action==PREVERIFY) {
+            memset(&setup.probe,0,sizeof setup.probe);setup.wifi=PROVISION_CHECK_NOT_RUN;
+        }
+    }
     unlock();wipe(&command,sizeof command);return allowed?ESP_OK:ESP_ERR_INVALID_STATE;
 }
 static esp_err_t submit(void *c,const config_setup_candidate_t *v) { (void)c;return v?enqueue(VERIFY,v):ESP_ERR_INVALID_ARG; }
@@ -241,10 +246,10 @@ static esp_err_t credentials(void)
 /* Provisioning owner holds the existing ADH maintenance lease. */
 static void sample_adh(void)
 {
+    setup.next_adh_probe_ms=now_ms()+3000;
     if(!setup.bus_held)return;
     adh_local_maintenance_probe();
     lock();setup.adh_sampled=true;unlock();
-    setup.next_adh_probe_ms=now_ms()+3000;
 }
 static esp_err_t window_enter(void)
 {

@@ -65,6 +65,9 @@ void erp_worker_request_quiesce(bool value) { if(!value&&setup.lease_held){asser
 bool erp_worker_is_quiescent(void) { assert(paused);if(ms>=quiescent_at){event("boundary");return true;}return false; }
 esp_err_t erp_worker_pending_receipt(bool *out) { event("receipt");ms+=receipt_delay;if(receipt_drift)epoch++;*out=pending;return receipt_error; }
 esp_err_t adh_local_maintenance_acquire(void) { assert(paused&&ms>=quiescent_at);assert(!held);held=true;maintenance_owner=owner_identity;event("acquire");return ESP_OK; }
+void adh_local_maintenance_probe(void) { assert(held&&maintenance_owner==owner_identity); }
+void adh_local_status(adh_local_status_t *out) { *out=(adh_local_status_t){.online=true,.qualified=true,.fw_version=0x039f,.capability=0x0001}; }
+void ml307_at_status(ml307_status_t *out) { *out=(ml307_status_t){.state=ML307_REGISTERED,.rssi=14,.pdp_state=ML307_PDP_READY,.registered=true,.attached=true};strcpy(out->ipv4,"10.64.12.8"); }
 void adh_local_maintenance_release(void) { assert(held&&maintenance_owner==owner_identity);held=false;event("release"); }
 void network_manager_invalidate(void) { event("invalidate"); }
 void led_status_set_provisioning_state(led_provision_t v) { (void)v; }
@@ -203,4 +206,26 @@ static void test_lease_security(void) {
     reset();snapshot.wifi_state=CONFIG_WIFI_ABSENT;inject_action=3;owner_running=true;if(!setjmp(escape))owner(NULL);owner_running=false;assert(portal_starts==1&&restores==1&&!restored_credentials&&!setup.active&&!lease&&ends==1&&!commits&&!probes&&!held&&!paused);
     reset();clean();assert(wifi_provisioning_start(true,0)==ESP_ERR_INVALID_STATE);assert(!allocations&&!setup.commands);
 }
-int main(void) { test_firstauto();test_callback();test_validation();test_receipt_and_commit();test_leave_and_failures();test_additional_boundaries();test_lease_security();clean();puts("PASS real provisioning controller: auto/callback/secrets/quiesce/6-layer/epoch/deadline/receipt/CAS/reboot/cleanup");puts("PASS startup revision binding + lease held through restore/getter-CAS attacks/HTTP resume; success+uncertain retain lease; rescan deadline never reopens AP");return 0; }
+static void test_preverify(void) {
+    reset();enter();wifi_provisioning_activate();
+    config_setup_candidate_t c=candidate();
+    assert(preverify(NULL,&c)==ESP_OK);
+    command_t q={0};assert(xQueueReceive(setup.commands,&q,0)&&q.action==PREVERIFY);
+    candidate_run(&q.candidate,false);zeroed(&q.candidate,sizeof q.candidate);
+    assert(!commits&&probes==1&&portal_starts==2&&held&&paused);
+    assert(!strcmp(setup.state,"verified")&&setup.operation==1);
+    char json[4096];assert(status_json(NULL,json,sizeof json)==ESP_OK);
+    assert(strstr(json,"\"csq\":14")&&strstr(json,"\"fw_version\":927")&&strstr(json,"10.64.12.8"));
+    assert(!strstr(json,"NEW_WIFI_SECRET")&&!strstr(json,"NEW_ACCESS_SECRET"));
+    assert(submit(NULL,&c)==ESP_OK);
+    assert(xQueueReceive(setup.commands,&q,0)&&q.action==VERIFY);
+    static config_setup_candidate_t final;
+    final=q.candidate;wipe(&q,sizeof q);
+    if(!setjmp(escape))candidate_verify(&final);
+    assert(commits==1&&probes==2&&setup.committed_revision==8);
+    assert(!strcmp(setup.state,"saved_rebooting")&&held&&paused&&lease);
+    assert(!accepting());zeroed(&final,sizeof final);
+    reset();enter();probe_result.auth=PROVISION_CHECK_FAIL;c=candidate();
+    candidate_run(&c,false);assert(!commits&&!strcmp(setup.state,"failed"));
+}
+int main(void) { test_preverify();test_firstauto();test_callback();test_validation();test_receipt_and_commit();test_leave_and_failures();test_additional_boundaries();test_lease_security();clean();puts("PASS real provisioning controller: auto/callback/secrets/quiesce/6-layer/epoch/deadline/receipt/CAS/reboot/cleanup");puts("PASS startup revision binding + lease held through restore/getter-CAS attacks/HTTP resume; success+uncertain retain lease; rescan deadline never reopens AP");return 0; }

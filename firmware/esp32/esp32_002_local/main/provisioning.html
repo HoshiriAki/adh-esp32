@@ -386,15 +386,38 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
     developerBoard:'M15.25 2C15.6297 2 15.9435 2.28215 15.9932 2.64823L16 2.75L16.0005 5.07512C17.4697 5.37357 18.6269 6.53092 18.925 8.00018L21.25 8C21.6642 8 22 8.33579 22 8.75C22 9.1297 21.7178 9.44349 21.3518 9.49315L21.25 9.5H19V11.25H21.25C21.6297 11.25 21.9435 11.5322 21.9932 11.8982L22 12C22 12.3797 21.7178 12.6935 21.3518 12.7432L21.25 12.75H19V14.5H21.25C21.6297 14.5 21.9435 14.7822 21.9932 15.1482L22 15.25C22 15.6297 21.7178 15.9435 21.3518 15.9932L21.25 16L18.9248 16.0008C18.6263 17.4696 17.4694 18.6265 16.0005 18.9249L16 21.25C16 21.6642 15.6642 22 15.25 22C14.8703 22 14.5565 21.7178 14.5068 21.3518L14.5 21.25V18.999H12.749L12.75 21.25C12.75 21.6297 12.4678 21.9435 12.1018 21.9932L12 22C11.6203 22 11.3065 21.7178 11.2568 21.3518L11.25 21.25L11.249 18.999H9.5V21.25C9.5 21.6297 9.21785 21.9435 8.85177 21.9932L8.75 22C8.3703 22 8.05651 21.7178 8.00685 21.3518L8 21.25L8.00046 18.9251C6.53088 18.627 5.37329 17.4695 5.07501 16L2.75 16C2.33579 16 2 15.6642 2 15.25C2 14.8703 2.28215 14.5565 2.64823 14.5068L2.75 14.5L5 14.499V12.749L2.75 12.75C2.3703 12.75 2.05651 12.4678 2.00685 12.1018L2 12C2 11.6203 2.28215 11.3065 2.64823 11.2568L2.75 11.25L5 11.249V9.499L2.75 9.5C2.3703 9.5 2.05651 9.21785 2.00685 8.85177L2 8.75C2 8.3703 2.28215 8.0565 2.64823 8.00685L2.75 8L5.07521 7.99904C5.37381 6.53 6.53121 5.37297 8.00046 5.07492L8 2.75C8 2.33579 8.33579 2 8.75 2C9.1297 2 9.44349 2.28215 9.49315 2.64823L9.5 2.75V4.999H11.249L11.25 2.75C11.25 2.3703 11.5322 2.0565 11.8982 2.00685L12 2C12.3797 2 12.6935 2.28215 12.7432 2.64823L12.75 2.75L12.749 4.999H14.5V2.75C14.5 2.40482 14.7332 2.11411 15.0506 2.02679L15.1482 2.00685L15.25 2ZM15.25 6.5H8.75C7.50736 6.5 6.5 7.50736 6.5 8.75V15.25C6.5 16.4926 7.50736 17.5 8.75 17.5H15.25C16.4926 17.5 17.5 16.4926 17.5 15.25V8.75C17.5 7.50736 16.4926 6.5 15.25 6.5ZM12.0049 9.00493C13.6618 9.00493 15.0049 10.3481 15.0049 12.0049C15.0049 13.6618 13.6618 15.0049 12.0049 15.0049C10.3481 15.0049 9.00493 13.6618 9.00493 12.0049C9.00493 10.3481 10.3481 9.00493 12.0049 9.00493Z',
     server:'M9.25 6C8.83579 6 8.5 6.33579 8.5 6.75C8.5 7.16421 8.83579 7.5 9.25 7.5H14.75C15.1642 7.5 15.5 7.16421 15.5 6.75C15.5 6.33579 15.1642 6 14.75 6H9.25ZM8.5 17.75C8.5 17.3358 8.83579 17 9.25 17H14.75C15.1642 17 15.5 17.3358 15.5 17.75C15.5 18.1642 15.1642 18.5 14.75 18.5H9.25C8.83579 18.5 8.5 18.1642 8.5 17.75ZM9.25 14C8.83579 14 8.5 14.3358 8.5 14.75C8.5 15.1642 8.83579 15.5 9.25 15.5H14.75C15.1642 15.5 15.5 15.1642 15.5 14.75C15.5 14.3358 15.1642 14 14.75 14H9.25ZM6 5C6 3.34315 7.34315 2 9 2H15C16.6569 2 18 3.34315 18 5V19C18 20.6569 16.6569 22 15 22H9C7.34315 22 6 20.6569 6 19V5ZM9 3.5C8.17157 3.5 7.5 4.17157 7.5 5V19C7.5 19.8284 8.17157 20.5 9 20.5H15C15.8284 20.5 16.5 19.8284 16.5 19V5C16.5 4.17157 15.8284 3.5 15 3.5H9Z'
   };
-  const iconSvg=name=>`<svg class="ui-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="${ICON_PATHS[name]}" fill="currentColor"/></svg>`;
-  // Fixed-range silhouette + measured-value overlay for live signal strength.
-  const signalIconSvg=(kind,level)=>{
-    const baseName=kind==='wifi'?'wifi1':'cellularData1';
-    const valueName=kind==='wifi'?wifiIcon(level):cellularIcon(level);
-    const valuePath=(Number.isInteger(level)&&level>0)?`<path class="signal-value" d="${ICON_PATHS[valueName]}"/>`:'';
-    return `<svg class="ui-icon signal-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" data-signal-kind="${kind}" data-signal-level="${level===null?'unknown':level}"><path class="signal-base" d="${ICON_PATHS[baseName]}"/>${valuePath}</svg>`;
-  };
-  document.querySelectorAll('[data-icon]').forEach(node=>{node.innerHTML=iconSvg(node.dataset.icon);});
+  const SVG_NS='http://www.w3.org/2000/svg';
+  function svgElement(){
+    const node=document.createElementNS(SVG_NS,'svg');
+    node.setAttribute('class','ui-icon');node.setAttribute('width','24');
+    node.setAttribute('height','24');node.setAttribute('viewBox','0 0 24 24');
+    node.setAttribute('fill','none');node.setAttribute('aria-hidden','true');
+    return node;
+  }
+  function glyph(name,css){
+    const path=document.createElementNS(SVG_NS,'path');
+    path.setAttribute('d',ICON_PATHS[name]);
+    if(css)path.setAttribute('class',css);else path.setAttribute('fill','currentColor');
+    return path;
+  }
+  function iconSvg(name){
+    const node=svgElement();node.append(glyph(name));return node;
+  }
+  // Shared 24px full-scale silhouette + measured-value overlay.
+  function signalIconSvg(kind,level){
+    const node=svgElement();node.classList.add('signal-icon');
+    node.setAttribute('data-signal-kind',kind);
+    node.setAttribute('data-signal-level',level===null?'unknown':String(level));
+    node.append(glyph(kind==='wifi'?'wifi1':'cellularData1','signal-base'));
+    if(Number.isInteger(level)&&level>0)
+      node.append(glyph(kind==='wifi'?wifiIcon(level):cellularIcon(level),'signal-value'));
+    return node;
+  }
+  document.querySelectorAll('[data-icon]').forEach(node=>node.replaceChildren(iconSvg(node.dataset.icon)));
+  function continueButton(button){
+    const label=document.createElement('span');label.textContent='继续';
+    button.replaceChildren(label,iconSvg('arrowRight'));
+  }
 
   const panels=[...document.querySelectorAll('[data-panel]')];
   const bars=[...document.querySelectorAll('[data-bar]')];
@@ -543,13 +566,13 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
       const level=wifiLevel(wifiRssi);
       const card=document.createElement('button');card.disabled=network.auth===0;
       card.type='button';card.className='network-card';card.setAttribute('aria-pressed',String(selectedNetwork?.ssid===network.ssid));
-      const icon=document.createElement('span');icon.className='wifi-symbol';if(level===null||level===0)icon.classList.add('is-muted');icon.innerHTML=signalIconSvg('wifi',level);
+      const icon=document.createElement('span');icon.className='wifi-symbol';if(level===null||level===0)icon.classList.add('is-muted');icon.replaceChildren(signalIconSvg('wifi',level));
       const copy=document.createElement('span');copy.className='network-copy';
       const title=document.createElement('span');title.className='network-name';title.textContent=network.ssid;
       const meta=document.createElement('span');meta.className='network-meta';meta.textContent=securityName(network.auth);
       copy.append(title,meta);
       const side=document.createElement('span');side.className='network-side';side.textContent=wifiLabel(level);
-      const check=document.createElement('span');check.className='selected-check';check.innerHTML=iconSvg('checkmark');
+      const check=document.createElement('span');check.className='selected-check';check.replaceChildren(iconSvg('checkmark'));
       card.append(icon,copy,side,check);
       card.addEventListener('click',()=>selectNetwork(network));
       list.append(card);
@@ -607,7 +630,7 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
     if(new TextEncoder().encode(selectedNetwork.ssid).length>32){alert('SSID 最多为 32 个 UTF-8 字节。');return;}
     $('chosen-ssid').textContent=selectedNetwork.ssid;
     const selectedWifiLevel=wifiLevel(typeof selectedNetwork.rssi==='number'?selectedNetwork.rssi:NaN);
-    $('selected-network-icon').innerHTML=signalIconSvg('wifi',selectedWifiLevel);
+    $('selected-network-icon').replaceChildren(signalIconSvg('wifi',selectedWifiLevel));
     $('selected-network-icon').classList.toggle('is-muted',selectedWifiLevel===null||selectedWifiLevel===0);
     $('chosen-security').textContent=securityName(selectedNetwork.auth)+' · '+wifiLabel(selectedWifiLevel);
     go(2);
@@ -634,7 +657,7 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
     if(origin.length>127)return '服务器地址过长。';
     if(!/^https:\/\/[A-Za-z0-9.-]+$/.test(origin))return '请输入 HTTPS DNS 域名，不包含端口或路径。';
     try{url=new URL(origin);}catch{return '服务器地址格式不正确。';}
-    if(!url.hostname.includes('.')||url.hostname.includes(':')||/^\d+(?:\.\d+){3}$/.test(url.hostname))return '请输入有效的 DNS 域名。';
+    const host=origin.slice(8);if(/^[0-9.]+$/.test(host)||host.split('.').some(x=>!x||x.length>63||x.startsWith('-')||x.endsWith('-')))return '请输入有效的 DNS 域名。';
     if(!/^[A-Za-z0-9-]{1,32}$/.test(site))return '站点 ID 格式不正确。';
     if(!/^[\x21-\x7e]{32,192}$/.test(key))return '设备接入密钥必须为 32–192 位可见 ASCII 字符。';
     return null;
@@ -671,7 +694,7 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
       validationPassed=result.state==='verified'&&allPass(result)&&!result.reboot_required;
       verifiedCandidate=validationPassed?{...input}:null;
       renderChecks(result.checks,validationPassed?'验证通过':'验证失败',result.error||'');
-      button.innerHTML=validationPassed?'<span>继续</span>'+iconSvg('arrowRight'):'重新验证';
+      if(validationPassed)continueButton(button);else button.textContent='重新验证';
     }catch(error){
       validationPassed=false;verifiedCandidate=null;
       renderChecks({},'未确认',error.message);button.textContent='重新验证';
@@ -692,7 +715,7 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
     const span=document.createElement('span');span.className='value-text';span.textContent=text;el.append(span);
   }
   function moduleState(state){
-    const map={0:['未启用','warn'],1:['探测中','pending'],2:['SIM 锁定','bad'],3:['网络注册中','pending'],4:['已注册 · TLS 不可用','warn'],5:['重试中','pending'],6:['已注册','ok']};
+    const map={0:['未启用 / 未启动','warn'],1:['探测中','pending'],2:['SIM 锁定','bad'],3:['网络注册中','pending'],4:['已注册 · TLS 不可用','warn'],5:['重试中','pending'],6:['已注册','ok']};
     return map[state]||['状态未知','warn'];
   }
   function renderDevice(data){
@@ -713,15 +736,15 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
     const dbm=typeof c.rssiDbm==='number'?c.rssiDbm:NaN;
     const raw=typeof c.rssiRaw==='number'?c.rssiRaw:NaN;
     const level=cellularLevel(dbm,raw);
-    $('cell-icon').innerHTML=signalIconSvg('cellular',level);
+    $('cell-icon').replaceChildren(signalIconSvg('cellular',level));
     $('cell-icon').classList.toggle('is-muted',level===null||level===0);
     const signalEl=$('cell-signal');signalEl.replaceChildren();
     const wrap=document.createElement('span');wrap.className='signal-inline'+(level===null||level===0?' is-unavailable':'');
-    wrap.innerHTML=signalIconSvg('cellular',level);
+    wrap.replaceChildren(signalIconSvg('cellular',level));
     const txt=document.createElement('span');txt.className='value-text';
     txt.textContent=cellularLabel(level)+(Number.isFinite(dbm)?` · ${dbm} dBm`:Number.isFinite(raw)?` · CSQ ${raw}`:'');
     wrap.append(txt);signalEl.append(wrap);
-    const ip=[c.ipv4,c.ipv6].filter(Boolean).join(' · ');
+    const ip=c.pdpState==='ready'?[c.ipv4,c.ipv6].filter(Boolean).join(' · '):'';
     setValue('cell-ip',ip||'未获取',ip?'ok':'warn');
     $('detect-state').textContent='读取完成';
   }
@@ -748,7 +771,7 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
       deviceSnapshot=null;$('next4').disabled=true;
       ['adh-link','adh-version','adh-mask','cell-link','cell-signal','cell-ip'].forEach(id=>setValue(id,'未知','warn'));
       $('adh-state-label').textContent='读取失败';$('cell-state-label').textContent='读取失败';
-      $('cell-icon').innerHTML=signalIconSvg('cellular',null);
+      $('cell-icon').replaceChildren(signalIconSvg('cellular',null));
       $('cell-icon').classList.add('is-muted');$('detect-state').textContent='读取失败';
     }finally{deviceReading=false;}
   }
@@ -760,12 +783,12 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
   function refreshFinal(){
     $('final-ssid').textContent=selectedNetwork?.ssid||'—';
     const finalWifiLevel=wifiLevel(typeof selectedNetwork?.rssi==='number'?selectedNetwork.rssi:NaN);
-    $('final-wifi-icon').innerHTML=signalIconSvg('wifi',finalWifiLevel);
+    $('final-wifi-icon').replaceChildren(signalIconSvg('wifi',finalWifiLevel));
     $('final-wifi-icon').classList.toggle('is-muted',finalWifiLevel===null||finalWifiLevel===0);
     $('final-server').textContent=$('server-origin').value.trim()||'—';
     const adh=deviceSnapshot?.adh;
     const cell=deviceSnapshot?.cellular;
-    $('final-device').textContent=`ADH ${adh?.online?'已连接':'未连接'} · 蜂窝 ${cell?.pdpState==='ready'?'就绪':'未就绪'}`;
+    $('final-device').textContent=`ADH ${!adh?.sampled?'未知':adh.online?'已连接':'未连接'} · 蜂窝 ${!cell?.pdpState||cell.pdpState==='unknown'?'未知':cell.pdpState==='ready'?'就绪':'未就绪'}`;
     $('final-ready-text').textContent=validationPassed?'服务器预验证通过 · 保存时重新验证':'需要重新验证';
     $('final-state-dot').className='state-dot '+(validationPassed?'ok':'warn');
     $('final-state-dot').parentElement.classList.toggle('confirmed',validationPassed);
@@ -805,7 +828,7 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
   $('restart').addEventListener('click',()=>location.reload());
 
   setProgress(1);
-  $('cell-icon').innerHTML=signalIconSvg('cellular',null);
+  $('cell-icon').replaceChildren(signalIconSvg('cellular',null));
   $('next1').disabled=true;
   getStatus().then(s=>{
     if(!$('server-origin').value)$('server-origin').value=s.origin||'';
@@ -816,9 +839,28 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
 })();
 </script>
 <!--
-Fluent UI System Icons artwork: Copyright (c) Microsoft Corporation.
-Licensed under the MIT License.
-https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE
+Fluent UI System Icons artwork:
+MIT License
+
+Copyright (c) 2020 Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 -->
 </body>
 </html>

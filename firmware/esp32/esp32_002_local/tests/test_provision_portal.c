@@ -32,7 +32,7 @@ static esp_err_t cancel(void *ctx) { (void)ctx; atomic_fetch_add(&cancelled, 1);
 static esp_err_t rescan(void *ctx) { (void)ctx; atomic_fetch_add(&rescanned, 1); return ESP_OK; }
 int main(int argc, char **argv) {
     if (argc != 3) return 2;
-    provision_portal_ops_t ops = {.status=status, .scan=scan, .submit=submit, .cancel=cancel, .rescan=rescan};
+    provision_portal_ops_t ops = {.status=status, .scan=scan, .submit=submit, .cancel=cancel, .rescan=rescan, .preverify=submit};
     char token[65]; memset(token, 'a', 64); token[64] = 0;
     if (provision_portal_test_ports((unsigned)atoi(argv[1]), (unsigned)atoi(argv[2])) ||
         provision_portal_start("0.0.0.0", token, &ops) != ESP_ERR_INVALID_ARG ||

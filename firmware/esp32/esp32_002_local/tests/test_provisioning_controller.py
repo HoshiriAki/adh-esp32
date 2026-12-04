@@ -16,10 +16,10 @@ assert (CJSON / 'cJSON.c').is_file(), 'Set IDF_PATH to ESP-IDF with real cJSON'
 with tempfile.TemporaryDirectory(prefix='provision-controller-') as tmp:
     root = Path(tmp)
     for name in ('wifi_provisioning.c', 'wifi_provisioning.h', 'config_store.h',
-                 'server_session.h', 'wifi_link.h', 'provision_portal.h'):
+                 'server_session.h', 'wifi_link.h', 'provision_portal.h', 'adh_local.h', 'ml307_at.h', 'ml307_socket.h'):
         shutil.copy2(MAIN / name, root / name)
     shutil.copy2(HERE / 'provisioning_stubs/controller_boundary.h', root)
-    for name in ('esp_err.h', 'adh_local.h', 'erp_worker.h', 'esp_mac.h',
+    for name in ('esp_err.h', 'erp_worker.h', 'esp_mac.h',
                  'esp_netif_sntp.h', 'esp_system.h', 'esp_timer.h',
                  'freertos/FreeRTOS.h', 'freertos/queue.h', 'freertos/semphr.h',
                  'freertos/task.h', 'led_status.h', 'network_manager.h',

@@ -105,7 +105,7 @@ class Portal(unittest.TestCase):
         r = self.req()
         self.code(r, 200)
         self.assertIn(b"script-src 'nonce-" + TOKEN.encode(), r)
-        self.assertIn(b"const token='" + TOKEN.encode() + b"'", r)
+        self.assertIn(b'name="setup-token" content="' + TOKEN.encode() + b'"', r)
         self.assertNotIn(b'{{CSRF}}', r)
         self.assertIn(b'Cache-Control: no-store', r)
         self.assertNotIn(b'Access-Control-Allow', r)
@@ -124,7 +124,7 @@ class Portal(unittest.TestCase):
                 attrs = dict(attrs)
                 if tag == 'form':
                     self.in_form = True
-                elif tag == 'section':
+                elif tag == 'section' and attrs.get('data-panel'):
                     self.current = {'title': '', 'inputs': []}
                     self.sections.append(self.current)
                 elif tag == 'h2':
@@ -151,8 +151,8 @@ class Portal(unittest.TestCase):
         layout.feed(r.split(b'\r\n\r\n', 1)[1].decode())
         self.assertFalse(layout.identity_in_form)
         self.assertEqual(layout.identity_tag, 'pre')
-        self.assertEqual([s['title'] for s in layout.sections], ['1 · WiFi', '2 · 服务器', '3 · 分层验证并保存'])
-        self.assertEqual([s['inputs'] for s in layout.sections], [['ssid', 'password'], ['origin', 'site', 'access_key'], []])
+        self.assertEqual([s['title'] for s in layout.sections], ['选择 Wi-Fi 网络', '输入网络密码', '连接你的服务器', '检查物理设备', '完成设备设置'])
+        self.assertEqual([s['inputs'] for s in layout.sections], [['manual-ssid-input'], ['wifi-password'], ['server-origin', 'site-id', 'access-key'], [], []])
         for path in ['/api/status', '/api/scan']:
             self.code(self.req(path=path), 403)
             r = self.req(path=path, headers={'X-Setup-Token': TOKEN})
@@ -168,6 +168,8 @@ class Portal(unittest.TestCase):
         self.assertNotIn(b'wifi-secret', response)
         self.assertNotIn(b'K' * 32, response)
         self.assertEqual(self.stats()[0], before + 1)
+        self.code(self.post('/api/preverify', self.candidate()), 202)
+        self.code(self.post('/api/preverify', {}), 400)
         self.code(self.post('/api/rescan', {}), 202)
         self.code(self.post('/api/cancel', {}), 202)
         for key in ['device_id', 'hw_rev', 'model', 'revision', 'token']:
