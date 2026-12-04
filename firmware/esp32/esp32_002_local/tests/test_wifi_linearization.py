@@ -10,12 +10,21 @@ files=list((P/'main').glob('*.[ch]'))+list((P/'tests').glob('test_*session.c'))+
 files += [p for f in ('network_stubs','ethernet_session_stubs') for p in (P/'tests'/f).rglob('*') if p.is_file()]
 for p in files:
  r=p.relative_to(P);t=s/r;t.parent.mkdir(parents=True,exist_ok=True);t.write_bytes(p.read_bytes());hashes[str(r)]=hashlib.sha256(p.read_bytes()).hexdigest()
-if a.ethernet_baseline:
- (s/'main/network_manager.c').write_bytes(subprocess.check_output(['git','show',a.ethernet_baseline+':firmware/esp32/esp32_002_local/main/network_manager.c'],cwd=P))
-if a.baseline:
- for n in ('wifi_link.c','wifi_link.h','network_manager.c','network_manager.h'):
-  data=subprocess.check_output(['git',*(['--git-dir='+os.environ['BASELINE_GIT_DIR']] if os.environ.get('BASELINE_GIT_DIR') else []),'show',a.baseline+':firmware/esp32/esp32_002_local/main/'+n],cwd=P)
-  (s/'main'/n).write_bytes(data)
+historical = a.baseline or a.ethernet_baseline
+if historical:
+ # These options replay the earlier Wi-Fi/Ethernet RED fixtures with their
+ # original Manager interface. New Cellular tests run from current sources.
+ original = '61d64ac9a979a142d6ce036a1fe964e87292c0a3570133f01f5a083fd90f3743'
+ def copy_from(revision, files):
+  git = ['git', *(['--git-dir='+os.environ['BASELINE_GIT_DIR']] if os.environ.get('BASELINE_GIT_DIR') else [])]
+  for name in files:
+   (s/name).write_bytes(subprocess.check_output(
+       [*git, 'show', revision+':firmware/esp32/esp32_002_local/'+name], cwd=P))
+ copy_from(original, ('tests/test_wifi_linearization.c','tests/test_network_session.c','main/server_session.c'))
+ names = ['main/network_manager.c','main/network_manager.h']
+ if a.baseline: names += ['main/wifi_link.c','main/wifi_link.h']
+ if a.ethernet_baseline: names += ['main/server_session.c']
+ copy_from(historical, names)
 cj=Path(os.environ.get('CJSON_DIR') or Path(os.environ.get('IDF_PATH',''))/'components/json/cJSON')
 if not (cj/'cJSON.c').is_file(): raise SystemExit('Set CJSON_DIR or IDF_PATH to existing cJSON source')
 for n in ('cJSON.c','cJSON.h'):
@@ -49,9 +58,13 @@ static _Thread_local bool depth, scheduled_event;
 static bool event_contended, event_finished;
 static unsigned scheduled_kind;
 
+void test_before_manager_lock(void);
 void test_lock_enter(void)
 {
     assert(!depth);
+#ifndef PR22_HISTORICAL_FIXTURE
+    if (!scheduled_event) test_before_manager_lock();
+#endif
     if (scheduled_event) {
         int rc = pthread_mutex_trylock(&session_lock);
         if (rc == EBUSY) {
@@ -90,6 +103,12 @@ static void *publish_event(void *unused)
 {
     (void)unused;
     scheduled_event = true;
+#ifndef PR22_HISTORICAL_FIXTURE
+    if (scheduled_kind >= 4) {
+        network_manager_publish_cellular(false);
+        if (scheduled_kind == 5) network_manager_publish_cellular(true);
+    } else
+#endif
     test_wifi_event(scheduled_kind);
     assert(!pthread_mutex_lock(&schedule_lock));
     event_finished = true;
@@ -137,9 +156,24 @@ static bool test_manager_cas(_Atomic uint32_t *value, uint32_t *expected, uint32
 }
 #undef atomic_compare_exchange_strong
 #define atomic_compare_exchange_strong test_manager_cas
+#ifndef PR22_HISTORICAL_FIXTURE
+#define network_manager_server_result manager_server_result_fixture
+#endif
 #include "../main/network_manager.c"
+#ifndef PR22_HISTORICAL_FIXTURE
+#undef network_manager_server_result
+void test_before_server_result(bool authenticated);
+bool network_manager_server_result(uint32_t epoch, bool authenticated)
+{
+    test_before_server_result(authenticated);
+    return manager_server_result_fixture(epoch, authenticated);
+}
+uint64_t test_cell_revision(void) { return cell_revision; }
+uint32_t test_authenticated_epoch(void) { return atomic_load(&authenticated_epoch); }
+#endif
 ''')
 cmd=[os.environ.get('CC','gcc'),*shlex.split(os.environ.get('CFLAGS','')),'-std=c11','-D_POSIX_C_SOURCE=200809L','-Wall','-Wextra','-Werror','-DML307_HOST_TEST','-DWIFI_LINK_LINEARIZATION_TEST=1','-DCONFIG_CAB_ETHERNET_W5500=1','-DCONFIG_CAB_ERP_GATEWAY=1','-ffunction-sections','-fdata-sections','-Itests/ethernet_session_stubs','-Itests/network_stubs','-Imain','-Icjson','-Iwifi','tests/test_wifi_linearization.c','wifi/adapter.c','wifi/manager.c','main/server_session.c','main/erp_gateway.c','main/ml307_at.c','main/ml307_socket.c','main/telemetry.c','cjson/cJSON.c','-lm','-pthread','-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections','-o',str((out/'wifi-linearization').resolve())]
+if historical: cmd.insert(1, '-DPR22_HISTORICAL_FIXTURE=1')
 codes=[]
 with (out/'commands.log').open('w') as log:
  runs=[[str((out/'wifi-linearization').resolve()),str(i)] for i in range(3)] if a.baseline else [[str((out/'wifi-linearization').resolve()), 'ethernet-race']] if a.ethernet_baseline else [[str((out/'wifi-linearization').resolve())]]

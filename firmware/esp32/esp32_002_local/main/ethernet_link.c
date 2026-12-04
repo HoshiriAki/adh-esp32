@@ -12,6 +12,7 @@
 #include "esp_netif_defaults.h"
 #include "esp_netif_net_stack.h"
 #include "lwip/netif.h"
+#include "lwip/dhcp.h"
 #if !LWIP_NETIF_EXT_STATUS_CALLBACK
 #error "W5500 generation safety requires native lwIP extended netif callbacks"
 #endif
@@ -27,6 +28,7 @@ static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool accepting, link_up, ready, exhausted;
 static uint32_t generation;
 static esp_netif_ip_info_t address, observed_address;
+static bool observed_dhcp;
 static struct netif *observed_netif;
 static netif_ext_callback_t address_callback;
 static bool address_callback_registered;
@@ -47,21 +49,45 @@ static void invalidate_locked(void)
     memset(&address, 0, sizeof address);
 }
 
-/* Native lost-IP events are delayed by CONFIG_ESP_NETIF_IP_LOST_TIMER_INTERVAL
- * (120s by default; 0 disables that notification). Observe the actual lwIP
- * transition synchronously so even zero -> same-IP between worker ticks cannot
- * revive a former epoch. This mirror is only a GOT_IP gate, never IP ownership. */
+static bool valid_ip(const esp_netif_ip_info_t *info)
+{
+    uint32_t ip = lwip_ntohl(info->ip.addr);
+    return ip != 0 && ip != UINT32_MAX && (ip >> 24) != 0 &&
+           (ip >> 24) != 127 && (ip >> 28) < 14;
+}
+
+static void admit_address_locked(const esp_netif_ip_info_t *ip)
+{
+    if (ready && !memcmp(&address, ip, sizeof address)) return;
+    invalidate_locked();
+    if (generation == UINT32_MAX) exhausted = true;
+    if (exhausted) return;
+    ++generation;
+    address = *ip;
+    ready = true;
+}
+
+/* The TCPIP callback sees zero/change immediately, before delayed LOST_IP.
+ * DHCP bind also sets lwIP's BOUND state before its IPv4-valid callback. That
+ * sample can confirm a lease if ESP-IDF's zero-wait GOT_IP post is dropped. */
 static void address_changed(struct netif *impl, netif_nsc_reason_t reason,
                             const netif_ext_callback_args_t *args)
 {
     (void)args;
-    if (impl != observed_netif || !(reason & (LWIP_NSC_IPV4_ADDRESS_CHANGED |
-        LWIP_NSC_IPV4_NETMASK_CHANGED | LWIP_NSC_IPV4_GATEWAY_CHANGED))) return;
+    const netif_nsc_reason_t changed = LWIP_NSC_IPV4_ADDRESS_CHANGED |
+        LWIP_NSC_IPV4_NETMASK_CHANGED | LWIP_NSC_IPV4_GATEWAY_CHANGED;
+    if (impl != observed_netif || !(reason & (changed | LWIP_NSC_IPV4_ADDR_VALID))) return;
+    esp_netif_ip_info_t live = {
+        .ip.addr = netif_ip4_addr(impl)->addr,
+        .netmask.addr = netif_ip4_netmask(impl)->addr,
+        .gw.addr = netif_ip4_gw(impl)->addr,
+    };
+    bool dhcp = (reason & LWIP_NSC_IPV4_ADDR_VALID) && valid_ip(&live) && dhcp_supplied_address(impl);
     portENTER_CRITICAL(&state_lock);
-    observed_address.ip.addr = netif_ip4_addr(impl)->addr;
-    observed_address.netmask.addr = netif_ip4_netmask(impl)->addr;
-    observed_address.gw.addr = netif_ip4_gw(impl)->addr;
-    invalidate_locked();
+    if ((reason & changed) || (observed_dhcp && !dhcp)) invalidate_locked();
+    observed_address = live;
+    observed_dhcp = dhcp;
+    if (accepting && link_up && dhcp) admit_address_locked(&live);
     portEXIT_CRITICAL(&state_lock);
 }
 
@@ -76,6 +102,7 @@ static esp_err_t register_address_callback(void *unused)
     observed_address.ip.addr = netif_ip4_addr(observed_netif)->addr;
     observed_address.netmask.addr = netif_ip4_netmask(observed_netif)->addr;
     observed_address.gw.addr = netif_ip4_gw(observed_netif)->addr;
+    observed_dhcp = false;
     invalidate_locked();
     portEXIT_CRITICAL(&state_lock);
     netif_add_ext_callback(&address_callback, address_changed);
@@ -90,16 +117,10 @@ static esp_err_t remove_address_callback(void *unused)
     observed_netif = NULL;
     portENTER_CRITICAL(&state_lock);
     memset(&observed_address, 0, sizeof observed_address);
+    observed_dhcp = false;
     invalidate_locked();
     portEXIT_CRITICAL(&state_lock);
     return ESP_OK;
-}
-
-static bool valid_ip(const esp_netif_ip_info_t *info)
-{
-    uint32_t ip = lwip_ntohl(info->ip.addr);
-    return ip != 0 && ip != UINT32_MAX && (ip >> 24) != 0 &&
-           (ip >> 24) != 127 && (ip >> 28) < 14;
 }
 
 static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -118,24 +139,18 @@ static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *da
                 link_up = true;
             } else if (id == ETHERNET_EVENT_DISCONNECTED || id == ETHERNET_EVENT_STOP) {
                 link_up = false;
+                observed_dhcp = false;
+                memset(&observed_address, 0, sizeof observed_address);
                 invalidate_locked();
             }
         } else if (base == IP_EVENT) {
             const ip_event_got_ip_t *event = data;
             if (event->esp_netif == netif) {
-                if (id == IP_EVENT_ETH_LOST_IP) invalidate_locked();
-                else if (id == IP_EVENT_ETH_GOT_IP) {
-                    if (!link_up || !valid_ip(&observed_address) ||
-                        memcmp(&observed_address, &event->ip_info, sizeof observed_address)) invalidate_locked();
-                    else if (!ready || memcmp(&address, &event->ip_info, sizeof address)) {
-                        invalidate_locked();
-                        if (generation == UINT32_MAX) exhausted = true;
-                        if (!exhausted) {
-                            ++generation;
-                            address = event->ip_info;
-                            ready = true;
-                        }
-                    }
+                if (id == IP_EVENT_ETH_LOST_IP) {
+                    if (!observed_dhcp) invalidate_locked();
+                } else if (id == IP_EVENT_ETH_GOT_IP && link_up && valid_ip(&observed_address) &&
+                    !memcmp(&observed_address, &event->ip_info, sizeof observed_address)) {
+                    admit_address_locked(&event->ip_info);
                 }
             }
         }

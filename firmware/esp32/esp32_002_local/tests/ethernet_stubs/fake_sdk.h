@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -12,12 +13,15 @@ typedef int esp_err_t;
 #define ESP_ERR_INVALID_ARG 0x102
 #define ESP_ERR_INVALID_STATE 0x103
 #define ESP_ERR_NOT_SUPPORTED 0x106
+#define ESP_ERR_INVALID_RESPONSE 0x108
 #define ESP_ERR_TIMEOUT 0x107
 #define lwip_ntohl ntohl
-typedef int portMUX_TYPE;
-#define portMUX_INITIALIZER_UNLOCKED 0
-#define portENTER_CRITICAL(p) ((void)(p))
-#define portEXIT_CRITICAL(p) ((void)(p))
+typedef pthread_mutex_t portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED PTHREAD_MUTEX_INITIALIZER
+void test_port_enter(portMUX_TYPE *);
+void test_port_exit(portMUX_TYPE *);
+#define portENTER_CRITICAL(p) test_port_enter(p)
+#define portEXIT_CRITICAL(p) test_port_exit(p)
 #define pdMS_TO_TICKS(x) (x)
 #define pdTRUE 1
 #define pdFALSE 0
@@ -77,6 +81,7 @@ esp_err_t esp_netif_attach(esp_netif_t*,void*);
 void esp_netif_action_stop(void*,esp_event_base_t,int32_t,void*);
 esp_err_t esp_netif_get_netif_impl_name(esp_netif_t*,char*);
 esp_err_t esp_netif_set_default_netif(esp_netif_t*);
+esp_netif_t *esp_netif_get_default_netif(void);
 #define SPI2_HOST 1
 #define SPI3_HOST 2
 #define SPI_DMA_CH_AUTO 3

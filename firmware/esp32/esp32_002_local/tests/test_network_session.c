@@ -33,7 +33,7 @@ esp_err_t event_journal_ack(const char *id) {assert(!strcmp(id,"0123456789abcdef
 static int64_t now_us=1000;
 static uint32_t wifi=1;
 static uint8_t protocol=1;
-static bool cell_up, fail_wifi, change_during_post, bad_ack;
+static bool fail_wifi, change_during_post, bad_ack;
 static unsigned wifi_calls, cell_calls;
 static unsigned corrupt_nonce, corrupt_request, lease_ms=10000;
 int64_t esp_timer_get_time(void) { return now_us; }
@@ -91,7 +91,18 @@ esp_err_t https_post(const char *url,const char *json,const char *auth,char *res
     } else strcpy(response,"{}");
     return ESP_OK;
 }
-static bool available(void) {return cell_up;}
+static void set_cell_up(bool ready) { network_manager_publish_cellular(ready); }
+static void advance_cell_time(int64_t interval)
+{
+    /* A live modem normally probes every 15 seconds. Keep these scheduler
+     * tests about retry clocks, independent of the separately tested expiry. */
+    while (interval >= 15000000) {
+        now_us += 15000000;
+        interval -= 15000000;
+        set_cell_up(true);
+    }
+    now_us += interval;
+}
 static esp_err_t cell_post(const char *u,const char *j,const char *a,char *r,size_t n,int *s) {++cell_calls;bool f=fail_wifi;fail_wifi=false;esp_err_t e=https_post(u,j,a,r,n,s);fail_wifi=f;return e;}
 /* Compose wire UTC validation with real session/network authorization. Actual
  * worker final may_send/execute is separately tested by test_erp_journal.py. */
@@ -129,7 +140,7 @@ static void pdp_telemetry(void)
 static void standalone_wifi_backoff(void)
 {
     static const int64_t delays[] = {1000000,2000000,4000000,8000000,16000000,32000000,60000000,60000000,60000000};
-    cell_up=false;wifi=50000;network_manager_invalidate();network_manager_refresh();
+    set_cell_up(false);wifi=50000;network_manager_invalidate();network_manager_refresh();
     assert(server_session_init()==ESP_OK);fail_wifi=true;
     char response[128];int status;
     for (unsigned i=0;i<sizeof delays/sizeof delays[0];++i) {
@@ -188,7 +199,7 @@ int main(void)
     now_us+=60000000;change_during_post=true;assert(server_session_tick(false,false,false)!=ESP_OK);assert(!server_session_ready());change_during_post=false;wifi=3;network_manager_refresh();
     /* Real production route core with injected VERIFIED cellular transport:
      * no automatic replay, new generation, 60s WiFi recovery hysteresis. */
-    now_us+=61000000;cell_up=true;network_manager_set_cell_transport(cell_post,available);network_manager_refresh();fail_wifi=true;
+    now_us+=61000000;set_cell_up(true);network_manager_set_cell_transport(cell_post);network_manager_refresh();fail_wifi=true;
     char response[1024];int status;old=network_manager_generation();unsigned calls=wifi_calls;
     assert(network_manager_post("https://example.com/x","{}","Bearer secret",response,sizeof response,&status)==ESP_ERR_TIMEOUT);
     assert(wifi_calls==calls+1 && cell_calls==0);assert(!network_manager_is_current(old));assert(network_manager_transport()==NETWORK_CELLULAR);
@@ -197,11 +208,11 @@ int main(void)
     old=network_manager_generation();wifi=0;network_manager_refresh();assert(network_manager_transport()==NETWORK_CELLULAR && network_manager_generation()==old && server_session_ready());
     wifi=4;network_manager_refresh();assert(network_manager_transport()==NETWORK_CELLULAR && network_manager_generation()==old && server_session_ready());
     assert(!network_manager_wifi_recovery_due()); /* link epoch must not expedite probe */
-    now_us+=59000000;network_manager_refresh();assert(network_manager_transport()==NETWORK_CELLULAR);
+    advance_cell_time(59000000);network_manager_refresh();assert(network_manager_transport()==NETWORK_CELLULAR);
     now_us+=1000001;old=network_manager_generation();network_manager_refresh();assert(network_manager_transport()==NETWORK_CELLULAR);assert(network_manager_generation()==old);assert(network_manager_state()==NETWORK_RECOVERING);
     assert(server_session_tick(true,true,false)==ESP_OK); /* WiFi probe fails, cell heartbeat succeeds. */
     assert(network_manager_transport()==NETWORK_CELLULAR && network_manager_generation()==old && server_session_ready());
-    calls=wifi_calls-cell_calls;now_us+=59999999;
+    calls=wifi_calls-cell_calls;advance_cell_time(59999999);
     assert(!network_manager_wifi_recovery_due());
     assert(server_session_tick(true,true,false)==ESP_OK);
     assert(wifi_calls-cell_calls==calls && network_manager_generation()==old && server_session_ready());
@@ -240,17 +251,17 @@ int main(void)
     fail_rng=false;handshake();assert(!authorized(&command));
     pdp_telemetry();standalone_wifi_backoff();
     /* Readiness has one authority: authenticated epoch AND current transport. */
-    wifi=0;cell_up=true;network_manager_refresh();
+    wifi=0;set_cell_up(true);network_manager_refresh();
     assert(network_manager_transport()==NETWORK_CELLULAR);
     old=network_manager_generation();network_manager_server_result(old,true);
     assert(network_manager_server_online());network_manager_defer_wifi_recovery();
     assert(network_manager_state()==NETWORK_SERVER_READY);
-    cell_up=false; /* Availability can disappear before refresh/invalidate. */
+    set_cell_up(false); /* Availability can disappear before refresh/invalidate. */
     assert(!network_manager_server_online());network_manager_defer_wifi_recovery();
-    assert(network_manager_state()==NETWORK_CELLULAR_ONLINE);
+    assert(network_manager_state()==NETWORK_RECOVERING);
     network_manager_invalidate();network_manager_server_result(old,true);
     network_manager_server_result(0,true);assert(!network_manager_server_online());
-    cell_up=true;network_manager_refresh();assert(!network_manager_server_online());
+    set_cell_up(true);network_manager_refresh();assert(!network_manager_server_online());
     network_manager_server_result(network_manager_generation(),true);
     assert(network_manager_server_online());
     puts("network/session production C tests: PASS (10000 invalidation/recovery cycles)\nnetwork/session production C tests: PASS (strict 2-phase, stale generations, lease expiry, malformed ACK, in-flight disconnect, cellular injection fallback/hysteresis, explicit legacy, AT URCs)");return 0;

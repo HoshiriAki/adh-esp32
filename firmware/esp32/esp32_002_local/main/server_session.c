@@ -134,9 +134,9 @@ bool server_session_command_allowed(uint32_t generation) { return generation == 
 bool server_session_legacy_mode(void) { return protocol == 0; }
 void server_session_legacy_response(uint32_t generation)
 {
-    if (protocol == 0 && generation == active.epoch && network_manager_is_current(generation)) {
-        active.valid_until = esp_timer_get_time() + 30000000; active.ready = true;
-        network_manager_server_result(generation, true);
+    if (protocol == 0 && generation == active.epoch && network_manager_server_result(generation, true)) {
+        active.valid_until = esp_timer_get_time() + 30000000;
+        active.ready = true;
     }
 }
 esp_err_t server_session_post(const char *operation, const char *json, char *response, unsigned capacity)
@@ -355,16 +355,17 @@ esp_err_t server_session_tick(bool online, bool qualified, bool busy)
             device_id, model, hw_rev, boot_id, NULL, &p);
         if (e == ESP_OK) e = exchange_with(&candidate, online, qualified, busy, true,
             device_id, model, hw_rev, boot_id, NULL, &p);
+        network_ethernet_promotion_t promotion;
         if (e == ESP_OK && candidate.ready && ethernet_candidate_current(&p) &&
-            network_manager_confirm_ethernet_recovery(p.base_generation, p.link_epoch)) {
-            /* A link loss after commit can revoke the candidate before adoption. */
-            if (!network_manager_is_current(candidate.epoch)) return ESP_ERR_INVALID_STATE;
-            active = candidate;
-            network_manager_server_result(active.epoch, true);
-            if (!network_manager_server_online()) {
+            network_manager_confirm_ethernet_recovery(p.base_generation, p.link_epoch, &promotion)) {
+            /* Authorize only if the promoted lease is still current. The worker
+             * owns both this publication and the following active assignment. */
+            if (!network_manager_server_result(candidate.epoch, true)) {
+                network_manager_reject_ethernet_recovery(promotion);
                 active.ready = false;
                 return ESP_ERR_INVALID_STATE;
             }
+            active = candidate;
             const char event[] = "{\"phase\":\"ethernet_report_ack\",\"serverOnline\":true}";
             esp_err_t staged = event_journal_submit(RUNTIME_EVENT_SESSION, event, sizeof event - 1, esp_timer_get_time()/1000);
             if (staged != ESP_OK) ESP_LOGW("session", "event staging failed: %d", staged);
@@ -391,11 +392,17 @@ esp_err_t server_session_tick(bool online, bool qualified, bool busy)
     }
     unsigned adh_bits = (online ? 1u : 0u) | (qualified ? 2u : 0u) | (busy ? 4u : 0u);
     if (active.ready && active.reported_adh == adh_bits && esp_timer_get_time() < active.report_at && server_session_ready()) return ESP_OK;
-    network_manager_handshaking();
+    if (!network_manager_handshaking(active.epoch)) {
+        active.ready = false;
+        return ESP_ERR_INVALID_STATE;
+    }
     bool was_ready = active.ready, was_hello = active.hello;
     esp_err_t e = exchange(&active, online, qualified, busy, false);
     if (e != ESP_OK) { active.ready = false; network_manager_server_result(active.epoch, false); return e; }
-    if (active.ready) network_manager_server_result(active.epoch, true);
+    if (active.ready && !network_manager_server_result(active.epoch, true)) {
+        active.ready = false;
+        return ESP_ERR_INVALID_STATE;
+    }
     if ((!was_ready && active.ready) || (!was_hello && active.hello)) {
         const char *event = active.ready ? "{\"phase\":\"report_ack\",\"serverOnline\":true}" : "{\"phase\":\"hello_ack\"}";
         esp_err_t event_error = event_journal_submit(RUNTIME_EVENT_SESSION, event, strlen(event), esp_timer_get_time()/1000);

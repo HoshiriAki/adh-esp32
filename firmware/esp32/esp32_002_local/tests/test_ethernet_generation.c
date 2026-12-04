@@ -10,7 +10,6 @@ esp_netif_t *esp_netif_get_default_netif(void) { return &fake_default; }
 esp_err_t esp_netif_set_default_netif(esp_netif_t *netif) { assert(netif==&fake_default);return ESP_OK; }
 static uint32_t fake_wifi=1, fake_eth;
 static unsigned setter_calls, wifi_setter_calls;
-static bool fake_cell_available(void) { return true; }
 int64_t esp_timer_get_time(void) { return 1000; }
 uint32_t wifi_link_session(void) { return fake_wifi; }
 void wifi_link_session_lock(void) {}
@@ -29,17 +28,18 @@ esp_err_t https_post(const char *u,const char *j,const char *a,char *r,size_t n,
 
 int main(void)
 {
+    network_ethernet_promotion_t promotion;
     network_manager_refresh();assert(network_manager_transport()==NETWORK_WIFI);
     uint32_t base=network_manager_generation();network_manager_server_result(base,true);
     assert(network_manager_server_online());
     fake_eth=9;unsigned calls=setter_calls;
-    assert(!network_manager_confirm_ethernet_recovery(0,9));
-    assert(!network_manager_confirm_ethernet_recovery(base,0));
-    fake_eth=10;assert(!network_manager_confirm_ethernet_recovery(base,9));
-    fake_eth=0;assert(!network_manager_confirm_ethernet_recovery(base,9));
+    assert(!network_manager_confirm_ethernet_recovery(0,9, &promotion));
+    assert(!network_manager_confirm_ethernet_recovery(base,0, &promotion));
+    fake_eth=10;assert(!network_manager_confirm_ethernet_recovery(base,9, &promotion));
+    fake_eth=0;assert(!network_manager_confirm_ethernet_recovery(base,9, &promotion));
     assert(setter_calls==calls && network_manager_generation()==base && network_manager_server_online());
     fake_eth=9;network_manager_invalidate();
-    assert(!network_manager_confirm_ethernet_recovery(base,9) && setter_calls==calls);
+    assert(!network_manager_confirm_ethernet_recovery(base,9, &promotion) && setter_calls==calls);
     network_manager_server_result(base,true);assert(!network_manager_server_online());
     puts("PASS real manager rejects zero/replaced/lost link epochs and invalidated global generation before default setter");
 
@@ -48,7 +48,7 @@ int main(void)
     base=network_manager_generation();
     assert(!network_manager_confirm_wifi_recovery(base,fake_wifi));
     fake_eth=0;fake_wifi=0;
-    network_manager_set_cell_transport(https_post,fake_cell_available);network_manager_refresh();
+    network_manager_set_cell_transport(https_post);network_manager_publish_cellular(true);network_manager_refresh();
     assert(network_manager_transport()==NETWORK_CELLULAR);
     fake_wifi=3;network_manager_refresh();base=network_manager_generation();
     network_manager_server_result(base,true);
@@ -74,15 +74,15 @@ int main(void)
     atomic_store(&generation,UINT32_MAX-1);
     network_manager_server_result(UINT32_MAX-1,true);
     assert(network_manager_is_current(UINT32_MAX-1) && network_manager_server_online());
-    assert(network_manager_confirm_ethernet_recovery(UINT32_MAX-1,9));
+    assert(network_manager_confirm_ethernet_recovery(UINT32_MAX-1,9, &promotion));
     assert(setter_calls==calls+1 && network_manager_generation()==UINT32_MAX);
     assert(network_manager_transport()==NETWORK_ETHERNET && network_manager_is_current(UINT32_MAX));
     assert(!network_manager_server_online());
     network_manager_server_result(UINT32_MAX,true);assert(network_manager_server_online());
-    network_manager_cellular_lost();
+    network_manager_publish_cellular(false);
     assert(network_manager_generation()==UINT32_MAX && network_manager_server_online());
     calls=setter_calls;
-    assert(!network_manager_confirm_ethernet_recovery(UINT32_MAX,9));
+    assert(!network_manager_confirm_ethernet_recovery(UINT32_MAX,9, &promotion));
     assert(setter_calls==calls && network_manager_generation()==UINT32_MAX && network_manager_server_online());
     puts("PASS real manager last permitted candidate promotes MAX-1 to MAX; base MAX rejected without setter or wrap");
 
@@ -93,8 +93,8 @@ int main(void)
         network_manager_server_result(UINT32_MAX-1,true);
         network_manager_server_result(0,true);
         assert(network_manager_generation()==0 && !network_manager_is_current(UINT32_MAX) && !network_manager_is_current(0));
-        assert(!network_manager_server_online() && !network_manager_confirm_ethernet_recovery(UINT32_MAX,9));
-        assert(!network_manager_confirm_ethernet_recovery(0,9));
+        assert(!network_manager_server_online() && !network_manager_confirm_ethernet_recovery(UINT32_MAX,9, &promotion));
+        assert(!network_manager_confirm_ethernet_recovery(0,9, &promotion));
         /* New physical epochs/route changes cannot restore an exhausted global generation. */
         fake_eth=i%2?0:10+i;fake_wifi=i%2?2+i:0;
     }
