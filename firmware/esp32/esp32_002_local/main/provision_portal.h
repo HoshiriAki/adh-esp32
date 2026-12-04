@@ -19,6 +19,8 @@ typedef struct provision_portal_ops_t {
     esp_err_t (*submit)(void *, const config_setup_candidate_t *);
     esp_err_t (*cancel)(void *);
     esp_err_t (*rescan)(void *);
+    /* Same five fields, enqueue-only; verification without persistence. */
+    esp_err_t (*preverify)(void *, const config_setup_candidate_t *);
 } provision_portal_ops_t;
 
 /* Controller serializes lifecycle. Production accepts ONLY 192.168.4.1.

@@ -17,6 +17,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "led_status.h"
+#include "ml307_at.h"
 #include "network_manager.h"
 #include "provision_button.h"
 #include "provision_portal.h"
@@ -29,14 +30,16 @@
 #define WINDOW_MS 600000LL
 #define QUIESCE_MS 30000LL
 #define AP_IP "192.168.4.1"
-typedef enum { ENTER, VERIFY, RESCAN, CANCEL } action_t;
+typedef enum { ENTER, VERIFY, RESCAN, CANCEL, PREVERIFY } action_t;
 typedef struct { action_t action; config_setup_candidate_t candidate; } command_t;
 static struct {
     SemaphoreHandle_t mutex, startup;
     QueueHandle_t commands;
     atomic_bool active, activated, frozen;
     bool controller_started, bus_held, paused, had_credentials, wifi_touched, lease_held;
-    uint32_t startup_revision;
+    uint32_t startup_revision, operation, committed_revision;
+    int64_t next_adh_probe_ms;
+    bool adh_sampled;
     esp_err_t startup_error;
     config_setup_snapshot_t saved;
     wifi_setup_network_t networks[32]; size_t network_count;
@@ -84,9 +87,40 @@ static esp_err_t json_finish(cJSON *object, char *out, size_t capacity)
 }
 static esp_err_t status_json(void *context, char *out, size_t capacity)
 {
-    (void)context;lock();cJSON *o=cJSON_CreateObject();
+    (void)context;adh_local_status_t adh={0};ml307_status_t cell={0};
+    adh_local_status(&adh);ml307_at_status(&cell);
+    lock();cJSON *o=cJSON_CreateObject();
     if(o) {
         cJSON_AddNumberToObject(o,"revision",setup.saved.revision);
+        cJSON_AddNumberToObject(o,"operation",setup.operation);
+        cJSON_AddNumberToObject(o,"committed_revision",setup.committed_revision);
+        cJSON *hardware=cJSON_AddObjectToObject(o,"hardware");
+        if(hardware) {
+            cJSON *a=cJSON_AddObjectToObject(hardware,"adh");
+            if(a) {
+                cJSON_AddBoolToObject(a,"sampled",setup.adh_sampled);
+                cJSON_AddBoolToObject(a,"online",setup.adh_sampled&&adh.online);
+                cJSON_AddBoolToObject(a,"qualified",setup.adh_sampled&&adh.qualified);
+                if(setup.adh_sampled&&adh.online) {
+                    cJSON_AddNumberToObject(a,"fw_version",adh.fw_version);
+                    cJSON_AddNumberToObject(a,"capability",adh.capability);
+                    cJSON_AddNumberToObject(a,"model_code",adh.model_code);
+                }
+            }
+            cJSON *m=cJSON_AddObjectToObject(hardware,"cellular");
+            if(m) {
+                cJSON_AddNumberToObject(m,"state",cell.state);
+                cJSON_AddNumberToObject(m,"pdp_state",cell.pdp_state);
+                cJSON_AddBoolToObject(m,"registered",cell.registered);
+                cJSON_AddBoolToObject(m,"attached",cell.attached);
+                if(cell.state!=ML307_DISABLED&&cell.rssi<=31) cJSON_AddNumberToObject(m,"csq",cell.rssi);
+                else cJSON_AddNullToObject(m,"csq");
+                if(cell.pdp_state==ML307_PDP_READY) {
+                    cJSON_AddStringToObject(m,"ipv4",cell.ipv4);
+                    cJSON_AddStringToObject(m,"ipv6",cell.ipv6);
+                }
+            }
+        }
         cJSON_AddBoolToObject(o,"identity_ready",setup.saved.identity_ready);
         cJSON_AddStringToObject(o,"device_id",setup.saved.device_id);
         cJSON_AddStringToObject(o,"model",setup.saved.model);
@@ -127,20 +161,21 @@ static esp_err_t scan_json(void *context, char *out, size_t capacity)
 static bool accepting(void)
 {
     return atomic_load(&setup.activated)&&atomic_load(&setup.active)&&!atomic_load(&setup.frozen)&&
-        now_ms()<setup.deadline&&setup.state&&(!strcmp(setup.state,"waiting")||!strcmp(setup.state,"failed"));
+        now_ms()<setup.deadline&&setup.state&&(!strcmp(setup.state,"waiting")||!strcmp(setup.state,"failed")||!strcmp(setup.state,"verified"));
 }
 static esp_err_t enqueue(action_t action, const config_setup_candidate_t *candidate)
 {
     command_t command={.action=action};if(candidate)command.candidate=*candidate;
-    lock();bool allowed=accepting()&&(action!=VERIFY||setup.saved.identity_ready);
+    lock();bool allowed=accepting()&&((action!=VERIFY&&action!=PREVERIFY)||setup.saved.identity_ready);
     if(allowed) allowed=xQueueSend(setup.commands,&command,0)==pdTRUE;
-    if(allowed) { setup.state="queued";setup.error=""; }
+    if(allowed) { setup.operation++;setup.state="queued";setup.error=""; }
     unlock();wipe(&command,sizeof command);return allowed?ESP_OK:ESP_ERR_INVALID_STATE;
 }
 static esp_err_t submit(void *c,const config_setup_candidate_t *v) { (void)c;return v?enqueue(VERIFY,v):ESP_ERR_INVALID_ARG; }
+static esp_err_t preverify(void *c,const config_setup_candidate_t *v) { (void)c;return v?enqueue(PREVERIFY,v):ESP_ERR_INVALID_ARG; }
 static esp_err_t cancel(void *c) { (void)c;return enqueue(CANCEL,NULL); }
 static esp_err_t rescan(void *c) { (void)c;return enqueue(RESCAN,NULL); }
-static const provision_portal_ops_t portal_ops={.status=status_json,.scan=scan_json,.submit=submit,.cancel=cancel,.rescan=rescan};
+static const provision_portal_ops_t portal_ops={.status=status_json,.scan=scan_json,.submit=submit,.cancel=cancel,.rescan=rescan,.preverify=preverify};
 static esp_err_t ap_close(void)
 {
     esp_err_t e=provision_portal_stop();
@@ -203,6 +238,14 @@ static esp_err_t credentials(void)
     }
     wipe(random,sizeof random);return e;
 }
+/* Provisioning owner holds the existing ADH maintenance lease. */
+static void sample_adh(void)
+{
+    if(!setup.bus_held)return;
+    adh_local_maintenance_probe();
+    lock();setup.adh_sampled=true;unlock();
+    setup.next_adh_probe_ms=now_ms()+3000;
+}
 static esp_err_t window_enter(void)
 {
     if(atomic_load(&setup.frozen))return ESP_ERR_INVALID_STATE;
@@ -235,6 +278,7 @@ static esp_err_t window_enter(void)
     /* A scan failure still permits explicit hidden/manual SSID input. */
     (void)wifi_link_provision_scan(setup.networks,32,&setup.network_count);
     memset(&setup.probe,0,sizeof setup.probe);setup.wifi=PROVISION_CHECK_NOT_RUN;
+    setup.operation=0;setup.committed_revision=0;setup.adh_sampled=false;sample_adh();
     setup.deadline=now_ms()+WINDOW_MS;
     state("waiting",setup.saved.identity_ready?"":"identity_missing_preprovision_v1_identity_locally");
     e=ap_open();if(e!=ESP_OK)goto fail;
@@ -270,7 +314,7 @@ static const char *wifi_error(wifi_setup_failure_t failure)
     default:return "wifi_driver_error";
     }
 }
-static void candidate_verify(config_setup_candidate_t *candidate)
+static void candidate_run(config_setup_candidate_t *candidate, bool persist)
 {
     const char *failure="candidate_invalid";
     esp_err_t e=ap_close();
@@ -305,6 +349,13 @@ static void candidate_verify(config_setup_candidate_t *candidate)
     if(!wifi_link_has_ip()||wifi_link_session()!=result.epoch||now_ms()>=setup.deadline) {
         failure="candidate_epoch_or_window_expired_before_commit";goto failed;
     }
+    if(!persist) {
+        wipe(candidate,sizeof *candidate);
+        state("verified","");
+        if(ap_open()!=ESP_OK){window_leave();return;}
+        led_status_set_provisioning_state(LED_PROVISION_WAIT);
+        return;
+    }
     state("committing","");uint32_t revision=0;
     e=config_store_setup_commit(setup.saved.revision,candidate,&revision);
     if(e!=ESP_OK) {
@@ -313,8 +364,15 @@ static void candidate_verify(config_setup_candidate_t *candidate)
     }
     /* Durable success is acknowledged only locally after ALL real evidence.
      * Restart while still holding maintenance; no live mixed revision. */
-    wipe(candidate,sizeof *candidate);state("saved_rebooting","");
+    wipe(candidate,sizeof *candidate);
+    lock();setup.committed_revision=revision;setup.state="saved_rebooting";setup.error="";unlock();
     led_status_set_provisioning_state(LED_PROVISION_SUCCESS);
+    /* Terminal status is read-only, bounded by the existing setup deadline. */
+    int64_t observe_until=now_ms()+15000;
+    if(observe_until>setup.deadline)observe_until=setup.deadline;
+    if(observe_until>now_ms()&&ap_open()==ESP_OK) {
+        while(now_ms()<observe_until)vTaskDelay(pdMS_TO_TICKS(100));
+    }
     (void)ap_close();vTaskDelay(pdMS_TO_TICKS(2200));
     wipe(&setup.saved,sizeof setup.saved);wipe(setup.password,sizeof setup.password);wipe(setup.csrf,sizeof setup.csrf);
     esp_restart();return;
@@ -326,6 +384,7 @@ failed:
     if(now_ms()>=setup.deadline)window_leave();
     else if(ap_close()!=ESP_OK||ap_open()!=ESP_OK)window_leave();
 }
+static void candidate_verify(config_setup_candidate_t *candidate) { candidate_run(candidate,true); }
 static void physical_press(void *context)
 {
     (void)context;
@@ -344,13 +403,14 @@ static void owner(void *unused)
         command_t command={0};
         bool received=xQueueReceive(setup.commands,&command,pdMS_TO_TICKS(100))==pdTRUE;
         if(atomic_load(&setup.active)&&now_ms()>=setup.deadline){window_leave();wipe(&command,sizeof command);continue;}
-        if(!received)continue;
+        if(!received){if(atomic_load(&setup.active)&&now_ms()>=setup.next_adh_probe_ms)sample_adh();continue;}
         if(command.action==ENTER&&!atomic_load(&setup.active)) {
             if(window_enter()!=ESP_OK)led_status_set_provisioning_state(LED_PROVISION_FAIL);
         } else if(atomic_load(&setup.active)) {
             /* Allow the HTTP 202 to flush before disconnecting its own client. */
             vTaskDelay(pdMS_TO_TICKS(200));
             if(command.action==VERIFY)candidate_verify(&command.candidate);
+            else if(command.action==PREVERIFY)candidate_run(&command.candidate,false);
             else if(command.action==CANCEL)window_leave();
             else if(command.action==RESCAN) {
                 state("scanning","");

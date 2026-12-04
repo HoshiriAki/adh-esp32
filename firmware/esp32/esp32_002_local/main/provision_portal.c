@@ -303,9 +303,12 @@ static void http_client(int fd) {
     }
     if (used != content_length || memchr(body, 0, content_length)) goto done;
     esp_err_t rc;
-    if (!strcmp(path, "/api/verify")) {
+    if (!strcmp(path, "/api/verify") || !strcmp(path, "/api/preverify")) {
         if (!candidate_parse(body, &candidate)) goto done;
-        rc = p.ops.submit(p.ops.context, &candidate);
+        if (!strcmp(path, "/api/preverify")) {
+            if (!p.ops.preverify) { code = 404; goto done; }
+            rc = p.ops.preverify(p.ops.context, &candidate);
+        } else rc = p.ops.submit(p.ops.context, &candidate);
     } else if (!strcmp(path, "/api/cancel") || !strcmp(path, "/api/rescan")) {
         const char *s = body; ws(&s); if (*s++ != '{') goto done; ws(&s); if (*s++ != '}') goto done; ws(&s); if (*s) goto done;
         rc = !strcmp(path, "/api/cancel") ? p.ops.cancel(p.ops.context) : p.ops.rescan(p.ops.context);

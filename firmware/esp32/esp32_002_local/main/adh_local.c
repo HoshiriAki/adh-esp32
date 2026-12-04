@@ -171,6 +171,14 @@ esp_err_t adh_local_maintenance_acquire(void)
     return ESP_OK;
 }
 
+void adh_local_maintenance_probe(void)
+{
+    /* Maintenance owner holds s_bus. No reacquisition and no FC10. */
+    uint32_t generation = hx118_host_generation();
+    if(generation) (void)verify_identity(generation);
+    else record_identity(0,NULL);
+}
+
 void adh_local_maintenance_release(void)
 {
     record_identity(0, NULL);
