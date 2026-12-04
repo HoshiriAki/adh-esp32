@@ -12,4 +12,24 @@ menu "ESP32-002 cabinet maintenance"
         help
             Uses the single remote server identity and a qualified E100
             controller. Local HTTP remains a separate lab-only identity.
+    config CAB_SETUP_BUTTON_YN038
+        bool "Enable YN038 Rev1.0 SW2 GPIO0 runtime setup button (confirm physical board first)"
+        depends on IDF_TARGET_ESP32S3
+        default n
+        help
+            The archived YN038 Rev1.0 schematic proves SW2 GPIO0 active-low,
+            sharing the boot strap and CH340 auto-download circuitry. Enable
+            only after confirming the actual board revision/wiring. Input is
+            configured only in the running app; boot-held low never triggers
+            setup. No reset-time strap behavior is changed. First setup with
+            absent credentials works without this button.
+    config CAB_SETUP_SERIAL_CREDENTIALS
+        bool "Prototype-only fixed setup password handoff on physical USB UART"
+        default y
+        help
+            Prints the device-local fixed WPA2 password once per window to
+            local stdout, never ESP_LOG/Journal/HTTP. Its password is stored
+            in default NVS. Disable persistent host UART logging.
+            Production requires a separately reviewed label/QR/secure-injection
+            handoff; this prototype option is not a manufacturing credential plan.
 endmenu

@@ -2,12 +2,14 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdatomic.h>
 #include "../main/erp_journal.c"
 
 static unsigned char disk[sizeof(journal_store_t)], staged[sizeof(journal_store_t)];
 static size_t disk_size, staged_size;
 static int fault, sends, reports, adh_calls;
 static bool session_allowed, utc_current, expire_session_at_final_guard;
+static atomic_bool quiesce_requested;
 static uint32_t network_generation, session_generation;
 static erp_gateway_outcome_t reported_outcome;
 static erp_journal_t journal;

@@ -27,13 +27,24 @@ FIELDS = [
     ("local_cfg", "token", 1, 64), ("local_cfg", "private_lab", 2, 1),
     ("local_cfg", "usb_vid", 3, 65535), ("local_cfg", "usb_pid", 3, 65535),
     ("local_cfg", "usb_if", 2, 255), ("local_cfg", "usb_probe", 2, 1),
-    ("erp_cfg", "base_url", 1, 128), ("erp_cfg", "site_id", 1, 32),
-    ("erp_cfg", "token", 1, 128), ("device_cfg", "device_id", 1, 64),
+    ("erp_cfg", "base_url", 1, 127), ("erp_cfg", "site_id", 1, 32),
+    ("erp_cfg", "token", 1, 192), ("device_cfg", "device_id", 1, 64),
     ("device_cfg", "model", 1, 32), ("device_cfg", "hw_rev", 1, 32),
     ("device_cfg", "protocol", 2, 1), ("cell_cfg", "enabled", 2, 1),
     ("cell_cfg", "rx", 5, 48), ("cell_cfg", "tx", 5, 48),
     ("cell_cfg", "baud", 4, 4000000), ("cell_cfg", "apn", 1, 100),
 ]
+
+
+def dns_origin(value):
+    """Strict HTTPS DNS origin, matching firmware; no port/IP/path or DNS I/O."""
+    if not value.startswith("https://") or not 9 <= len(value) <= 127:
+        return False
+    host = value[8:]
+    labels = host.split(".")
+    return (any(c not in "0123456789." for c in host)
+            and all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                    for label in labels))
 
 
 def validate(ns, key, value):
@@ -53,11 +64,14 @@ def validate(ns, key, value):
             raise ValueError("nonempty cell_cfg.apn is currently unsupported; only empty operator-default APN is supported (no PDP reconfiguration)")
         patterns = {
             ("local_cfg", "token"): r"[0-9a-f]{64}",
-            ("erp_cfg", "base_url"): r"https://[A-Za-z0-9.-]+",
             ("erp_cfg", "site_id"): r"[A-Za-z0-9-]{1,32}",
-            ("erp_cfg", "token"): r"[A-Za-z0-9_-]{32,128}",
+            # SDK supports 1..192; device provisioning deliberately requires
+            # 32..192 bytes of high-entropy visible ASCII, including punctuation.
+            ("erp_cfg", "token"): r"[\x21-\x7e]{32,192}",
             ("cell_cfg", "apn"): r"[A-Za-z0-9._-]*",
         }
+        if (ns, key) == ("erp_cfg", "base_url") and not dns_origin(value):
+            raise ValueError("invalid erp_cfg.base_url: require strict HTTPS DNS origin, max 127 bytes")
         pattern = patterns.get((ns, key), r"[A-Za-z0-9_.-]+" if ns == "device_cfg" else None)
         if pattern and not re.fullmatch(pattern, value):
             raise ValueError(f"invalid {ns}.{key}")

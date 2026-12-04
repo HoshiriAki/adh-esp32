@@ -1,17 +1,29 @@
+# Shared candidate verification reuses the existing protocol/transport modules.
+# Compiling them does NOT activate ERP/cellular; main retains its feature gates.
 set(sources main.c serial_console.c config_store.c event_journal.c runtime_random.c
     wifi_link.c led_status.c hx118_host.c adh_local.c modbus_rtu.c
-    ota_manager.c adh_isp.c)
-set(requires console esp_driver_uart esp_driver_rmt esp_event esp_netif esp_timer
-    esp_wifi nvs_flash usb app_update spi_flash mbedtls esp-tls esp_http_client json esp_http_server bootloader_support)
+    ota_manager.c adh_isp.c wifi_provisioning.c provision_ap_key.c provision_portal.c provision_button.c
+    erp_worker.c erp_gateway.c erp_https.c erp_journal.c network_manager.c
+    server_session.c ml307_at.c ml307_socket.c ml307_tls.c telemetry.c ota_service.c)
+set(requires console esp_driver_uart esp_driver_rmt esp_driver_gpio esp_event esp_netif esp_timer
+    esp_wifi nvs_flash usb app_update spi_flash mbedtls esp-tls esp_http_client json
+    esp_http_server bootloader_support tcp_transport lwip)
+set(embedded provisioning.html)
 if(CONFIG_CAB_LOCAL_CONTROL_LAB)
     list(APPEND sources local_http.c local_http_policy.c)
-    list(APPEND requires esp_http_server)
-    set(assets EMBED_TXTFILES local_control.html)
+    list(APPEND embedded local_control.html)
 endif()
-if(CONFIG_CAB_ERP_GATEWAY)
-    list(APPEND sources erp_worker.c erp_gateway.c erp_https.c erp_journal.c
-        network_manager.c server_session.c ml307_at.c ml307_socket.c ml307_tls.c
-        telemetry.c ota_service.c)
-    list(APPEND requires esp_http_client json)
+idf_component_register(SRCS ${sources} PRIV_REQUIRES ${requires} EMBED_TXTFILES ${embedded})
+
+# Optional device-local provisioning input. Pass a PRIVATE source path, never a
+# password value on the command line or in tracked configuration. The resulting
+# firmware, objects, archives and build directory are password-equivalent secrets.
+set(ADH_SETUP_INITIAL_KEY_SOURCE "" CACHE FILEPATH "Private device-bound AP key initializer source")
+if(NOT "${ADH_SETUP_INITIAL_KEY_SOURCE}" STREQUAL "")
+    if(NOT IS_ABSOLUTE "${ADH_SETUP_INITIAL_KEY_SOURCE}" OR
+       NOT EXISTS "${ADH_SETUP_INITIAL_KEY_SOURCE}")
+        message(FATAL_ERROR "Private AP key initializer must be an existing absolute source path")
+    endif()
+    target_sources(${COMPONENT_LIB} PRIVATE "${ADH_SETUP_INITIAL_KEY_SOURCE}")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PROVISION_AP_KEY_EXTERNAL_INITIALIZER=1)
 endif()
-idf_component_register(SRCS ${sources} PRIV_REQUIRES ${requires} ${assets})

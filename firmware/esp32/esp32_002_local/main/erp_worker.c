@@ -1,6 +1,7 @@
 #include "erp_worker.h"
 
 #include <string.h>
+#include <stdatomic.h>
 #include <time.h>
 
 #include "adh_local.h"
@@ -17,12 +18,34 @@
 #include "ml307_at.h"
 #include "telemetry.h"
 #include "ota_service.h"
+#include "nvs.h"
 
 static const char *const TAG = "erp_worker";
-static bool started;
+static atomic_bool started;
 static erp_journal_t journal;
+static bool gateway_configured;
 static bool session_configured;
-static bool activated;
+static atomic_bool activated;
+static atomic_bool quiesce_requested, quiescent;
+
+void erp_worker_request_quiesce(bool requested)
+{
+    if (!requested) atomic_store(&quiescent, false);
+    atomic_store(&quiesce_requested, requested);
+}
+bool erp_worker_is_quiescent(void)
+{
+    return !atomic_load(&started) || !atomic_load(&activated) || atomic_load(&quiescent);
+}
+esp_err_t erp_worker_pending_receipt(bool *pending)
+{
+    if (!pending || !erp_worker_is_quiescent()) return ESP_ERR_INVALID_STATE;
+    if (atomic_load(&started)) { *pending = journal.pending; return ESP_OK; }
+    erp_journal_t retained;
+    esp_err_t error = erp_journal_load(&retained);
+    if (error == ESP_OK) *pending = retained.pending;
+    return error;
+}
 static TaskHandle_t worker_handle;
 
 static bool clock_ready(void)
@@ -66,7 +89,7 @@ typedef struct {
 static bool may_send(const void *context)
 {
     const claim_guard_t *guard = context;
-    return guard->command && guard->command->generation == guard->generation &&
+    return !atomic_load(&quiesce_requested) && guard->command && guard->command->generation == guard->generation &&
         network_manager_is_current(guard->generation) &&
         server_session_command_allowed(guard->generation) &&
         erp_gateway_command_is_current(guard->command);
@@ -146,6 +169,15 @@ static void worker(void *arg)
     while (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) == 0) {}
     esp_err_t previous_poll = ESP_ERR_NOT_FINISHED;
     for (;;) {
+        if (atomic_load(&quiesce_requested)) {
+            /* Release/acquire publishes the final durable receipt, never an
+             * intermediate unknown/FC10 state. The owner must still take bus. */
+            atomic_store(&quiescent, true);
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
+        atomic_store(&quiescent, false);
+        if (!gateway_configured) { vTaskDelay(pdMS_TO_TICKS(100)); continue; }
         network_manager_refresh();
         const uint32_t wifi_session = network_manager_generation();
         if (network_manager_is_current(wifi_session) && clock_ready()) {
@@ -158,7 +190,7 @@ static void worker(void *arg)
                 // Receipt delivery must survive cabinet disappearance, including after reboot.
                 report_pending();
             } else {
-                if (session_configured && (server_session_ready() || server_session_legacy_mode()) &&
+                if (!atomic_load(&quiesce_requested) && session_configured && (server_session_ready() || server_session_legacy_mode()) &&
                     cabinet.online && cabinet.qualified && !cabinet.busy && network_manager_is_current(wifi_session)) {
                     erp_gateway_command_t command;
                     bool available;
@@ -179,7 +211,7 @@ static void worker(void *arg)
                 }
             }
         }
-        if (server_session_ready() && !journal.pending) {
+        if (!atomic_load(&quiesce_requested) && server_session_ready() && !journal.pending) {
             (void)telemetry_upload_one();
             ota_service_tick();
         }
@@ -190,8 +222,13 @@ static void worker(void *arg)
 esp_err_t erp_worker_start(void)
 {
     if (started) return ESP_ERR_INVALID_STATE;
+    /* Empty-but-valid configuration is an onboarding state, not corrupt flash.
+     * Keep a parked worker and verify receipt storage without network traffic.
+     * Other configuration errors still fail closed. */
     esp_err_t error = erp_gateway_init();
-    if (error == ESP_OK) error = erp_journal_load(&journal);
+    gateway_configured = error == ESP_OK;
+    if (error != ESP_OK && error != ESP_ERR_NVS_NOT_FOUND) return error;
+    error = erp_journal_load(&journal);
     if (error != ESP_OK) return error;
     error = server_session_init();
     session_configured = error == ESP_OK;

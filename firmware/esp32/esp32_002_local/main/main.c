@@ -14,6 +14,7 @@
 #include "runtime_random.h"
 #include "serial_console.h"
 #include "wifi_link.h"
+#include "wifi_provisioning.h"
 #ifdef CONFIG_CAB_LOCAL_CONTROL_LAB
 #include "local_http.h"
 #endif
@@ -76,6 +77,8 @@ void app_main(void)
         ota_manager_confirm_health(false);
         return;
     }
+    // Capture before any consumer or writable console can observe/change config.
+    const uint32_t startup_revision = config_store_revision();
     // The shared maintenance/bus owner exists even when no USB device is attached.
     esp_err_t controller_runtime = adh_local_start();
     if (controller_runtime != ESP_OK) ESP_LOGE(TAG, "ADH runtime: %s", esp_err_to_name(controller_runtime));
@@ -111,12 +114,16 @@ void app_main(void)
     error = serial_console_start();
     if (error != ESP_OK) ESP_LOGW(TAG, "Serial console: %s", esp_err_to_name(error));
     esp_err_t console = error;
+    /* Valid but absent Wi-Fi starts the bounded local portal, never corrupt or
+     * partial credentials. Physical admission remains disabled until health. */
+    esp_err_t provisioning = wifi_provisioning_start(controller_runtime == ESP_OK, startup_revision);
+    if (provisioning != ESP_OK) ESP_LOGE(TAG, "Provisioning unavailable: %s", esp_err_to_name(provisioning));
     bool pending = false;
     error = ota_manager_pending(&pending);
     if (error == ESP_OK && pending) {
         // Synchronous bounded local self-test. No waiting forever for ADH/server.
         bool healthy = storage == ESP_OK && events == ESP_OK && console == ESP_OK &&
-                       controller_runtime == ESP_OK;
+                       controller_runtime == ESP_OK && provisioning == ESP_OK;
 #ifdef CONFIG_CAB_ERP_GATEWAY
         healthy = healthy && server == ESP_OK;
 #endif
@@ -127,6 +134,8 @@ void app_main(void)
         ESP_LOGE(TAG, "OTA state unavailable: %s", esp_err_to_name(error));
         return;
     }
+    if (provisioning != ESP_OK) return; /* No partial onboarding/control lifecycle. */
+    wifi_provisioning_activate();
 #ifdef CONFIG_CAB_ERP_GATEWAY
     if (server == ESP_OK) {
         error = erp_worker_activate();
@@ -135,7 +144,7 @@ void app_main(void)
 #endif
 #ifdef CONFIG_CAB_LOCAL_CONTROL_LAB
     // No HTTP physical-operation entry point exists during pending-verify boot.
-    if (private_lab && lab_config == ESP_OK) {
+    if (private_lab && lab_config == ESP_OK && !wifi_provisioning_active()) {
         error = local_http_start(lab_token);
         if (error == ESP_OK) wifi_link_publish_http();
         else ESP_LOGE(TAG, "Local HTTP disabled: %s", esp_err_to_name(error));

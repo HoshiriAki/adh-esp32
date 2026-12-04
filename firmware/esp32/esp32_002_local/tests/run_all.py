@@ -17,8 +17,15 @@ COMMANDS = [
     [sys.executable, "tests/test_ml307.py"],
     [sys.executable, "tests/test_ota_isp.py"],
     [sys.executable, "tests/test_runtime_random.py"],
+    [sys.executable, "tests/test_provision_ap_key.py"],
     [sys.executable, "tests/test_mock_device_server.py"],
     [sys.executable, "tests/test_mutations.py"],
+    [sys.executable, "tests/test_provision_button.py"],
+    [sys.executable, "tests/test_provision_wifi.py"],
+    [sys.executable, "tests/test_provision_portal.py"],
+    [sys.executable, "tests/test_provisioning_ui.py"],
+    [sys.executable, "tests/test_provisioning_controller.py"],
+    [sys.executable, "tests/test_provisioning_local_http.py"],
 ]
 
 

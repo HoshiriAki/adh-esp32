@@ -49,6 +49,7 @@ static local_http_lease_t maintenance_lease;
 static httpd_handle_t server;
 static QueueHandle_t open_jobs;
 static SemaphoreHandle_t open_slot;
+static TaskHandle_t open_worker_handle;
 static uint32_t next_request_id;
 static portMUX_TYPE record_lock = portMUX_INITIALIZER_UNLOCKED;
 static open_record_t last_open;
@@ -430,13 +431,17 @@ esp_err_t local_http_start(const char *token)
     if (!local_http_token_valid(token)) {
         return ESP_ERR_INVALID_ARG;
     }
-    open_jobs = xQueueCreate(1, sizeof(open_job_t));
-    open_slot = xSemaphoreCreateBinary();
-    TaskHandle_t worker = NULL;
+    /* Retain exactly one idle worker across provisioning windows. Never delete
+     * a task that could still own a physical operation or an async response. */
+    bool created = open_worker_handle == NULL;
+    if (created) {
+        open_jobs = xQueueCreate(1, sizeof(open_job_t));
+        open_slot = xSemaphoreCreateBinary();
+        if (open_jobs && open_slot && xTaskCreate(open_worker, "local_open", 4096, NULL, 4, &open_worker_handle) == pdPASS)
+            xSemaphoreGive(open_slot);
+    }
     esp_err_t result = ESP_ERR_NO_MEM;
-    if (open_jobs != NULL && open_slot != NULL &&
-        xTaskCreate(open_worker, "local_open", 4096, NULL, 4, &worker) == pdPASS) {
-        xSemaphoreGive(open_slot);
+    if (open_jobs != NULL && open_slot != NULL && open_worker_handle != NULL) {
         memcpy(maintenance_token, token, strlen(token) + 1);
 
         httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -468,17 +473,30 @@ esp_err_t local_http_start(const char *token)
         server = NULL;
     }
 
-    if (worker != NULL) {
-        vTaskDelete(worker);
-    }
-    if (open_jobs != NULL) {
-        vQueueDelete(open_jobs);
-    }
-    if (open_slot != NULL) {
-        vSemaphoreDelete(open_slot);
+    if (created) {
+        if (open_worker_handle) vTaskDelete(open_worker_handle);
+        if (open_jobs) vQueueDelete(open_jobs);
+        if (open_slot) vSemaphoreDelete(open_slot);
+        open_worker_handle = NULL; open_jobs = NULL; open_slot = NULL;
     }
     memset(maintenance_token, 0, sizeof(maintenance_token));
     return result;
+}
+
+esp_err_t local_http_stop(void)
+{
+    /* Drain asynchronous jobs BEFORE destroying their HTTP request/server.
+     * Keep the admission slot held throughout stop: racing POSTs can only get
+     * busy, never queue a new physical operation after the drain boundary. */
+    if (open_slot && xSemaphoreTake(open_slot, pdMS_TO_TICKS(10000)) != pdTRUE)
+        return ESP_ERR_TIMEOUT;
+    esp_err_t error = server ? httpd_stop(server) : ESP_OK;
+    if (error == ESP_OK) server = NULL;
+    if (open_slot) xSemaphoreGive(open_slot);
+    if (error != ESP_OK) return error;
+    memset(maintenance_token, 0, sizeof maintenance_token);
+    memset(&maintenance_lease, 0, sizeof maintenance_lease);
+    return ESP_OK;
 }
 
 #else
@@ -488,5 +506,6 @@ esp_err_t local_http_start(const char *token)
     (void)token;
     return ESP_ERR_NOT_SUPPORTED;
 }
+esp_err_t local_http_stop(void) { return ESP_OK; }
 
 #endif

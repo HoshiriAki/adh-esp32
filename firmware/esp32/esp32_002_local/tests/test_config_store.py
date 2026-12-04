@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Host tests: real C config store + simulated NVS faults, and Python wire tool.
 Run python3 tests/test_config_store.py with gcc/clang (or CC) available. No device I/O.
+Set CONFIG_STORE_SANITIZERS=1 to additionally enable ASan/UBSan in the real C suite.
 """
 import importlib.util
 import json
@@ -64,6 +65,26 @@ class ToolTests(unittest.TestCase):
                        {"cell_cfg": {"rx": -1}}, {"wifi_cfg": {"ssid": "a\0b"}}):
             with self.subTest(config=config), self.assertRaises(ValueError):
                 tool.encode_patch(config)
+
+    def test_setup_field_boundaries_and_serialization(self):
+        key = ''.join(chr(0x21 + i % 94) for i in range(192))
+        wire = tool.encode_patch({"erp_cfg": {"token": key}})
+        self.assertEqual(wire[:9], b"CFG2\x01\x0a\x01\xc1\x00")
+        self.assertEqual(wire[9:], key.encode("ascii") + b"\0")
+        for value in (key + "X", "a" * 31, " " + "a" * 31, "a" * 31 + "\x7f", "a" * 31 + "é"):
+            with self.subTest(value=repr(value)), self.assertRaises(ValueError):
+                tool.encode_patch({"erp_cfg": {"token": value}})
+        origin = "https://" + "a" * 63 + "." + "b" * 55
+        self.assertEqual(len(origin), 127)
+        self.assertEqual(tool.validate("erp_cfg", "base_url", origin)[2], origin.encode() + b"\0")
+        for value in (origin + "b", "https://a" + "b" * 63, "https://127.0.0.1", "https://[::1]",
+                      "https://a:443", "https://a/", "https://a?b", "https://a#b", "https://u@a",
+                      "https://a..b", "https://-a.b", "https://a-.b", "https://a.", "https://."):
+            with self.subTest(origin=value), self.assertRaises(ValueError):
+                tool.validate("erp_cfg", "base_url", value)
+        self.assertEqual(tool.validate("erp_cfg", "site_id", "s" * 32)[2], b"s" * 32 + b"\0")
+        with self.assertRaises(ValueError):
+            tool.validate("erp_cfg", "site_id", "s" * 33)
 
     def test_nonempty_apn_is_explicitly_unsupported(self):
         with self.assertRaisesRegex(ValueError, r"nonempty cell_cfg\.apn.*unsupported"):
@@ -143,7 +164,9 @@ class ToolTests(unittest.TestCase):
             for name, text in STUBS.items():
                 (build / name).write_text(text)
             exe = build / ("test.exe" if os.name == "nt" else "test")
-            subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-DCONFIG_STORE_HOST_TEST",
+            sanitizer_flags = (["-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+                               if os.environ.get("CONFIG_STORE_SANITIZERS") == "1" else [])
+            subprocess.run([cc, *sanitizer_flags, "-std=c11", "-Wall", "-Wextra", "-Werror", "-DCONFIG_STORE_HOST_TEST",
                             "-I", str(build), "-I", str(ROOT / "main"), str(ROOT / "tests/test_config_store.c"), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 

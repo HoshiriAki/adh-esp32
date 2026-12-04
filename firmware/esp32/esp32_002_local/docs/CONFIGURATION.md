@@ -8,6 +8,8 @@
 - 秘密放在工程 `private/` 或工程外的受限目录；该目录、bin、根目录 `*.private.json` / `*.patch.json` / `*-token.txt` 已忽略。不提交真实 Wi-Fi、ERP/维护 token、运营商凭据、导出的 NVS。`.gitignore` 不是安全边界；添加文件前检查 `git diff --cached`。Windows 需自己设置目录 ACL，POSIX umask/chmod **不保证 Windows ACL 私密性**。
 - 维护 token 与 ERP token 必须分离。本地维护 token 只用于可信物理 UART，不被远端 ERP 接受。NVS 本实现**未提供加密**；物理 flash 读取者可能取得凭据，CRC 不是密码学防篡改或硬件安全启动。
 
+Issue #15 的[首次三步配网](PROVISIONING.md)使用同一 schema/snapshot，不另写 NVS：Wi-Fi 两字段缺失且 Store 有效才自动进入，partial/CRC/future-schema/uncertain 不当首次设备。身份只读且必须预置 protocol=1；Site 仅本地格式检查，不调用有副作用的 poll。向导获取绑定启动 revision 的 Config Store RAM 写 lease，持有期间认证 console patch 仍会被拒且不会写入；取消并完整恢复旧消费者后才释放，成功/uncertain 则保持至重启。需要预置缺失身份时先取消向导，再走可信物理配置并重启，不与页面并行提交。
+
 ## 字段及单一权威
 
 固件所有配置读取必须使用 `config_store_get_*`，**不得混用 raw `nvs_get_*` 读取 legacy 配置**。逻辑命名空间保持兼容；schema 2 的物理权威是 `gateway_cfg/cfg_store/state` 单一快照。legacy 命名空间原样保留，但快照创建后不再读取或同步更新它们；它们不是第二份活动身份。
@@ -18,7 +20,7 @@
 | `local_cfg` | `token` | 64 个小写十六进制字符，独立本地维护身份 |
 | `local_cfg` | `private_lab` | u8，缺失默认 0，只有**显式 1** 才具备本地 HTTP 启动资格 |
 | `local_cfg` | `usb_vid`, `usb_pid`, `usb_if`, `usb_probe` | 非零 u16 VID/PID，u8 接口、0/1 probe；probe=0 表示非探测模式 |
-| `erp_cfg` | `base_url`, `site_id`, `token` | 唯一远端身份；HTTPS origin 无路径/端口/尾斜线，site 1–32 字母数字/`-`，token 32–128 URL-safe 字符 |
+| `erp_cfg` | `base_url`, `site_id`, `token` | 唯一远端身份；严格 HTTPS DNS origin 最多 127 字节，无 IP/userinfo/路径/端口/尾斜线；site 1–32 字母数字/`-`；Device Access Key 32–192 个非空白 ASCII 可见字节（0x21–0x7e），不截断。SDK 接受 1–192；固件有意采用高熵凭据的 32-byte 下限 |
 | `device_cfg` | `device_id`, `model`, `hw_rev` | 字母数字/`_.-`；最大 64、32、32 字节 |
 | `device_cfg` | `protocol` | u8，缺失默认 **1** 双阶段握手；仅显式 0 允许旧协议迁移，不自动降级 |
 | `cell_cfg` | `enabled` | u8，0/1，缺失默认 0 |

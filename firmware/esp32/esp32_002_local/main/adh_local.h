@@ -37,6 +37,8 @@ esp_err_t adh_local_start(void);
 // Nonblocking exclusive ownership; acquire/release must run in the same task.
 // Release invalidates identity so normal operation must requalify the controller.
 esp_err_t adh_local_maintenance_acquire(void);
+/* Only the task holding maintenance may issue this read-only identity probe. */
+void adh_local_maintenance_probe(void);
 void adh_local_maintenance_release(void);
 void adh_local_status(adh_local_status_t *out);
 adh_open_result_t adh_open_e100(uint8_t row, uint8_t column);

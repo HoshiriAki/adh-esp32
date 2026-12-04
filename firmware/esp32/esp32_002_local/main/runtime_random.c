@@ -49,6 +49,14 @@ esp_err_t runtime_random_init(void)
     return ESP_OK;
 }
 
+void runtime_random_wifi_transition_begin(void)
+{
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    wifi_start_finished = false; /* neither temporary SAR nor unqualified RF */
+    wifi_radio_active = true;
+    xSemaphoreGive(mutex);
+}
+
 void runtime_random_wifi_started(bool radio_active)
 {
     xSemaphoreTake(mutex, portMAX_DELAY);

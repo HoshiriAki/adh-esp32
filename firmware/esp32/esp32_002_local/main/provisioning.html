@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f5f7">
+<meta name="setup-token" content="{{CSRF}}">
+<title>ADH · Device Onboarding</title>
+<style nonce="{{CSRF}}">
+:root{
+  color-scheme:light;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",Arial,sans-serif;
+  color:#1d1d1f;background:#f5f5f7;
+  --ink:#1d1d1f;--muted:#6e6e73;--soft:#86868b;--line:#e5e5ea;
+  --blue:#0071e3;--blue-soft:#edf5ff;--green:#248a3d;--green-soft:#edf8ef;
+  --amber:#9a6700;--amber-soft:#fff7e5;--red:#c9342d;--red-soft:#fff1f0;
+  --shadow:0 16px 46px rgba(15,20,30,.055);
+  --ease:cubic-bezier(.22,.68,0,1)
+}
+*{box-sizing:border-box}
+html{min-width:320px;min-height:100%;scroll-behavior:smooth}
+body{margin:0;min-width:320px;min-height:100vh;background:radial-gradient(ellipse at 50% -18%,#fff,transparent 56%),#f5f5f7}
+button,input{font:inherit}
+button{-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible{outline:3px solid rgba(0,113,227,.22);outline-offset:3px}
+main{width:min(100% - 16px,760px);min-height:100svh;margin:0 auto;padding:22px 0 20px;display:flex;flex-direction:column}
+.hero{max-width:660px;margin:0 auto 18px;text-align:center}
+.overline{margin:0 0 8px;color:var(--blue);font-size:10px;font-weight:760;letter-spacing:.17em}
+h1{margin:0;padding:0 4px;font-size:clamp(27px,6vw,42px);line-height:1.14;letter-spacing:-.05em;font-weight:730;text-wrap:balance;overflow-wrap:anywhere}
+.hero-copy{margin:8px auto 0;padding:0 6px;color:var(--muted);font-size:12px;line-height:1.5}
+.flow-meta{margin:0 0 12px;padding:0 4px}
+.flow-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:8px}
+.flow-title{font-size:15px;font-weight:700;letter-spacing:-.025em}
+.flow-counter{color:#77777e;font-size:10px;letter-spacing:.08em;white-space:nowrap}
+.flow-bars{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.flow-bar{height:4px;border-radius:999px;background:#dedee3;overflow:hidden}
+.flow-bar::after{content:"";display:block;width:0;height:100%;border-radius:inherit;background:var(--blue);transition:width .28s var(--ease)}
+.flow-bar.active::after,.flow-bar.done::after{width:100%}
+/* The shell stays in place: only the content layers move. */
+.stage{position:relative;isolation:isolate;overflow:hidden;display:grid;min-width:0;align-items:stretch;flex:1 0 auto;min-height:max(340px,calc(100svh - 250px));border:1px solid rgba(0,0,0,.055);border-radius:23px;background:#fff;box-shadow:var(--shadow)}
+.panel{grid-area:1/1;min-width:0;min-height:calc(max(340px,100svh - 250px) - 2px);display:flex;flex-direction:column;padding:19px 19px 17px;background:transparent}
+.panel[hidden]{display:none}
+.stage.is-switching{flex:0 0 auto;grid-template-rows:minmax(0,1fr);overflow:hidden;overflow-anchor:none}
+.stage.is-switching>.panel{min-height:0;pointer-events:none}
+.stage.is-switching>.panel>*{flex-shrink:0}
+.stage>.panel.is-outgoing{position:absolute;inset:0 0 auto 0;width:100%;z-index:0;pointer-events:none}
+.stage.is-switching>.panel:not(.is-outgoing){position:relative;z-index:1}
+.panel-head{margin:0 0 17px}
+.kicker{margin:0 0 6px;color:var(--blue);font-size:9px;font-weight:760;letter-spacing:.15em}
+h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045em;font-weight:710}
+.description{margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+.section-label{margin:0 0 9px;color:#515158;font-size:11px;font-weight:700}
+.network-list{display:grid;gap:8px}
+.network-card{width:100%;display:flex;align-items:center;gap:11px;padding:11px 12px;border:1px solid #e7e7ec;border-radius:15px;background:#fff;text-align:left;cursor:pointer;transition:border-color .18s ease,background .18s ease,box-shadow .18s ease,transform .18s var(--ease)}
+.network-card:hover{border-color:#c9dfff;background:#fbfdff}
+.network-card:active{transform:scale(.99)}
+.network-card[aria-pressed="true"]{border-color:#78b7f4;background:#f6fbff;box-shadow:0 0 0 3px rgba(0,113,227,.075)}
+.wifi-symbol{width:37px;height:37px;display:grid;place-items:center;flex:0 0 auto;border-radius:12px;background:#f2f2f7;color:#73737b}
+.network-card[aria-pressed="true"] .wifi-symbol{background:#e3f0ff;color:var(--blue)}
+.wifi-symbol.is-muted{color:#a7a7af}
+.network-card[aria-pressed="true"] .wifi-symbol.is-muted{color:#9a9aa2}
+.selected-network-icon.is-muted,.device-icon.is-muted,.final-icon.is-muted{background:#f2f2f7;color:#9999a1}
+.network-copy{min-width:0;flex:1}
+.network-name{display:block;overflow:hidden;font-size:12px;font-weight:690;text-overflow:ellipsis;white-space:nowrap}
+.network-meta{display:block;margin-top:3px;color:var(--soft);font-size:9px}
+.network-side{display:grid;justify-items:end;gap:4px;color:var(--soft);font-size:9px}
+.selected-check{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--blue);color:white;font-size:10px;opacity:0;transform:scale(.7);transition:opacity .18s ease,transform .18s var(--ease)}
+.network-card[aria-pressed="true"] .selected-check{opacity:1;transform:scale(1)}
+.helper-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px}
+.helper-note{color:var(--soft);font-size:9px;line-height:1.4}
+.text-button{padding:4px 0;border:0;background:transparent;color:var(--blue);font-size:10px;font-weight:670;cursor:pointer}
+.manual-ssid{display:none;margin-top:10px;padding:12px;border:1px solid #e9e9ee;border-radius:13px;background:#fafafd}
+.manual-ssid.visible{display:block}
+.field{display:grid;gap:5px;min-width:0}
+.field label,.field>label{color:#44444a;font-size:10px;font-weight:680}
+.field input{width:100%;min-width:0;height:43px;padding:9px 11px;border:1px solid #d8d8de;border-radius:11px;background:#fff;color:var(--ink);font-size:12px;transition:border-color .18s ease,box-shadow .18s ease}
+.field input::placeholder{color:#a8a8af}
+.field input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,113,227,.1)}
+.input-wrap{position:relative}
+.input-wrap input{padding-right:54px}
+.input-action{position:absolute;top:50%;right:8px;transform:translateY(-50%);padding:5px 7px;border:0;border-radius:7px;background:transparent;color:var(--blue);font-size:10px;font-weight:680;cursor:pointer}
+.selected-network{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid #dceaff;border-radius:14px;background:#f5faff}
+.selected-network-icon{width:37px;height:37px;display:grid;place-items:center;flex:0 0 auto;border-radius:11px;background:#e3f0ff;color:var(--blue)}
+.selected-network-copy{min-width:0;flex:1}
+.selected-network-copy strong{display:block;overflow:hidden;font-size:12px;font-weight:690;text-overflow:ellipsis;white-space:nowrap}
+.selected-network-copy span{display:block;margin-top:3px;color:var(--soft);font-size:9px}
+.form-stack{display:grid;gap:11px}
+.server-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.server-grid .origin-field{grid-column:auto}
+.field-hint{color:var(--soft);font-size:9px;line-height:1.35}
+.validation-box{display:none;margin-top:13px;padding:12px;border:1px solid #e8e8ed;border-radius:14px;background:#fafafd}
+.validation-box.visible{display:block}
+.validation-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+.validation-head strong{font-size:11px;font-weight:700}
+.validation-tag{padding:4px 8px;border-radius:999px;background:#eeeef2;color:#77777e;font-size:9px;font-weight:700;white-space:nowrap}
+.validation-tag.success{background:var(--green-soft);color:var(--green)}
+.validation-tag.error{background:var(--red-soft);color:var(--red)}
+.validation-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.validation-item{display:flex;align-items:center;justify-content:space-between;gap:7px;min-width:0;padding:7px 8px;border:1px solid #ededf0;border-radius:9px;background:#fff}
+.validation-item span:first-child{min-width:0;overflow:hidden;color:#55555c;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+.validation-state{flex:0 0 auto;color:#8a8a91;font-size:9px;font-weight:700}
+.validation-state.pass{color:var(--green)}.validation-state.fail{color:var(--red)}.validation-state.pending{color:#9a6700}
+.site-limit{margin:8px 0 0;color:#8a6715;font-size:9px;line-height:1.4}
+.validation-error{display:none;margin-top:8px;color:var(--red);font-size:10px;line-height:1.4}
+.validation-error.visible{display:block}
+.device-head{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:10px}
+.device-head strong{font-size:11px;font-weight:700}
+.demo-tag{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid #f0e2bd;border-radius:999px;background:#fff9e9;color:#8a6715;font-size:9px;font-weight:700;white-space:nowrap}
+.demo-tag::before{content:"";width:6px;height:6px;border-radius:50%;background:#d99b20}
+.device-groups{display:grid;gap:9px}
+.device-group{padding:12px;border:1px solid #e9e9ee;border-radius:14px;background:#fafafd}
+.device-group-title{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.device-icon{width:29px;height:29px;display:grid;place-items:center;border-radius:9px;background:#edf5ff;color:var(--blue)}
+.device-group-title strong{font-size:11px;font-weight:690}
+.device-group-title .group-state{margin-left:auto;color:var(--soft);font-size:9px}
+.device-rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.device-row{min-width:0;padding:8px 9px;border:1px solid #ededf0;border-radius:10px;background:#fff}
+.device-row.wide{grid-column:1/-1}
+.device-row label{display:block;color:var(--soft);font-size:8px;font-weight:680;letter-spacing:.04em}
+.device-value{display:flex;align-items:center;gap:6px;margin-top:4px;min-width:0;color:var(--ink);font-size:10px;font-weight:680;overflow-wrap:anywhere}
+.device-value .value-text{min-width:0;overflow-wrap:anywhere}
+.state-dot{width:7px;height:7px;flex:0 0 auto;border-radius:50%;background:#b7b7be}
+.state-dot.ok{background:#30a46c;box-shadow:0 0 0 3px rgba(48,164,108,.1)}
+.state-dot.warn{background:#d99b20;box-shadow:0 0 0 3px rgba(217,155,32,.1)}
+.state-dot.bad{background:#d94b45;box-shadow:0 0 0 3px rgba(217,75,69,.1)}
+.state-dot.pending{background:#d99b20;animation:pulse .9s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.signal-icon .signal-base{fill:#c9cbd2;opacity:.96}.signal-icon .signal-value{fill:currentColor}.signal-inline .signal-icon{flex:0 0 24px}.signal-inline{display:flex;align-items:center;gap:7px;min-width:0}
+.signal-inline .ui-icon{color:#30a46c}
+.signal-inline.is-unavailable .ui-icon{color:var(--soft)}
+.detect-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px}
+.detect-state{color:var(--soft);font-size:9px}
+.device-footnote{margin:8px 0 0;color:var(--soft);font-size:9px;line-height:1.35}
+.final-summary{display:grid;gap:8px;margin-top:14px}
+.final-row{display:flex;align-items:center;gap:10px;padding:10px 11px;border:1px solid #e9e9ee;border-radius:12px;background:#fafafd}
+.final-icon{width:29px;height:29px;display:grid;place-items:center;flex:0 0 auto;border-radius:9px;background:#edf5ff;color:var(--blue)}
+.final-copy{min-width:0;flex:1}
+.final-copy span{display:block;color:var(--soft);font-size:8px;font-weight:700;letter-spacing:.06em}
+.final-copy strong{display:block;margin-top:3px;overflow:hidden;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.final-ready{display:flex;align-items:center;gap:8px;margin-top:11px;padding:10px 11px;border-radius:11px;background:var(--green-soft);color:#286c3a;font-size:10px;font-weight:650}
+.actions{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-top:auto;padding-top:13px;border-top:1px solid #eeeef1}
+.button{min-width:0;min-height:41px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 13px;border:1px solid transparent;border-radius:999px;font-size:10px;font-weight:690;cursor:pointer;transition:background .18s ease,border-color .18s ease,transform .18s var(--ease),opacity .18s ease}
+.ui-icon{display:block;width:24px;height:24px;flex:0 0 24px}
+.signal-inline .value-text{color:var(--ink)}
+.button:active:not(:disabled){transform:scale(.975)}
+.button-primary{background:var(--blue);color:#fff;box-shadow:0 3px 8px rgba(0,113,227,.16)}
+.button-primary:hover:not(:disabled){background:#0077ed}
+.button-secondary{border-color:#e2e2e7;background:#fff;color:#3d3d43}
+.button-secondary:hover:not(:disabled){background:#f5f5f7}
+.button:disabled{opacity:.42;cursor:not-allowed;box-shadow:none}
+.actions .button{flex:1 1 0}
+#final-view{display:flex;flex:1;flex-direction:column}
+#final-view[hidden]{display:none}
+#final-view .actions{margin-top:auto}
+.complete{text-align:center;padding:15px 0 5px}
+.complete-icon{width:58px;height:58px;display:grid;place-items:center;margin:0 auto 13px;border-radius:50%;background:var(--green-soft);color:var(--green);font-size:27px}
+.complete h2{font-size:26px}
+.complete p{max-width:390px;margin:8px auto 0;color:var(--muted);font-size:11px;line-height:1.5}
+.footer{margin:12px 0 0;color:#a1a1a6;font-size:9px;text-align:center}
+@media(max-width:380px){
+  main{padding-top:17px}
+  .hero{margin-bottom:14px}
+  .panel{padding:16px 13px 14px}
+  .actions{gap:7px}
+  .button{padding:8px 9px;font-size:9px}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+.password-field{margin-top:15px}.complete-actions{justify-content:center;border:0}
+.identity-summary{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:10px;color:var(--muted)}
+.final-ready:not(.confirmed){background:#f2f2f7;color:var(--muted)}
+.final-ready.confirmed{background:var(--green-soft);color:var(--green)}
+.network-card:disabled{opacity:.55;cursor:not-allowed}
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <p class="overline">ADH · DEVICE ONBOARDING</p>
+    <h1>让我们开始设置你的设备。</h1>
+    <p class="hero-copy">连接网络，验证服务器，检查设备。</p>
+  </header>
+
+  <div class="flow-meta" aria-label="设置进度">
+    <div class="flow-head">
+      <div class="flow-title" id="flow-title">选择 Wi-Fi</div>
+      <div class="flow-counter" id="flow-counter">STEP 01 OF 05</div>
+    </div>
+    <div class="flow-bars">
+      <div class="flow-bar active" data-bar="1"></div>
+      <div class="flow-bar" data-bar="2"></div>
+      <div class="flow-bar" data-bar="3"></div>
+      <div class="flow-bar" data-bar="4"></div>
+      <div class="flow-bar" data-bar="5"></div>
+    </div>
+  </div>
+
+  <div class="stage" id="stage">
+    <section class="panel" data-panel="1" aria-labelledby="step1-title">
+      <div class="panel-head">
+        <p class="kicker">STEP 01 / WI-FI</p>
+        <h2 id="step1-title">选择 Wi-Fi 网络</h2>
+        <p class="description">选择设备附近的 2.4 GHz 网络。</p>
+      </div>
+      <p class="section-label">附近的网络</p>
+      <div class="network-list" id="network-list"></div>
+      <div class="helper-row">
+        <span class="helper-note" id="scan-note" aria-live="polite">正在读取</span>
+        <button class="text-button" type="button" id="manual-toggle">手动输入 SSID</button>
+        <button class="text-button" type="button" id="rescan">重新扫描 ↻</button>
+      </div>
+      <div class="manual-ssid" id="manual-ssid">
+        <div class="field"><label for="manual-ssid-input">隐藏网络名称</label><input id="manual-ssid-input" maxlength="32" placeholder="输入 SSID" autocomplete="off"></div>
+        <button class="text-button" type="button" id="use-manual">使用此网络</button>
+      </div>
+      <div class="actions">
+        <span class="helper-note">选择网络后继续</span>
+        <button class="button button-primary" type="button" id="next1"><span>继续</span><span class="ui-icon-slot" data-icon="arrowRight" aria-hidden="true"></span></button>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="2" aria-labelledby="step2-title" hidden>
+      <div class="panel-head">
+        <p class="kicker">STEP 02 / WI-FI PASSWORD</p>
+        <h2 id="step2-title">输入网络密码</h2>
+      </div>
+      <div class="selected-network">
+        <span class="selected-network-icon" id="selected-network-icon" aria-hidden="true"><span class="ui-icon-slot" data-icon="wifi1" aria-hidden="true"></span></span>
+        <span class="selected-network-copy"><strong id="chosen-ssid">Home Wi-Fi</strong><span id="chosen-security">WPA2 · 信号强</span></span>
+        <span class="state-dot ok" aria-label="已选择"></span>
+      </div>
+      <div class="field password-field">
+        <label for="wifi-password">Wi-Fi 密码</label>
+        <div class="input-wrap"><input id="wifi-password" type="password" placeholder="输入无线网络密码" autocomplete="new-password"><button class="input-action" type="button" data-toggle="wifi-password">显示</button></div>
+      </div>
+      <div class="actions">
+        <button class="button button-secondary" type="button" id="back2"><span class="ui-icon-slot" data-icon="arrowLeft" aria-hidden="true"></span><span>返回</span></button>
+        <button class="button button-primary" type="button" id="next2"><span>继续</span><span class="ui-icon-slot" data-icon="arrowRight" aria-hidden="true"></span></button>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="3" aria-labelledby="step3-title" hidden>
+      <div class="panel-head">
+        <p class="kicker">STEP 03 / SERVER</p>
+        <h2 id="step3-title">连接你的服务器</h2>
+        <pre class="identity-summary" id="identity" aria-live="polite">正在读取设备身份</pre>
+      </div>
+      <div class="form-stack">
+        <div class="server-grid">
+          <div class="field origin-field">
+            <label for="server-origin">服务器地址</label>
+            <input id="server-origin" type="url" placeholder="https://device.example.com" autocomplete="url" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="field">
+            <label for="site-id">站点 ID</label>
+            <input id="site-id" placeholder="SITE-001" maxlength="32" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="access-key">设备接入密钥</label>
+            <div class="input-wrap"><input id="access-key" type="password" placeholder="粘贴接入密钥" autocomplete="new-password"><button class="input-action" type="button" data-toggle="access-key">显示</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="validation-box" id="validation-box" aria-live="polite">
+        <div class="validation-head">
+          <strong>连接验证</strong>
+          <span class="validation-tag" id="validation-tag">等待验证</span>
+        </div>
+        <div class="validation-grid">
+          <div class="validation-item"><span>Wi-Fi / DHCP</span><span class="validation-state" id="check-wifi">—</span></div>
+          <div class="validation-item"><span>DNS 解析</span><span class="validation-state" id="check-dns">—</span></div>
+          <div class="validation-item"><span>TLS 证书 / 主机名</span><span class="validation-state" id="check-tls">—</span></div>
+          <div class="validation-item"><span>设备身份认证</span><span class="validation-state" id="check-auth">—</span></div>
+          <div class="validation-item"><span>Session Bootstrap</span><span class="validation-state" id="check-bootstrap">—</span></div>
+          <div class="validation-item"><span>Session Ready</span><span class="validation-state" id="check-ready">—</span></div>
+        </div>
+        <p class="site-limit">Site ID：仅格式检查，远端绑定未验证。</p>
+        <p class="validation-error" id="validation-error"></p>
+      </div>
+
+      <div class="actions">
+        <button class="button button-secondary" type="button" id="back3"><span class="ui-icon-slot" data-icon="arrowLeft" aria-hidden="true"></span><span>返回</span></button>
+        <button class="button button-primary" type="button" id="verify-server" disabled>验证服务器连接</button>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="4" aria-labelledby="step4-title" hidden>
+      <div class="panel-head">
+        <p class="kicker">STEP 04 / DEVICE</p>
+        <h2 id="step4-title">检查物理设备</h2>
+      </div>
+      <div class="device-head">
+        <strong>设备自动检测</strong>
+        <span class="helper-note" id="device-data-tag">等待设备数据</span>
+      </div>
+      <div class="device-groups">
+        <section class="device-group" aria-label="ADH 控制板状态">
+          <div class="device-group-title">
+            <span class="device-icon" id="adh-icon" aria-hidden="true"><span class="ui-icon-slot" data-icon="developerBoard" aria-hidden="true"></span></span>
+            <strong>ADH 控制板</strong>
+            <span class="group-state" id="adh-state-label">读取中</span>
+          </div>
+          <div class="device-rows">
+            <div class="device-row"><label>ADH 链路</label><div class="device-value" id="adh-link">读取中</div></div>
+            <div class="device-row"><label>固件版本</label><div class="device-value" id="adh-version">读取中</div></div>
+            <div class="device-row wide"><label>设备掩码（MASK）</label><div class="device-value" id="adh-mask">读取中</div></div>
+          </div>
+        </section>
+        <section class="device-group" aria-label="蜂窝数据板状态">
+          <div class="device-group-title">
+            <span class="device-icon" id="cell-icon" aria-hidden="true"><span class="ui-icon-slot" data-icon="cellularOff" aria-hidden="true"></span></span>
+            <strong>蜂窝数据板</strong>
+            <span class="group-state" id="cell-state-label">读取中</span>
+          </div>
+          <div class="device-rows">
+            <div class="device-row"><label>模块状态</label><div class="device-value" id="cell-link">读取中</div></div>
+            <div class="device-row"><label>信号强度</label><div class="device-value" id="cell-signal">读取中</div></div>
+            <div class="device-row wide"><label>获取的 IP 地址</label><div class="device-value" id="cell-ip">读取中</div></div>
+          </div>
+        </section>
+      </div>
+      <div class="detect-row">
+        <span class="detect-state" id="detect-state">正在读取设备状态</span>
+        <button class="text-button" type="button" id="redetect">重新检测 ↻</button>
+      </div>
+      <div class="actions">
+        <button class="button button-secondary" type="button" id="back4"><span class="ui-icon-slot" data-icon="arrowLeft" aria-hidden="true"></span><span>返回</span></button>
+        <button class="button button-primary" type="button" id="next4" disabled><span>继续</span><span class="ui-icon-slot" data-icon="arrowRight" aria-hidden="true"></span></button>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="5" aria-labelledby="step5-title" hidden>
+      <div id="final-view">
+        <div class="panel-head">
+          <p class="kicker">STEP 05 / COMPLETE</p>
+          <h2 id="step5-title">完成设备设置</h2>
+          <p class="description">确认配置并保存到设备。</p>
+        </div>
+        <div class="final-summary">
+          <div class="final-row"><span class="final-icon" id="final-wifi-icon"></span><span class="final-copy"><span>WI-FI NETWORK</span><strong id="final-ssid">—</strong></span></div>
+          <div class="final-row"><span class="final-icon"><span class="ui-icon-slot" data-icon="server" aria-hidden="true"></span></span><span class="final-copy"><span>SERVER</span><strong id="final-server">—</strong></span></div>
+          <div class="final-row"><span class="final-icon"><span class="ui-icon-slot" data-icon="developerBoard" aria-hidden="true"></span></span><span class="final-copy"><span>DEVICE CHECK</span><strong id="final-device">—</strong></span></div>
+        </div>
+        <div class="final-ready"><i class="state-dot pending" id="final-state-dot"></i><span id="final-ready-text">等待验证结果</span></div>
+        <div class="actions">
+          <button class="button button-secondary" type="button" id="back5"><span class="ui-icon-slot" data-icon="arrowLeft" aria-hidden="true"></span><span>返回</span></button>
+          <button class="button button-primary" type="button" id="finish">保存并完成</button>
+        </div>
+      </div>
+      <div class="complete" id="complete-view" hidden>
+        <div class="complete-icon"><span class="ui-icon-slot" data-icon="checkmark" aria-hidden="true"></span></div>
+        <p class="kicker">SETUP COMPLETE</p>
+        <h2>设备设置完成。</h2>
+        <p>设备已确认配置保存，将自动重启。</p>
+        <div class="actions complete-actions"><button class="button button-secondary" type="button" id="restart">返回首页</button></div>
+      </div>
+    </section>
+  </div>
+  <p class="footer">ADH · Device Onboarding · <button type="button" class="text-button" id="cancel-setup">取消设置</button></p>
+</main>
+
+<script nonce="{{CSRF}}">
+(() => {
+  'use strict';
+  const $=id=>document.getElementById(id);
+  // Fluent UI System Icons (Microsoft Corporation), 24px Regular.
+  // SVG paths are embedded locally; no icon package, CDN, or runtime request.
+  const ICON_PATHS={
+    wifi1:'M17.7449 10.7506C18.3357 11.3414 18.8472 12.058 19.2369 12.8199C19.4255 13.1886 19.2795 13.6405 18.9107 13.8291C18.5419 14.0177 18.09 13.8717 17.9014 13.5029C17.5811 12.8766 17.1608 12.2878 16.6843 11.8112C14.1216 9.24857 9.96674 9.24857 7.40409 11.8112C6.90627 12.309 6.50186 12.8688 6.1905 13.4844C6.00354 13.854 5.55234 14.0021 5.18272 13.8151C4.8131 13.6281 4.66503 13.1769 4.85198 12.8073C5.23479 12.0505 5.73283 11.3612 6.34343 10.7506C9.49187 7.60212 14.5965 7.60212 17.7449 10.7506ZM15.6431 13.8194C16.0907 14.267 16.4589 14.8167 16.7152 15.4016C16.8814 15.781 16.7087 16.2233 16.3293 16.3895C15.9499 16.5558 15.5076 16.383 15.3413 16.0036C15.1582 15.5858 14.8946 15.1922 14.5824 14.8801C13.1797 13.4773 10.9054 13.4773 9.50266 14.8801C9.19214 15.1906 8.94004 15.5688 8.75546 15.9906C8.58941 16.3701 8.14718 16.5431 7.76771 16.3771C7.38823 16.211 7.21521 15.7688 7.38125 15.3893C7.6387 14.8009 7.99509 14.2663 8.442 13.8194C10.4305 11.8309 13.6546 11.8309 15.6431 13.8194ZM20.4481 8.27868C20.9571 8.78773 21.4378 9.3693 21.8562 9.97556C22.0915 10.3165 22.0059 10.7836 21.665 11.0188C21.3241 11.2541 20.857 11.1685 20.6217 10.8276C20.2537 10.2944 19.8308 9.78273 19.3874 9.33934C15.3074 5.25928 8.69231 5.25928 4.61225 9.33934C4.19038 9.76121 3.77196 10.2728 3.39022 10.8231C3.15412 11.1634 2.68683 11.2479 2.34649 11.0118C2.00615 10.7757 1.92166 10.3084 2.15776 9.9681C2.58792 9.34803 3.06233 8.76794 3.55159 8.27868C8.21743 3.61284 15.7823 3.61284 20.4481 8.27868ZM13.0606 16.4391C13.6465 17.0249 13.6465 17.9748 13.0606 18.5607C12.4748 19.1465 11.5249 19.1465 10.9391 18.5607C10.3532 17.9748 10.3532 17.0249 10.9391 16.4391C11.5249 15.8532 12.4748 15.8532 13.0606 16.4391Z',
+    wifi2:'M17.7449 10.751C18.3356 11.3418 18.8471 12.0584 19.2368 12.8203C19.4254 13.1891 19.2794 13.6409 18.9106 13.8295C18.5418 14.0182 18.09 13.8721 17.9013 13.5033C17.581 12.877 17.1608 12.2882 16.6842 11.8116C14.1215 9.24898 9.96666 9.24898 7.404 11.8116C6.90618 12.3095 6.50177 12.8692 6.19041 13.4848C6.00346 13.8544 5.55226 14.0025 5.18264 13.8155C4.81302 13.6286 4.66494 13.1774 4.8519 12.8077C5.23471 12.0509 5.73283 11.3616 6.34334 10.751C9.49178 7.60254 14.5964 7.60254 17.7449 10.751ZM15.643 13.8198C16.0906 14.2674 16.4588 14.8171 16.7151 15.402C16.8814 15.7814 16.7086 16.2237 16.3292 16.3899C15.9498 16.5562 15.5075 16.3834 15.3412 16.004C15.1581 15.5862 14.8945 15.1927 14.5823 14.8805C13.1796 13.4777 10.9053 13.4777 9.50257 14.8805C9.19206 15.191 8.93995 15.5692 8.75537 15.991C8.58933 16.3705 8.1471 16.5435 7.76762 16.3775C7.38815 16.2114 7.21512 15.7692 7.38117 15.3897C7.63862 14.8013 7.995 14.2667 8.44191 13.8198C10.4304 11.8313 13.6545 11.8313 15.643 13.8198ZM13.0606 16.4395C13.6464 17.0253 13.6464 17.9752 13.0606 18.5611C12.4748 19.1469 11.5248 19.1469 10.939 18.5611C10.3531 17.9752 10.3531 17.0253 10.939 16.4395C11.5248 15.8536 12.4747 15.8536 13.0606 16.4395Z',
+    wifi3:'M10.9392 16.4392C11.5251 15.8533 12.475 15.8533 13.0608 16.4392C13.6467 17.025 13.6467 17.9749 13.0608 18.5608C12.475 19.1466 11.5251 19.1466 10.9392 18.5608C10.3534 17.9749 10.3534 17.025 10.9392 16.4392ZM8.44219 13.8195C10.4307 11.831 13.6548 11.831 15.6433 13.8195C16.0909 14.2671 16.4591 14.8168 16.7154 15.4017C16.8816 15.7811 16.7089 16.2234 16.3295 16.3896C15.9501 16.5559 15.5078 16.3831 15.3415 16.0037C15.1584 15.5859 14.8948 15.1924 14.5826 14.8802C13.1799 13.4774 10.9056 13.4774 9.50285 14.8802C9.19234 15.1907 8.94004 15.5689 8.75565 15.9907C8.58961 16.3702 8.14738 16.5432 7.7679 16.3772C7.38842 16.2111 7.2154 15.7689 7.38145 15.3894C7.6389 14.801 7.99528 14.2664 8.44219 13.8195Z',
+    wifi4:'M10.9394 18.561C11.5253 19.1468 12.4751 19.1468 13.061 18.561C13.6468 17.9751 13.6468 17.0253 13.061 16.4394C12.4753 15.8535 11.5253 15.8535 10.9394 16.4394C10.3535 17.0253 10.3535 17.9751 10.9394 18.561Z',
+    wifiOff:'M3.28034 2.21968C2.98745 1.92678 2.51257 1.92677 2.21968 2.21966C1.92678 2.51255 1.92677 2.98743 2.21966 3.28032L5.58402 6.64475C4.8631 7.10444 4.18071 7.64908 3.5511 8.27869C3.06185 8.76794 2.58743 9.34804 2.15727 9.9681C1.92117 10.3084 2.00567 10.7757 2.346 11.0118C2.68634 11.2479 3.15363 11.1634 3.38974 10.8231C3.77147 10.2728 4.18989 9.76122 4.61177 9.33935C5.24464 8.70647 5.93852 8.17176 6.67447 7.73522L8.26593 9.32671C7.57451 9.69363 6.92526 10.1682 6.34294 10.7506C5.73234 11.3612 5.2343 12.0505 4.8515 12.8073C4.66454 13.1769 4.81261 13.6281 5.18224 13.8151C5.55186 14.0021 6.00305 13.854 6.19001 13.4844C6.50137 12.8688 6.90578 12.3091 7.4036 11.8112C7.9936 11.2212 8.668 10.7671 9.38794 10.4487L11.3185 12.3794C10.2659 12.5297 9.25126 13.0097 8.44151 13.8194C7.9946 14.2663 7.63821 14.8009 7.38076 15.3893C7.21472 15.7688 7.38774 16.211 7.76722 16.3771C8.14669 16.5431 8.58892 16.3701 8.75497 15.9906C8.93955 15.5688 9.19165 15.1906 9.50217 14.8801C10.4134 13.9689 11.6924 13.6496 12.8613 13.9222L20.7194 21.7805C21.0123 22.0734 21.4872 22.0734 21.7801 21.7805C22.073 21.4876 22.073 21.0127 21.7801 20.7198L3.28034 2.21968ZM11.5842 8.40227L13.1676 9.98565C14.4554 10.2084 15.6894 10.8169 16.6838 11.8112C17.1603 12.2878 17.5806 12.8766 17.9009 13.5029C18.0896 13.8717 18.5414 14.0177 18.9102 13.8291C19.279 13.6405 19.425 13.1887 19.2364 12.8199C18.8467 12.058 18.3352 11.3414 17.7445 10.7506C16.0533 9.05945 13.7978 8.27668 11.5842 8.40227ZM8.48684 5.30481L9.71316 6.53115C13.0869 5.77801 16.7617 6.71408 19.3869 9.33935C19.8303 9.78274 20.2532 10.2944 20.6212 10.8276C20.8565 11.1685 21.3236 11.2541 21.6645 11.0188C22.0054 10.7836 22.091 10.3165 21.8557 9.97557C21.4373 9.36931 20.9567 8.78773 20.4476 8.27869C17.2106 5.04172 12.5784 4.05043 8.48684 5.30481ZM13.0601 16.4391C13.646 17.0249 13.646 17.9748 13.0601 18.5607C12.4743 19.1465 11.5244 19.1465 10.9386 18.5607C10.3527 17.9748 10.3527 17.0249 10.9386 16.4391C11.5244 15.8532 12.4743 15.8532 13.0601 16.4391Z',
+    cellularData1:'M3.75 17C4.1297 17 4.44349 17.2822 4.49315 17.6483L4.5 17.75V19.25C4.5 19.6642 4.16421 20 3.75 20C3.3703 20 3.05651 19.7179 3.00685 19.3518L3 19.25V17.75C3 17.3358 3.33579 17 3.75 17ZM11.75 11C12.1297 11 12.4435 11.2822 12.4932 11.6483L12.5 11.75V19.25C12.5 19.6642 12.1642 20 11.75 20C11.3703 20 11.0565 19.7179 11.0068 19.3518L11 19.25V11.75C11 11.3358 11.3358 11 11.75 11ZM15.75 8.00004C16.1297 8.00004 16.4435 8.28219 16.4932 8.64826L16.5 8.75004V19.25C16.5 19.6642 16.1642 20 15.75 20C15.3703 20 15.0565 19.7178 15.0068 19.3518L15 19.25V8.75004C15 8.33582 15.3358 8.00004 15.75 8.00004ZM19.7427 5.00004C20.1224 4.99639 20.4389 5.27526 20.4921 5.64054L20.5 5.74216V19.2432C20.504 19.6571 20.1715 19.9958 19.7573 19.9999C19.3776 20.0035 19.0611 19.7246 19.0079 19.3594L19 19.2577V5.7567C18.996 5.34284 19.3285 5.00409 19.7427 5.00004ZM7.75 14C8.1297 14 8.44349 14.2822 8.49315 14.6483L8.5 14.75V19.2488C8.5 19.663 8.16421 19.9988 7.75 19.9988C7.3703 19.9988 7.05651 19.7166 7.00685 19.3505L7 19.2488V14.75C7 14.3358 7.33579 14 7.75 14Z',
+    cellularData2:'M3.75 17C4.1297 17 4.44349 17.2822 4.49315 17.6482L4.5 17.75V19.25C4.5 19.6642 4.16421 20 3.75 20C3.3703 20 3.05651 19.7178 3.00685 19.3518L3 19.25V17.75C3 17.3358 3.33579 17 3.75 17ZM11.75 11C12.1297 11 12.4435 11.2822 12.4932 11.6482L12.5 11.75V19.25C12.5 19.6642 12.1642 20 11.75 20C11.3703 20 11.0565 19.7178 11.0068 19.3518L11 19.25V11.75C11 11.3358 11.3358 11 11.75 11ZM15.75 8C16.1297 8 16.4435 8.28215 16.4932 8.64823L16.5 8.75V19.25C16.5 19.6642 16.1642 20 15.75 20C15.3703 20 15.0565 19.7178 15.0068 19.3518L15 19.25V8.75C15 8.33579 15.3358 8 15.75 8ZM7.75 14C8.1297 14 8.44349 14.2822 8.49315 14.6482L8.5 14.75V19.2487C8.5 19.6629 8.16421 19.9987 7.75 19.9987C7.3703 19.9987 7.05651 19.7166 7.00685 19.3505L7 19.2487V14.75C7 14.3358 7.33579 14 7.75 14Z',
+    cellularData3:'M3.75 17C4.1297 17 4.44349 17.2822 4.49315 17.6482L4.5 17.75V19.25C4.5 19.6642 4.16421 20 3.75 20C3.3703 20 3.05651 19.7178 3.00685 19.3518L3 19.25V17.75C3 17.3358 3.33579 17 3.75 17ZM11.75 11C12.1297 11 12.4435 11.2822 12.4932 11.6482L12.5 11.75V19.25C12.5 19.6642 12.1642 20 11.75 20C11.3703 20 11.0565 19.7178 11.0068 19.3518L11 19.25V11.75C11 11.3358 11.3358 11 11.75 11ZM7.75 14C8.1297 14 8.44349 14.2822 8.49315 14.6482L8.5 14.75V19.2487C8.5 19.6629 8.16421 19.9987 7.75 19.9987C7.3703 19.9987 7.05651 19.7166 7.00685 19.3505L7 19.2487V14.75C7 14.3358 7.33579 14 7.75 14Z',
+    cellularData4:'M3.75 17C4.1297 17 4.44349 17.2822 4.49315 17.6482L4.5 17.75V19.25C4.5 19.6642 4.16421 20 3.75 20C3.3703 20 3.05651 19.7178 3.00685 19.3518L3 19.25V17.75C3 17.3358 3.33579 17 3.75 17ZM7.75 14C8.1297 14 8.44349 14.2822 8.49315 14.6482L8.5 14.75V19.2487C8.5 19.6629 8.16421 19.9987 7.75 19.9987C7.3703 19.9987 7.05651 19.7166 7.00685 19.3505L7 19.2487V14.75C7 14.3358 7.33579 14 7.75 14Z',
+    cellularData5:'M3 17.75V19.25C3 19.6642 3.33579 20 3.75 20C4.16421 20 4.5 19.6642 4.5 19.25V17.75C4.5 17.3358 4.16421 17 3.75 17C3.33579 17 3 17.3358 3 17.75Z',
+    cellularOff:'M3.28034 2.21968C2.98745 1.92678 2.51257 1.92677 2.21968 2.21966C1.92678 2.51255 1.92677 2.98743 2.21966 3.28032L11 12.0608V19.25L11.0068 19.3518C11.0565 19.7179 11.3703 20 11.75 20C12.1642 20 12.5 19.6642 12.5 19.25V13.5609L15 16.0609V19.25L15.0068 19.3518C15.0565 19.7179 15.3703 20 15.75 20C16.1642 20 16.5 19.6642 16.5 19.25V17.5609L20.7194 21.7805C21.0123 22.0734 21.4872 22.0734 21.7801 21.7805C22.073 21.4876 22.073 21.0127 21.7801 20.7198L3.28034 2.21968ZM19 15.8183L20.5 17.3183V5.74214L20.4921 5.64052C20.4389 5.27524 20.1224 4.99637 19.7427 5.00001C19.3285 5.00406 18.996 5.34282 19 5.75668V15.8183ZM15 11.8182L16.5 13.3182V8.75001L16.4932 8.64824C16.4435 8.28217 16.1297 8.00001 15.75 8.00001C15.3358 8.00001 15 8.3358 15 8.75001V11.8182ZM3.75 17C4.1297 17 4.44349 17.2822 4.49315 17.6482L4.5 17.75V19.25C4.5 19.6642 4.16421 20 3.75 20C3.3703 20 3.05651 19.7179 3.00685 19.3518L3 19.25V17.75C3 17.3358 3.33579 17 3.75 17ZM7.75 14C8.1297 14 8.44349 14.2822 8.49315 14.6482L8.5 14.75V19.2487C8.5 19.6629 8.16421 19.9987 7.75 19.9987C7.3703 19.9987 7.05651 19.7166 7.00685 19.3505L7 19.2487V14.75C7 14.3358 7.33579 14 7.75 14Z',
+    arrowLeft:'M10.7327 19.7905C11.0326 20.0762 11.5074 20.0646 11.7931 19.7647C12.0788 19.4648 12.0672 18.99 11.7673 18.7043L5.51587 12.7497L20.25 12.7497C20.6642 12.7497 21 12.4139 21 11.9997C21 11.5855 20.6642 11.2497 20.25 11.2497L5.51577 11.2497L11.7673 5.29502C12.0672 5.00933 12.0787 4.5346 11.7931 4.23467C11.5074 3.93475 11.0326 3.9232 10.7327 4.20889L3.31379 11.2756C3.14486 11.4365 3.04491 11.6417 3.01393 11.8551C3.00479 11.9019 3 11.9503 3 11.9997C3 12.0493 3.00481 12.0977 3.01398 12.1446C3.04502 12.3579 3.14496 12.563 3.31379 12.7238L10.7327 19.7905Z',
+    arrowRight:'M13.2673 4.20889C12.9674 3.9232 12.4926 3.93475 12.2069 4.23467C11.9212 4.5346 11.9328 5.00933 12.2327 5.29502L18.4841 11.2496H3.75C3.33579 11.2496 3 11.5854 3 11.9996C3 12.4138 3.33579 12.7496 3.75 12.7496H18.4842L12.2327 18.7043C11.9328 18.99 11.9212 19.4648 12.2069 19.7647C12.4926 20.0646 12.9674 20.0762 13.2673 19.7905L20.6862 12.7238C20.8551 12.5629 20.9551 12.3576 20.9861 12.1443C20.9952 12.0975 21 12.0491 21 11.9996C21 11.9501 20.9952 11.9016 20.986 11.8547C20.955 11.6415 20.855 11.4364 20.6862 11.2756L13.2673 4.20889Z',
+    checkmark:'M4.53033 12.9697C4.23744 12.6768 3.76256 12.6768 3.46967 12.9697C3.17678 13.2626 3.17678 13.7374 3.46967 14.0303L7.96967 18.5303C8.26256 18.8232 8.73744 18.8232 9.03033 18.5303L20.0303 7.53033C20.3232 7.23744 20.3232 6.76256 20.0303 6.46967C19.7374 6.17678 19.2626 6.17678 18.9697 6.46967L8.5 16.9393L4.53033 12.9697Z',
+    developerBoard:'M15.25 2C15.6297 2 15.9435 2.28215 15.9932 2.64823L16 2.75L16.0005 5.07512C17.4697 5.37357 18.6269 6.53092 18.925 8.00018L21.25 8C21.6642 8 22 8.33579 22 8.75C22 9.1297 21.7178 9.44349 21.3518 9.49315L21.25 9.5H19V11.25H21.25C21.6297 11.25 21.9435 11.5322 21.9932 11.8982L22 12C22 12.3797 21.7178 12.6935 21.3518 12.7432L21.25 12.75H19V14.5H21.25C21.6297 14.5 21.9435 14.7822 21.9932 15.1482L22 15.25C22 15.6297 21.7178 15.9435 21.3518 15.9932L21.25 16L18.9248 16.0008C18.6263 17.4696 17.4694 18.6265 16.0005 18.9249L16 21.25C16 21.6642 15.6642 22 15.25 22C14.8703 22 14.5565 21.7178 14.5068 21.3518L14.5 21.25V18.999H12.749L12.75 21.25C12.75 21.6297 12.4678 21.9435 12.1018 21.9932L12 22C11.6203 22 11.3065 21.7178 11.2568 21.3518L11.25 21.25L11.249 18.999H9.5V21.25C9.5 21.6297 9.21785 21.9435 8.85177 21.9932L8.75 22C8.3703 22 8.05651 21.7178 8.00685 21.3518L8 21.25L8.00046 18.9251C6.53088 18.627 5.37329 17.4695 5.07501 16L2.75 16C2.33579 16 2 15.6642 2 15.25C2 14.8703 2.28215 14.5565 2.64823 14.5068L2.75 14.5L5 14.499V12.749L2.75 12.75C2.3703 12.75 2.05651 12.4678 2.00685 12.1018L2 12C2 11.6203 2.28215 11.3065 2.64823 11.2568L2.75 11.25L5 11.249V9.499L2.75 9.5C2.3703 9.5 2.05651 9.21785 2.00685 8.85177L2 8.75C2 8.3703 2.28215 8.0565 2.64823 8.00685L2.75 8L5.07521 7.99904C5.37381 6.53 6.53121 5.37297 8.00046 5.07492L8 2.75C8 2.33579 8.33579 2 8.75 2C9.1297 2 9.44349 2.28215 9.49315 2.64823L9.5 2.75V4.999H11.249L11.25 2.75C11.25 2.3703 11.5322 2.0565 11.8982 2.00685L12 2C12.3797 2 12.6935 2.28215 12.7432 2.64823L12.75 2.75L12.749 4.999H14.5V2.75C14.5 2.40482 14.7332 2.11411 15.0506 2.02679L15.1482 2.00685L15.25 2ZM15.25 6.5H8.75C7.50736 6.5 6.5 7.50736 6.5 8.75V15.25C6.5 16.4926 7.50736 17.5 8.75 17.5H15.25C16.4926 17.5 17.5 16.4926 17.5 15.25V8.75C17.5 7.50736 16.4926 6.5 15.25 6.5ZM12.0049 9.00493C13.6618 9.00493 15.0049 10.3481 15.0049 12.0049C15.0049 13.6618 13.6618 15.0049 12.0049 15.0049C10.3481 15.0049 9.00493 13.6618 9.00493 12.0049C9.00493 10.3481 10.3481 9.00493 12.0049 9.00493Z',
+    server:'M9.25 6C8.83579 6 8.5 6.33579 8.5 6.75C8.5 7.16421 8.83579 7.5 9.25 7.5H14.75C15.1642 7.5 15.5 7.16421 15.5 6.75C15.5 6.33579 15.1642 6 14.75 6H9.25ZM8.5 17.75C8.5 17.3358 8.83579 17 9.25 17H14.75C15.1642 17 15.5 17.3358 15.5 17.75C15.5 18.1642 15.1642 18.5 14.75 18.5H9.25C8.83579 18.5 8.5 18.1642 8.5 17.75ZM9.25 14C8.83579 14 8.5 14.3358 8.5 14.75C8.5 15.1642 8.83579 15.5 9.25 15.5H14.75C15.1642 15.5 15.5 15.1642 15.5 14.75C15.5 14.3358 15.1642 14 14.75 14H9.25ZM6 5C6 3.34315 7.34315 2 9 2H15C16.6569 2 18 3.34315 18 5V19C18 20.6569 16.6569 22 15 22H9C7.34315 22 6 20.6569 6 19V5ZM9 3.5C8.17157 3.5 7.5 4.17157 7.5 5V19C7.5 19.8284 8.17157 20.5 9 20.5H15C15.8284 20.5 16.5 19.8284 16.5 19V5C16.5 4.17157 15.8284 3.5 15 3.5H9Z'
+  };
+  const SVG_NS='http://www.w3.org/2000/svg';
+  function svgElement(){
+    const node=document.createElementNS(SVG_NS,'svg');
+    node.setAttribute('class','ui-icon');node.setAttribute('width','24');
+    node.setAttribute('height','24');node.setAttribute('viewBox','0 0 24 24');
+    node.setAttribute('fill','none');node.setAttribute('aria-hidden','true');
+    return node;
+  }
+  function glyph(name,css){
+    const path=document.createElementNS(SVG_NS,'path');
+    path.setAttribute('d',ICON_PATHS[name]);
+    if(css)path.setAttribute('class',css);else path.setAttribute('fill','currentColor');
+    return path;
+  }
+  function iconSvg(name){
+    const node=svgElement();node.append(glyph(name));return node;
+  }
+  // Shared 24px full-scale silhouette + measured-value overlay.
+  function signalIconSvg(kind,level){
+    const node=svgElement();node.classList.add('signal-icon');
+    node.setAttribute('data-signal-kind',kind);
+    node.setAttribute('data-signal-level',level===null?'unknown':String(level));
+    node.append(glyph(kind==='wifi'?'wifi1':'cellularData1','signal-base'));
+    if(Number.isInteger(level)&&level>0)
+      node.append(glyph(kind==='wifi'?wifiIcon(level):cellularIcon(level),'signal-value'));
+    return node;
+  }
+  document.querySelectorAll('[data-icon]').forEach(node=>node.replaceChildren(iconSvg(node.dataset.icon)));
+  function continueButton(button){
+    const label=document.createElement('span');label.textContent='继续';
+    button.replaceChildren(label,iconSvg('arrowRight'));
+  }
+
+  const panels=[...document.querySelectorAll('[data-panel]')];
+  const bars=[...document.querySelectorAll('[data-bar]')];
+  const names={1:'选择 Wi-Fi',2:'输入密码',3:'服务器配置',4:'设备检查',5:'完成设置'};
+  let current=1,busy=false,selectedNetwork=null,validationPassed=false,deviceSnapshot=null;
+  let latestStatus=null,operationBusy=false,verifiedCandidate=null,deviceReading=false,deviceEpoch=0;
+  const token=document.querySelector('meta[name="setup-token"]').content;
+  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  function allPass(s){return ['wifi','dns','tls','auth','bootstrap','ready'].every(k=>s?.checks?.[k]==='pass');}
+  function candidate(){return {ssid:selectedNetwork?.ssid||'',password:$('wifi-password').value,
+    origin:$('server-origin').value.trim(),site:$('site-id').value.trim(),access_key:$('access-key').value};}
+  function sameCandidate(a,b){return a&&Object.keys(b).every(k=>a[k]===b[k]);}
+  async function api(path,body){
+    const headers={'X-Setup-Token':token};
+    const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),2500);
+    try{
+      const init={method:body===undefined?'GET':'POST',headers,cache:'no-store',credentials:'omit',redirect:'error',signal:ac.signal};
+      if(body!==undefined){headers['Content-Type']='application/json';init.body=JSON.stringify(body);}
+      const response=await fetch(path,init);const data=await response.json();
+      if(!response.ok)throw Error('请求失败 ('+response.status+')');
+      if(body!==undefined&&(response.status!==202||data.queued!==true))throw Error('设备未确认接收请求');
+      return data;
+    }finally{clearTimeout(timer);}
+  }
+  function syncIdentity(s){
+    latestStatus=s;
+    $('identity').textContent=[s.device_id||'身份未预配置',s.model||'',s.hw_rev||''].filter(Boolean).join(' · ');
+    if(!s.identity_ready)$('identity').textContent+=' · 身份未预配置';
+    if(!operationBusy)$('verify-server').disabled=!s.identity_ready||s.reboot_required;
+  }
+  async function getStatus(){const s=await api('/api/status');syncIdentity(s);return s;}
+  function invalidate(){
+    validationPassed=false;verifiedCandidate=null;
+    if(!operationBusy){$('verify-server').textContent='验证服务器连接';$('verify-server').disabled=!latestStatus?.identity_ready;}
+    $('validation-box').classList.remove('visible');
+  }
+  function lockOperation(active){
+    operationBusy=active;
+    ['back3','back5','finish','cancel-setup','server-origin','site-id','access-key'].forEach(id=>$(id).disabled=active);
+  }
+  async function waitOperation(expected,terminal,onStatus){
+    const until=Date.now()+95000;
+    while(Date.now()<until){
+      await pause(1200);let status;
+      try{status=await getStatus();}catch{onStatus(null);continue;}
+      if(status.operation>expected)throw Error('设备操作已变化，请重新验证');
+      if(status.operation!==expected)continue;
+      onStatus(status);
+      if(terminal.includes(status.state)||status.reboot_required)return status;
+    }
+    throw Error('结果尚未确认，请重新连接原配置热点后检查。');
+  }
+
+  function setProgress(step){
+    $('flow-title').textContent=names[step];
+    $('flow-counter').textContent=`STEP 0${step} OF 05`;
+    bars.forEach((bar,i)=>{bar.classList.toggle('active',i+1===step);bar.classList.toggle('done',i+1<step);});
+  }
+  async function go(step){
+    if(busy||step===current)return;
+    const from=panels[current-1],to=panels[step-1],forward=step>current;
+    const stage=$('stage');
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const oldHeight=stage.getBoundingClientRect().height;
+    const oldPanelHeight=from.getBoundingClientRect().height;
+    busy=true;
+    current=step;deviceEpoch++;
+    setProgress(step);
+    from.inert=true;
+    from.setAttribute('aria-hidden','true');
+    to.inert=false;
+    to.removeAttribute('aria-hidden');
+    if(step===4){$('next4').disabled=true;readDevice();}
+    if(step===5)refreshFinal();
+    if(reduced){
+      from.hidden=true;
+      to.hidden=false;
+      busy=false;
+      window.scrollTo({top:0,behavior:'instant'});
+      return;
+    }
+
+    // Keep the outgoing content anchored to the card, never to the viewport.
+    // All measurements and initial styles are set before the next paint.
+    from.classList.add('is-outgoing');
+    from.style.height=oldPanelHeight+'px';
+    to.hidden=false;
+    const nextHeight=stage.getBoundingClientRect().height;
+    stage.classList.add('is-switching');
+    stage.style.height=nextHeight+'px';
+    const duration=340;
+    const easing='cubic-bezier(.22,.68,0,1)';
+    const dx=forward?18:-18;
+    const animations=[
+      from.animate([{opacity:1,transform:'translate3d(0,0,0)'},{opacity:0,transform:`translate3d(${-dx}px,0,0)`,offset:.48},{opacity:0,transform:`translate3d(${-dx}px,0,0)`}],{duration,easing,fill:'both'}),
+      to.animate([{opacity:0,transform:`translate3d(${dx}px,0,0)`},{opacity:0,transform:`translate3d(${dx}px,0,0)`,offset:.24},{opacity:1,transform:'translate3d(0,0,0)'}],{duration,easing,fill:'both'})
+    ];
+    if(Math.abs(nextHeight-oldHeight)>.5){
+      animations.push(stage.animate([{height:oldHeight+'px'},{height:nextHeight+'px'}],{duration,easing,fill:'both'}));
+    }
+    if(window.scrollY>0)window.scrollTo({top:0,behavior:'smooth'});
+    await Promise.allSettled(animations.map(animation=>animation.finished));
+    // Remove the outgoing layer before releasing animation fill. No flash frame.
+    from.hidden=true;
+    from.classList.remove('is-outgoing');
+    from.style.height='';
+    stage.style.height='';
+    stage.classList.remove('is-switching');
+    animations.forEach(animation=>animation.cancel());
+    busy=false;
+  }
+
+  function wifiLevel(dbm){
+    if(!Number.isFinite(dbm))return null;
+    if(dbm>=-55)return 4;if(dbm>=-67)return 3;if(dbm>=-75)return 2;if(dbm>=-95)return 1;return 0;
+  }
+  function wifiIcon(level){
+    if(level===null||level===0)return 'wifiOff';
+    return ({1:'wifi4',2:'wifi3',3:'wifi2',4:'wifi1'})[level];
+  }
+  function wifiLabel(level){
+    if(level===null)return '未知';
+    return ['无信号','较弱','一般','良好','强'][level];
+  }
+  function cellularLevel(dbm,raw){
+    if(Number.isFinite(dbm)){
+      if(dbm>=-75)return 5;if(dbm>=-85)return 4;if(dbm>=-95)return 3;if(dbm>=-105)return 2;if(dbm>=-115)return 1;return 0;
+    }
+    if(Number.isFinite(raw)&&raw>=0&&raw<=31){
+      if(raw>=25)return 5;if(raw>=19)return 4;if(raw>=13)return 3;if(raw>=7)return 2;return 1;
+    }
+    return null;
+  }
+  function cellularIcon(level){
+    if(level===null||level===0)return 'cellularOff';
+    return ({1:'cellularData5',2:'cellularData4',3:'cellularData3',4:'cellularData2',5:'cellularData1'})[level];
+  }
+  function cellularLabel(level){
+    if(level===null)return '未知';
+    return ['无信号','极弱','较弱','一般','良好','强'][level];
+  }
+  function renderNetworks(networks){
+    const list=$('network-list');list.replaceChildren();
+    networks.forEach((network,index)=>{
+      const wifiRssi=typeof network.rssi==='number'?network.rssi:NaN;
+      const level=wifiLevel(wifiRssi);
+      const card=document.createElement('button');card.disabled=network.auth===0;
+      card.type='button';card.className='network-card';card.setAttribute('aria-pressed',String(selectedNetwork?.ssid===network.ssid));
+      const icon=document.createElement('span');icon.className='wifi-symbol';if(level===null||level===0)icon.classList.add('is-muted');icon.replaceChildren(signalIconSvg('wifi',level));
+      const copy=document.createElement('span');copy.className='network-copy';
+      const title=document.createElement('span');title.className='network-name';title.textContent=network.ssid;
+      const meta=document.createElement('span');meta.className='network-meta';meta.textContent=securityName(network.auth);
+      copy.append(title,meta);
+      const side=document.createElement('span');side.className='network-side';side.textContent=wifiLabel(level);
+      const check=document.createElement('span');check.className='selected-check';check.replaceChildren(iconSvg('checkmark'));
+      card.append(icon,copy,side,check);
+      card.addEventListener('click',()=>selectNetwork(network));
+      list.append(card);
+    });
+  }
+  function securityName(auth){
+    return ({0:'开放网络（不支持）',1:'WEP',2:'WPA-PSK',3:'WPA2-PSK',4:'WPA/WPA2-PSK',5:'Enterprise',6:'WPA3-PSK',7:'WPA2/WPA3-PSK',8:'WAPI',9:'OWE'})[auth]||'手动输入';
+  }
+  function selectNetwork(network){
+    if(selectedNetwork?.ssid!==network.ssid){$('wifi-password').value='';invalidate();}
+    selectedNetwork=network;$('next1').disabled=false;renderNetworks(currentNetworks);
+  }
+  let currentNetworks=[];
+  async function scanNetworks(rescan=false){
+    $('scan-note').textContent='正在读取…';$('rescan').disabled=true;$('next1').disabled=true;
+    try{
+      if(rescan){
+        invalidate();const initial=await getStatus();await api('/api/rescan',{});
+        await waitOperation(initial.operation+1,['waiting','failed','verified'],s=>{
+          $('scan-note').textContent=s?'正在扫描…':'等待原配置热点恢复…';
+        });
+      }
+      const result=await api('/api/scan');
+      currentNetworks=Array.isArray(result.networks)?result.networks:[];
+      const previous=selectedNetwork;
+      selectedNetwork=currentNetworks.find(n=>n.ssid===previous?.ssid&&n.auth!==0)||currentNetworks.find(n=>n.auth!==0)||null;
+      if(previous?.ssid!==selectedNetwork?.ssid){$('wifi-password').value='';invalidate();}
+      renderNetworks(currentNetworks);
+      $('scan-note').textContent=currentNetworks.length+' 个网络';
+    }catch{
+      currentNetworks=[];selectedNetwork=null;invalidate();renderNetworks([]);
+      $('scan-note').textContent='读取失败，可手动输入';
+    }finally{$('rescan').disabled=false;$('next1').disabled=!selectedNetwork;}
+  }
+
+  $('manual-toggle').addEventListener('click',()=>{
+    $('manual-ssid').classList.toggle('visible');
+    $('manual-toggle').textContent=$('manual-ssid').classList.contains('visible')?'收起':'手动输入 SSID';
+  });
+  $('use-manual').addEventListener('click',()=>{
+    const ssid=$('manual-ssid-input').value.trim();
+    if(!ssid){alert('请输入 SSID。');return;}
+    if(selectedNetwork?.ssid!==ssid){$('wifi-password').value='';invalidate();}
+    selectedNetwork={ssid,rssi:null,auth:null};$('next1').disabled=false;
+    currentNetworks=[...currentNetworks.filter(n=>n.ssid!==ssid),selectedNetwork];
+    $('scan-note').textContent='已选择手动输入网络';
+    $('manual-ssid').classList.remove('visible');
+    $('manual-toggle').textContent='手动输入 SSID';
+    renderNetworks(currentNetworks);
+  });
+  $('rescan').addEventListener('click',()=>scanNetworks(true));
+
+  $('next1').addEventListener('click',()=>{
+    if(!selectedNetwork){alert('请先选择 Wi-Fi 网络。');return;}
+    if(new TextEncoder().encode(selectedNetwork.ssid).length>32){alert('SSID 最多为 32 个 UTF-8 字节。');return;}
+    $('chosen-ssid').textContent=selectedNetwork.ssid;
+    const selectedWifiLevel=wifiLevel(typeof selectedNetwork.rssi==='number'?selectedNetwork.rssi:NaN);
+    $('selected-network-icon').replaceChildren(signalIconSvg('wifi',selectedWifiLevel));
+    $('selected-network-icon').classList.toggle('is-muted',selectedWifiLevel===null||selectedWifiLevel===0);
+    $('chosen-security').textContent=securityName(selectedNetwork.auth)+' · '+wifiLabel(selectedWifiLevel);
+    go(2);
+  });
+  $('back2').addEventListener('click',()=>go(1));
+  $('next2').addEventListener('click',()=>{
+    const password=$('wifi-password').value;
+    const bytes=new TextEncoder().encode(password).length;
+    if(bytes<8||bytes>63){alert('Wi-Fi 密码必须为 8–63 个字节。');return;}
+    go(3);
+  });
+  document.querySelectorAll('[data-toggle]').forEach(button=>button.addEventListener('click',()=>{
+    const input=$(button.dataset.toggle),show=input.type==='password';
+    input.type=show?'text':'password';button.textContent=show?'隐藏':'显示';
+  }));
+  $('back3').addEventListener('click',()=>go(2));
+  ['wifi-password','server-origin','site-id','access-key'].forEach(id=>$(id).addEventListener('input',invalidate));
+
+  function validateServerFields(){
+    const origin=$('server-origin').value.trim();
+    const site=$('site-id').value.trim();
+    const key=$('access-key').value;
+    let url;
+    if(origin.length>127)return '服务器地址过长。';
+    if(!/^https:\/\/[A-Za-z0-9.-]+$/.test(origin))return '请输入 HTTPS DNS 域名，不包含端口或路径。';
+    try{url=new URL(origin);}catch{return '服务器地址格式不正确。';}
+    const host=origin.slice(8);if(/^[0-9.]+$/.test(host)||host.split('.').some(x=>!x||x.length>63||x.startsWith('-')||x.endsWith('-')))return '请输入有效的 DNS 域名。';
+    if(!/^[A-Za-z0-9-]{1,32}$/.test(site))return '站点 ID 格式不正确。';
+    if(!/^[\x21-\x7e]{32,192}$/.test(key))return '设备接入密钥必须为 32–192 位可见 ASCII 字符。';
+    return null;
+  }
+  const checkNames=['wifi','dns','tls','auth','bootstrap','ready'];
+  const checkLabels={wifi:'Wi-Fi / DHCP',dns:'DNS 解析',tls:'TLS 证书 / 主机名',auth:'设备身份认证',bootstrap:'Session Bootstrap',ready:'Session Ready'};
+  function renderChecks(checks,tag,error){
+    $('validation-box').classList.add('visible');
+    $('validation-tag').textContent=tag;
+    $('validation-tag').className='validation-tag'+(tag==='验证通过'?' success':tag==='验证失败'?' error':'');
+    checkNames.forEach(key=>{
+      const el=$('check-'+key),value=checks?.[key]||'not_run';
+      el.className='validation-state '+(value==='pass'?'pass':value==='fail'?'fail':value==='pending'?'pending':'');
+      el.textContent=value==='pass'?'通过':value==='fail'?'失败':value==='pending'?'检查中':'未执行';
+    });
+    $('validation-error').textContent=error||'';
+    $('validation-error').classList.toggle('visible',Boolean(error));
+  }
+  async function verifyServer(){
+    if(operationBusy)return;
+    const problem=validateServerFields();if(problem){alert(problem);return;}
+    const input=candidate(),button=$('verify-server');
+    invalidate();lockOperation(true);button.disabled=true;button.textContent='正在验证…';
+    renderChecks({},'等待设备');
+    try{
+      const initial=await getStatus();
+      if(!initial.identity_ready||initial.reboot_required)throw Error('设备身份未就绪或需要重启');
+      await api('/api/preverify',input);
+      renderChecks({},'已提交','设备将断开热点，请重新连接原热点以读取结果。');
+      const result=await waitOperation(initial.operation+1,['verified','failed'],s=>{
+        if(s)renderChecks(s.checks,'验证中',s.error||'');
+        else renderChecks({},'等待连接','等待原配置热点恢复，尚未确认结果。');
+      });
+      validationPassed=result.state==='verified'&&allPass(result)&&!result.reboot_required;
+      verifiedCandidate=validationPassed?{...input}:null;
+      renderChecks(result.checks,validationPassed?'验证通过':'验证失败',result.error||'');
+      if(validationPassed)continueButton(button);else button.textContent='重新验证';
+    }catch(error){
+      validationPassed=false;verifiedCandidate=null;
+      renderChecks({},'未确认',error.message);button.textContent='重新验证';
+    }finally{lockOperation(false);button.disabled=!latestStatus?.identity_ready||Boolean(latestStatus?.reboot_required);}
+  }
+  $('verify-server').addEventListener('click',()=>{
+    if(operationBusy)return;
+    if(validationPassed&&sameCandidate(verifiedCandidate,candidate())){go(4);return;}
+    verifyServer();
+  });
+
+  function setValue(id,text,state='ok'){
+    const el=$(id);el.replaceChildren();
+    if(state!=='none'){
+      const dot=document.createElement('i');dot.className='state-dot '+(state==='ok'?'ok':state==='warn'?'warn':state==='bad'?'bad':'pending');
+      el.append(dot);
+    }
+    const span=document.createElement('span');span.className='value-text';span.textContent=text;el.append(span);
+  }
+  function moduleState(state){
+    const map={0:['未启用 / 未启动','warn'],1:['探测中','pending'],2:['SIM 锁定','bad'],3:['网络注册中','pending'],4:['已注册 · TLS 不可用','warn'],5:['重试中','pending'],6:['已注册','ok']};
+    return map[state]||['状态未知','warn'];
+  }
+  function renderDevice(data){
+    deviceSnapshot=data;
+    $('device-data-tag').textContent='设备状态';
+    const a=data.adh||{};
+    const adhOk=Boolean(a.online);
+    $('adh-state-label').textContent=!a.sampled?'未取得数据':adhOk?(a.qualified?'链路正常':'已连接 · 未认证'):'未连接';
+    setValue('adh-link',!a.sampled?'未知':adhOk?'已连接':'未连接',!a.sampled?'warn':adhOk?'ok':'bad');
+    const hasFirmware=a.firmwareVersion!==undefined&&a.firmwareVersion!==null;
+    setValue('adh-version',hasFirmware?a.firmwareVersion:'未知',hasFirmware?'ok':'warn');
+    setValue('adh-mask',a.mask??(Number.isFinite(a.capability)?'0x'+Number(a.capability).toString(16).padStart(8,'0'):'未知'),a.mask!=null||a.capability!=null?'ok':'warn');
+
+    const c=data.cellular||{};
+    const [stateText,stateTone]=moduleState(c.state);
+    $('cell-state-label').textContent=stateText;
+    setValue('cell-link',c.pdpState==='ready'?'数据链路就绪':stateText,c.pdpState==='ready'?'ok':stateTone);
+    const dbm=typeof c.rssiDbm==='number'?c.rssiDbm:NaN;
+    const raw=typeof c.rssiRaw==='number'?c.rssiRaw:NaN;
+    const level=cellularLevel(dbm,raw);
+    $('cell-icon').replaceChildren(signalIconSvg('cellular',level));
+    $('cell-icon').classList.toggle('is-muted',level===null||level===0);
+    const signalEl=$('cell-signal');signalEl.replaceChildren();
+    const wrap=document.createElement('span');wrap.className='signal-inline'+(level===null||level===0?' is-unavailable':'');
+    wrap.replaceChildren(signalIconSvg('cellular',level));
+    const txt=document.createElement('span');txt.className='value-text';
+    txt.textContent=cellularLabel(level)+(Number.isFinite(dbm)?` · ${dbm} dBm`:Number.isFinite(raw)?` · CSQ ${raw}`:'');
+    wrap.append(txt);signalEl.append(wrap);
+    const ip=c.pdpState==='ready'?[c.ipv4,c.ipv6].filter(Boolean).join(' · '):'';
+    setValue('cell-ip',ip||'未获取',ip?'ok':'warn');
+    $('detect-state').textContent='读取完成';
+  }
+  function hardwareDTO(s){
+    const a=s.hardware?.adh||{},c=s.hardware?.cellular||{};
+    const hex16=n=>'0x'+n.toString(16).toUpperCase().padStart(4,'0');
+    return {adh:{sampled:a.sampled===true,online:a.online===true,qualified:a.qualified===true,
+      firmwareVersion:a.online&&Number.isInteger(a.fw_version)?hex16(a.fw_version):null,
+      mask:a.online&&Number.isInteger(a.capability)?hex16(a.capability):null},
+      cellular:{state:c.state,pdpState:({0:'unknown',1:'inactive',2:'no_address',3:'ready'})[c.pdp_state],
+      rssiRaw:Number.isInteger(c.csq)&&c.csq>=0&&c.csq<=31?c.csq:null,
+      ipv4:c.ipv4||null,ipv6:c.ipv6||null}};
+  }
+  async function readDevice(){
+    if(deviceReading)return;
+    deviceReading=true;const epoch=deviceEpoch;
+    try{
+      const s=await getStatus();
+      if(current!==4||epoch!==deviceEpoch)return;
+      if(!s.hardware?.adh||!s.hardware?.cellular)throw Error('设备状态缺失');
+      renderDevice(hardwareDTO(s));$('next4').disabled=false;
+    }catch{
+      if(current!==4||epoch!==deviceEpoch)return;
+      deviceSnapshot=null;$('next4').disabled=true;
+      ['adh-link','adh-version','adh-mask','cell-link','cell-signal','cell-ip'].forEach(id=>setValue(id,'未知','warn'));
+      $('adh-state-label').textContent='读取失败';$('cell-state-label').textContent='读取失败';
+      $('cell-icon').replaceChildren(signalIconSvg('cellular',null));
+      $('cell-icon').classList.add('is-muted');$('detect-state').textContent='读取失败';
+    }finally{deviceReading=false;}
+  }
+  setInterval(()=>{if(current===4&&!operationBusy)readDevice();},2000);
+  $('redetect').addEventListener('click',readDevice);
+  $('back4').addEventListener('click',()=>go(3));
+  $('next4').addEventListener('click',()=>go(5));
+  $('back5').addEventListener('click',()=>go(4));
+  function refreshFinal(){
+    $('final-ssid').textContent=selectedNetwork?.ssid||'—';
+    const finalWifiLevel=wifiLevel(typeof selectedNetwork?.rssi==='number'?selectedNetwork.rssi:NaN);
+    $('final-wifi-icon').replaceChildren(signalIconSvg('wifi',finalWifiLevel));
+    $('final-wifi-icon').classList.toggle('is-muted',finalWifiLevel===null||finalWifiLevel===0);
+    $('final-server').textContent=$('server-origin').value.trim()||'—';
+    const adh=deviceSnapshot?.adh;
+    const cell=deviceSnapshot?.cellular;
+    $('final-device').textContent=`ADH ${!adh?.sampled?'未知':adh.online?'已连接':'未连接'} · 蜂窝 ${!cell?.pdpState||cell.pdpState==='unknown'?'未知':cell.pdpState==='ready'?'就绪':'未就绪'}`;
+    $('final-ready-text').textContent=validationPassed?'服务器预验证通过 · 保存时重新验证':'需要重新验证';
+    $('final-state-dot').className='state-dot '+(validationPassed?'ok':'warn');
+    $('final-state-dot').parentElement.classList.toggle('confirmed',validationPassed);
+  }
+  $('finish').addEventListener('click',async()=>{
+    if(operationBusy)return;
+    const input=candidate(),button=$('finish');
+    if(!validationPassed||!sameCandidate(verifiedCandidate,input)){invalidate();go(3);return;}
+    lockOperation(true);button.disabled=true;button.textContent='正在保存…';
+    try{
+      const initial=await getStatus();
+      await api('/api/verify',input);
+      $('final-ready-text').textContent='等待设备重新验证并确认保存，请连接原配置热点';
+      $('final-state-dot').className='state-dot pending';
+      $('final-state-dot').parentElement.classList.remove('confirmed');
+      const result=await waitOperation(initial.operation+1,['saved_rebooting','failed'],s=>{
+        $('final-ready-text').textContent=s?'设备正在处理 · '+s.state:'等待设备连接，保存结果尚未确认';
+      });
+      if(result.state!=='saved_rebooting'||!allPass(result)||!Number.isInteger(result.committed_revision)||result.committed_revision<=initial.revision)
+        throw Error(result.error||'设备未确认保存');
+      verifiedCandidate=null;validationPassed=false;
+      $('wifi-password').value='';$('access-key').value='';
+      $('final-view').hidden=true;$('complete-view').hidden=false;
+      bars.forEach(bar=>{bar.classList.remove('active');bar.classList.add('done');});
+    }catch(error){
+      invalidate();button.textContent='返回验证';
+      $('final-ready-text').textContent=error.message;
+      $('final-state-dot').className='state-dot warn';
+      $('final-state-dot').parentElement.classList.remove('confirmed');
+    }finally{lockOperation(false);}
+  });
+  $('cancel-setup').addEventListener('click',async()=>{
+    if(operationBusy||!confirm('取消本次设备设置？'))return;
+    try{await api('/api/cancel',{});$('wifi-password').value='';$('access-key').value='';invalidate();$('cancel-setup').disabled=true;}
+    catch(error){alert(error.message);}
+  });
+  $('restart').addEventListener('click',()=>location.reload());
+
+  setProgress(1);
+  $('cell-icon').replaceChildren(signalIconSvg('cellular',null));
+  $('next1').disabled=true;
+  getStatus().then(s=>{
+    if(!$('server-origin').value)$('server-origin').value=s.origin||'';
+    if(!$('site-id').value)$('site-id').value=s.site||'';
+  }).catch(()=>{$('identity').textContent='设备身份读取失败';});
+  scanNetworks();
+  setInterval(()=>{if(current===3&&!operationBusy)getStatus().catch(()=>{$('identity').textContent='设备身份读取失败';$('verify-server').disabled=true;});},2500);
+})();
+</script>
+<!--
+Fluent UI System Icons artwork:
+MIT License
+
+Copyright (c) 2020 Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+</body>
+</html>
