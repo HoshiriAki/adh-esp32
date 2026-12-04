@@ -22,6 +22,9 @@ static unsigned eth_calls, eth_hello, eth_report, wifi_native_calls, default_eth
 static unsigned random_countdown;
 static unsigned fault, report_generation;
 static bool eth_default_fail, default_replace_eth, default_drop_eth, default_change_generation, eth_transport_fail;
+static bool wifi_default_fail, wifi_default_fail_after_swap, default_replace_wifi, default_drop_wifi, wifi_default_change_generation;
+static unsigned wifi_fault, wifi_hello, wifi_report;
+static char prior_wifi_report[1536];
 static char candidate_nonce[33], candidate_request[33];
 enum { NONE, HELLO_TIMEOUT, REPORT_TIMEOUT, HELLO_BAD_ACK, REPORT_BAD_ACK,
        HELLO_EPOCH, REPORT_EPOCH, REPORT_DROP, REPORT_GENERATION };
@@ -35,14 +38,43 @@ esp_err_t ethernet_link_make_default(void)
     if (default_change_generation) network_manager_invalidate();
     return eth_default_fail ? ESP_FAIL : ESP_OK;
 }
-esp_err_t wifi_link_make_default(void) { ++default_wifi;native_default_netif=&native_sta;return ESP_OK; }
+esp_err_t wifi_link_make_default(void)
+{
+    ++default_wifi;
+    if (!wifi_default_fail) native_default_netif=&native_sta;
+    if (default_replace_wifi) ++wifi;
+    if (default_drop_wifi) wifi=0;
+    if (wifi_default_change_generation) network_manager_invalidate();
+    return wifi_default_fail || wifi_default_fail_after_swap ? ESP_FAIL : ESP_OK;
+}
 esp_err_t runtime_random_fill(void *p,size_t n)
 {
     if (random_countdown && !--random_countdown) return ESP_FAIL;
     return base_random_fill(p,n);
 }
 esp_err_t https_post_wifi(const char *u,const char *j,const char *a,char *r,size_t n,int *s)
-{ ++wifi_native_calls; return base_native_post(u,j,a,r,n,s); }
+{
+    ++wifi_native_calls;
+    bool candidate=network_manager_transport()==NETWORK_CELLULAR;
+    bool hello=candidate && strstr(u,"/session/bootstrap"), report=candidate && strstr(u,"/session/ready");
+    if (hello) ++wifi_hello;
+    if (report) ++wifi_report;
+    if ((hello && wifi_fault==HELLO_TIMEOUT) || (report && wifi_fault==REPORT_TIMEOUT)) return ESP_ERR_TIMEOUT;
+    esp_err_t e=base_native_post(u,j,a,r,n,s);
+    if (e==ESP_OK && (hello || report)) {
+        if ((hello && wifi_fault==HELLO_BAD_ACK) || (report && wifi_fault==REPORT_BAD_ACK)) {
+            cJSON *ack=cJSON_Parse(r);assert(ack);
+            cJSON_ReplaceItemInObjectCaseSensitive(ack,"requestId",cJSON_CreateString("late-request"));
+            char *text=cJSON_PrintUnformatted(ack);assert(strlen(text)<n);strcpy(r,text);free(text);cJSON_Delete(ack);
+        }
+        if (report && wifi_fault==9) {assert(prior_wifi_report[0]);assert(strlen(prior_wifi_report)<n);strcpy(r,prior_wifi_report);}
+        else if (report) {assert(strlen(r)<sizeof prior_wifi_report);strcpy(prior_wifi_report,r);}
+        if ((hello && wifi_fault==HELLO_EPOCH) || (report && wifi_fault==REPORT_EPOCH)) ++wifi;
+        if (report && wifi_fault==REPORT_DROP) wifi=0;
+        if (report && wifi_fault==REPORT_GENERATION) network_manager_invalidate();
+    }
+    return e;
+}
 esp_err_t https_post_ethernet(const char *u,const char *j,const char *a,char *r,size_t n,int *s)
 {
     ++eth_calls;
@@ -91,7 +123,8 @@ esp_err_t https_post_diagnosed(const char *u,const char *j,const char *a,char *r
 }
 static void clear_faults(void)
 {
-    fault=NONE;random_countdown=0;fail_rng=false;fail_wifi=false;bad_ack=false;
+    fault=NONE;wifi_fault=NONE;random_countdown=0;fail_rng=false;fail_wifi=false;bad_ack=false;
+    wifi_default_fail=wifi_default_fail_after_swap=default_replace_wifi=default_drop_wifi=wifi_default_change_generation=false;
     corrupt_nonce=corrupt_request=0;change_during_post=false;event_wrong_ack=false;
     eth_default_fail=default_replace_eth=default_drop_eth=default_change_generation=eth_transport_fail=false;
 }
@@ -253,9 +286,80 @@ static void startup_fallback(void)
     assert(network_manager_transport()==NETWORK_CELLULAR);handshake();
     puts("PASS noIP does not preempt,no active prefers Ethernet,active Ethernet loss falls back WiFi then cellular");
 }
+/* Start with a real authenticated Ethernet default. Cellular has no native
+ * netif, so losing Ethernet must leave that actual pointer captured for rollback. */
+static void ethernet_to_cell(void)
+{
+    lower_ready(false);eth=3000;network_manager_refresh();
+    assert(server_session_tick(false,false,false)==ESP_OK);
+    assert(network_manager_transport()==NETWORK_ETHERNET && server_session_ready());
+    assert(native_default_netif==&native_eth);
+    unsigned setters=default_wifi;uint32_t base=network_manager_generation();
+    assert(!network_manager_confirm_wifi_recovery(base,wifi)); /* Never ETH -> WiFi. */
+    assert(default_wifi==setters && network_manager_generation()==base && server_session_ready());
+    eth=0;wifi=0;cell_up=true;network_manager_refresh();handshake();
+    assert(network_manager_transport()==NETWORK_CELLULAR && native_default_netif==&native_eth);
+    wifi=300001;network_manager_refresh();
+    uint32_t g=network_manager_generation();unsigned calls=wifi_native_calls;
+    now_us+=59999999;network_manager_refresh();
+    assert(!network_manager_wifi_recovery_due());
+    assert(server_session_tick(false,false,false)==ESP_OK && wifi_native_calls==calls);
+    assert(network_manager_generation()==g && server_session_ready());
+    ++now_us;network_manager_refresh();assert(network_manager_wifi_recovery_due());
+}
+static void wifi_native_recovery(void)
+{
+    ethernet_to_cell();erp_gateway_command_t old=current_command();
+    uint32_t g=network_manager_generation();unsigned setters=default_wifi;
+    unsigned calls=wifi_native_calls;
+    assert(server_session_tick(false,false,false)==ESP_OK);
+    assert(network_manager_transport()==NETWORK_WIFI && network_manager_generation()==g+1);
+    /* Two candidate ACKs then the existing new-generation active HELLO. */
+    assert(wifi_native_calls==calls+3 && !server_session_ready() && !authorized(&old));
+    assert(default_wifi==setters+1 && native_default_netif==&native_sta);
+    assert(server_session_tick(false,false,false)==ESP_OK && server_session_ready());
+    puts("PASS ETHdefault->ETHloss->Cell->exact60s WiFi twoACK->STAdefault; original fresh-generation active handshake preserved");
+}
+static void wifi_recovery_failures(void)
+{
+    for (unsigned mode=1;mode<=18;++mode) {
+        ethernet_to_cell();erp_gateway_command_t c=current_command();uint32_t g=network_manager_generation();
+        char id[65];strcpy(id,server_session_id());
+        unsigned setters=default_wifi, restores=native_restores,h=wifi_hello,r=wifi_report;
+        esp_netif_t *previous=native_default_netif;
+        if (mode<=9) wifi_fault=mode; /* 9 replays a real prior candidate REPORT ACK */
+        if (mode>=10 && mode<=12) random_countdown=mode-9;
+        if (mode==13) wifi_default_fail=true;
+        if (mode==14) wifi_default_fail_after_swap=true;
+        if (mode==15) default_replace_wifi=true;
+        if (mode==16) default_drop_wifi=true;
+        if (mode==17) wifi_default_change_generation=true;
+        if (mode==18) native_default_netif=previous=NULL;
+        (void)server_session_tick(false,false,false);
+        assert(network_manager_transport()==NETWORK_CELLULAR && native_default_netif==previous);
+        if (mode==REPORT_GENERATION || mode==17) {
+            assert(network_manager_generation()!=g && !server_session_command_allowed(g) && !authorized(&c));
+            /* Failure must not reset the old active object to the new generation. */
+            assert(server_session_generation()==g && !strcmp(server_session_id(),id));
+        } else unchanged(g,id,&c,NETWORK_CELLULAR);
+        if (mode>=13 && mode<=17) assert(default_wifi==setters+1 && native_restores==restores+1);
+        else assert(default_wifi==setters);
+        if (mode==HELLO_TIMEOUT || mode==HELLO_BAD_ACK || mode==HELLO_EPOCH) assert(wifi_hello==h+1 && wifi_report==r);
+        if (mode==10) assert(wifi_hello==h && wifi_report==r);
+        if (mode==11) assert(wifi_hello==h && wifi_report==r);
+        if (mode==12) assert(wifi_hello==h+1 && wifi_report==r);
+        /* Failed probes keep the exact existing 60s clock; an epoch change or
+         * candidate RNG failure cannot expedite another recovery attempt. */
+        clear_faults();wifi=300001;network_manager_refresh();
+        assert(!network_manager_wifi_recovery_due());
+        now_us+=59999999;assert(!network_manager_wifi_recovery_due());
+        ++now_us;assert(network_manager_wifi_recovery_due());
+    }
+    puts("PASS WiFi candidate timeout/wrongACK/real lateACK/rawRNG1/2/3/epoch/drop/default failure/nullNative preserve valid Cell + exact eventACK +60s; postsetter rollback restores captured Ethernet pointer; genuine base invalidation never revives old authorization or resets active");
+}
 int main(void)
 {
     assert(original_network_main()==0); /* 10000 cycles + original exact WiFi/cell clocks */
-    telemetry_four_values();failure_matrix();promotion_setter_races();promotion_and_dispatch();backoff();independent_clocks_and_no_retry();startup_fallback();
+    wifi_native_recovery();wifi_recovery_failures();telemetry_four_values();failure_matrix();promotion_setter_races();promotion_and_dispatch();backoff();independent_clocks_and_no_retry();startup_fallback();
     puts("PASS all real C Ethernet/network/session/gateway/telemetry regressions");return 0;
 }

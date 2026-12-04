@@ -190,7 +190,7 @@ static esp_err_t exchange_with(session_t *s, bool online, bool qualified, bool b
 {
     bool hello = !s->hello;
     char request_id[33];
-    esp_err_t random_error = probe || ethernet ? random_id_raw(request_id) : random_id(request_id);
+    esp_err_t random_error = candidate ? random_id_raw(request_id) : random_id(request_id);
     if (random_error != ESP_OK) return random_error;
     cJSON *body = cJSON_CreateObject();
     if (!body) return ESP_ERR_NO_MEM;
@@ -366,16 +366,19 @@ esp_err_t server_session_tick(bool online, bool qualified, bool busy)
     }
 #endif
     if (network_manager_wifi_recovery_due()) {
-        session_t candidate;
+        session_t candidate = {.epoch=active.epoch};
         uint32_t candidate_wifi_epoch = wifi_link_session();
-        esp_err_t e = reset(&candidate, active.epoch);
-        if (e != ESP_OK) { active.ready = false; network_manager_invalidate(); return e; }
-        e = exchange(&candidate, online, qualified, busy, true);
-        if (e == ESP_OK) e = exchange(&candidate, online, qualified, busy, true);
-        if (e == ESP_OK && candidate.ready && candidate_wifi_epoch && candidate_wifi_epoch == wifi_link_session() && network_manager_is_current(candidate.epoch)) {
+        /* Candidate-only RNG failures must not revoke the live cellular lease. */
+        esp_err_t e = ensure_boot_id();
+        if (e == ESP_OK) e = random_id_raw(candidate.nonce);
+        if (e == ESP_OK && candidate_wifi_epoch && candidate_wifi_epoch == wifi_link_session() && network_manager_is_current(candidate.epoch))
+            e = exchange(&candidate, online, qualified, busy, true);
+        if (e == ESP_OK && candidate_wifi_epoch && candidate_wifi_epoch == wifi_link_session() && network_manager_is_current(candidate.epoch))
+            e = exchange(&candidate, online, qualified, busy, true);
+        if (e == ESP_OK && candidate.ready &&
+            network_manager_confirm_wifi_recovery(candidate.epoch, candidate_wifi_epoch)) {
             /* Both WiFi ACKs succeeded while active cellular was untouched. Cut
              * over now, invalidate old commands, and establish a fresh epoch. */
-            network_manager_confirm_wifi_recovery();
             e = reset(&active, network_manager_generation());
             if (e != ESP_OK) return e;
         } else network_manager_defer_wifi_recovery();

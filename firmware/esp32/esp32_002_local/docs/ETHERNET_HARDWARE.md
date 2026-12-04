@@ -1,8 +1,34 @@
-# W5500 Ethernet — hardware UNKNOWN, software qualification only
+# W5500 Lite Ethernet — schematic reviewed; installed hardware UNKNOWN / NOT_RUN
 
-No serial/COM, flash, eFuse, device, production server or Actions operation was performed. **Every physical/electrical/network acceptance item is NOT_RUN.** A host test or native compilation is not W5500 hardware evidence.
+No serial/COM, flash, eFuse, device, production server or Actions operation was performed. **Every physical/electrical/network acceptance item is NOT_RUN.** A host test or native compilation is not W5500 hardware evidence. The reviewed schematic below is not proof of actual assembly, harness continuity, applied voltage or safe SPI operation.
 
-## Evidence read before implementation
+## PR #22 review — original Lite schematic visually verified (2026-12-04)
+
+The Owner-provided [W5500 Lite schematic](<D:/Socode/tmp/esp32/W5500 Lite 网络模块原理图.pdf>) was located in the **original project parent directory**, outside both Git checkouts. After loading the Office skill, the actual PDF was rendered with `office_render` at 220 DPI and its sole page visually reviewed. The [preserved rendered page](<C:/Users/Hoshi/AppData/Local/adh-esp32/issue22-review-20261204/hardware/w5500-lite-page-1-220dpi.webp>) was also opened with `read_image`. This supersedes the initial checkout-only missing-source report; **source verification is complete for the facts below**, not physical hardware qualification. No WIZ820io manual or different module drawing was substituted.
+
+| Source identity | Recorded value |
+|---|---|
+| Original PDF | 110,895 bytes; **1 page**; unchanged Owner source outside repository |
+| Original PDF SHA-256 | `F25C8A962CBD6262317ED2B9C8F417E5399D09C22FF982C420E02E11811961FE` |
+| Rendered page 1 | 220 DPI, 2434 × 1721 px, preserved WebP |
+| Rendered page SHA-256 | `4DD9EF95B78E3E70A6C08AEE29ED9F327F7DA636557AD510CF256A9DD2F5C56F` |
+| Drawing identity | Page 1 lower-right title: **W5500 Lite 网络模块**, `popctrl.taobao.com`; no explicit revision/date shown in the visible title block; installed PCB revision remains UNKNOWN |
+
+| Directly verified schematic fact | Page / component / connection locator | Still not established |
+|---|---|---|
+| Module requires **+3.3 V input**, supplied through **J2-2 and J2-3** | p.1 upper-left Chinese note: “该模块的供电为 +3.3V，通过 J2 的第 2、3 引脚接入。”; J2-2/3 joined to `3V3D` | Applied voltage, current/burst budget, ripple, brownout/backfeed and power-integrity measurements NOT_RUN; no claim of 5 V input compatibility |
+| **J2-1 GND**; J1-1/2 also GND | p.1 upper-left J1/J2 symbols and GND nets | Installed header orientation, common-ground continuity and harness UNKNOWN / NOT_RUN |
+| **MOSI: J1-3 → U1-35 (MOSI)** | p.1 J1 and left edge of U1 W5500 | Actual ESP32 MOSI GPIO and harness UNKNOWN |
+| **SCK: J1-4 → U1-33 (SCLK)** | p.1 J1 and U1 | Actual ESP32 SCK GPIO and operating rate UNKNOWN |
+| **nSCS: J1-5 → U1-32 (SCSn)** | p.1 J1 and U1; R14 10 kΩ to `3V3D` | Actual ESP32 CS GPIO and installed loading UNKNOWN |
+| **MISO: J2-6 → U1-34 (MISO)** | p.1 J2 and U1 | Actual ESP32 MISO GPIO and harness UNKNOWN |
+| **nINT: J1-6 → U1-36 (INTn)** | p.1 J1 and U1; R13 10 kΩ to `3V3D` | Actual ESP32 INT GPIO or explicit unconnected confirmation UNKNOWN |
+| **nRST: J2-5 → U1-37 (RSTn)** | p.1 J2 and U1; R12 10 kΩ to `3V3D` | Actual ESP32 reset GPIO / installed reset or power-on behavior UNKNOWN / NOT_RUN |
+| **Y1: 25.000 MHz oscillator (晶振)** | p.1 left of U1: Y1 four-pin VCC/OUT/NC/GND symbol; pin 4 `3V3D`, pin 2 GND, pin 3 OUT on `CLKIN` → U1-30 XI/CLKIN | This is **not SPI SCK** and establishes no maximum safe SPI rate; installed oscillator operation NOT_RUN |
+
+The connector numbers above are schematic symbol pin numbers, **not ESP32 GPIO assignments or a physical header orientation guide**. J2-4 is not assigned a use by this review. Source/visual review details are in the [completed hardware evidence record](<C:/Users/Hoshi/AppData/Local/adh-esp32/issue22-review-20261204/hardware/reviewed-source-evidence.md>); the [initial lookup record](<C:/Users/Hoshi/AppData/Local/adh-esp32/issue22-review-20261204/hardware/review-evidence.md>) is historical and its missing-source limitation is superseded. No Downloads or whole-drive search was needed; private-directory file contents were not opened. The schematic review alone does not authorize enabling the hardware-confirmed gate.
+
+## Archived implementation evidence (separate from the PR #22 Lite PDF review)
 
 - [Issue #20](https://github.com/HoshiriAki/adh-esp32/issues/20), full Owner-approved local issue snapshot (2026-12-04); [PR #12](https://github.com/HoshiriAki/adh-esp32/pull/12) and [PR #14](https://github.com/HoshiriAki/adh-esp32/pull/14) descriptions. Preserve UART2 GPIO11/12, native TLS, one runtime and the existing two-phase application session. The initial implicit-repository PR lookup failed; explicit `-R HoshiriAki/adh-esp32` succeeded.
 - [YN038 source README](../../../../hardware/yn038-esp32s3dev/README.md) and [YN038 revision 1.0 schematic, page 1](../../../../hardware/yn038-esp32s3dev/01-YN038-esp32S3Dev-原理图.pdf), visually rendered after loading the Office skill. Schematic SHA-256 recorded by the archive: `521291ACC5742A1796834E033AA50F024A3201314C9CF5FFF495F84AED4ABA28`. Title block revision 1.0/date 2025-02-25, WROOM-1 symbol, USB2 GPIO19/20, RGB GPIO48, UART0 TX/RX, SW2 GPIO0 and CH340 auto-download. This is board evidence, **not installed harness/module-suffix evidence**. Dimensions/datasheets are present in the archive; they cannot identify an absent W5500 module.
@@ -11,23 +37,23 @@ No serial/COM, flash, eFuse, device, production server or Actions operation was 
 
 No WIZnet module website was substituted for the unidentified **Lite** product. W5500 silicon naming alone does not establish a module's regulator, level shifting, reset wiring, crystal, pin order or maximum reliable harness SPI rate.
 
-## Owner confirmation required — all current entries UNKNOWN
+## Owner confirmation required — source facts are not installed-hardware confirmation
 
 | Required item | Current evidence / Owner action |
 |---|---|
-| Exact manufacturer/product URL, front/back photographs, PCB revision | UNKNOWN; “W5500 Lite” is not an unambiguous SKU |
-| Schematic and header pin order/orientation | UNKNOWN; provide exact module schematic, not a similar board |
-| Input supply and allowable current/burst, regulator, common ground/backfeed | UNKNOWN; do not infer 5 V or 3.3 V input from silicon |
-| SPI/GPIO voltage and any level conversion | UNKNOWN; ESP GPIO must never receive 5 V |
-| Module clock limit, harness length and verified operating SCLK | UNKNOWN; configurable 1 MHz starting **software** default is not module validation |
-| SCLK / MOSI / MISO / CS actual ESP GPIOs | UNKNOWN; all configuration defaults `-1` |
-| INT actual GPIO or explicit unconnected confirmation | UNKNOWN; `-1` supports genuine SDK polling, not an invented interrupt |
-| RESET GPIO or explicit board reset/power-on arrangement | UNKNOWN; `-1` is permitted only after confirming module reset behavior |
+| Exact manufacturer/product URL, front/back photographs, installed PCB revision | Schematic title identifies W5500 Lite and `popctrl.taobao.com`; exact installed SKU/PCB revision and photo-to-schematic match UNKNOWN; project-parent JPGs were located but not inspected in this PDF-only review |
+| Original module schematic and header orientation | **Source reviewed**, page/hash/pin table above; installed physical pin-1 orientation and wire-to-header continuity UNKNOWN / NOT_RUN |
+| Input supply / current / ground | Schematic explicitly requires **3.3 V input** through J2-2/3, J2-1 GND, not 5 V; allowable current/burst, installed backfeed/common-ground conditions UNKNOWN; applied supply/power measurements NOT_RUN |
+| SPI/GPIO voltage and any level conversion | Reviewed schematic connects the named header nets directly to U1 W5500; nSCS/nINT/nRST have 10 kΩ pull-ups to `3V3D`; this is no claim of 5 V compatibility or measured voltage tolerance, and ESP GPIO must never receive 5 V |
+| Crystal / SPI operating rate | Schematic Y1 is **25.000 MHz**, not SPI SCK; maximum safe SPI rate, harness length and verified operating SCLK UNKNOWN; configurable 1 MHz starting **software** default is not module validation |
+| SCK / MOSI / MISO / nSCS actual ESP32 GPIOs and harness | UNKNOWN; all configuration defaults `-1`; schematic header pin numbers do not supply ESP32 pin assignments |
+| nINT actual GPIO or explicit unconnected confirmation | UNKNOWN; `-1` supports genuine SDK polling, not an invented interrupt |
+| nRST GPIO or explicit board reset/power-on arrangement | UNKNOWN; `-1` is permitted only after confirming module reset behavior |
 | Actual ESP module suffix and memory-bonded pins | UNKNOWN; do not infer N16R8 |
 | SPI host and exclusive use, other external loads | UNKNOWN installed hardware; software does not take over a shared bus |
 | Continuity, power integrity, brownout/current-limiting, chip version/PHY | NOT_RUN |
 
-Enable `CONFIG_CAB_ETHERNET_W5500` **and** `CONFIG_CAB_ETHERNET_HARDWARE_CONFIRMED` only after Owner completes this table. Both default `n`; disabled or unconfirmed start returns `ESP_ERR_NOT_SUPPORTED` without allocating resources/calling SDK. GPIO defaults remain `-1`; no production/ERP/lab/combined/recovery sdkconfig was changed by this driver task.
+Enable `CONFIG_CAB_ETHERNET_W5500` **and** `CONFIG_CAB_ETHERNET_HARDWARE_CONFIRMED` only after Owner closes the applicable installed-hardware confirmation items in this table; the verified schematic facts alone do not close them. Both default `n`; disabled or unconfirmed start returns `ESP_ERR_NOT_SUPPORTED` without allocating resources/calling SDK. GPIO defaults remain `-1`; no production/ERP/lab/combined/recovery sdkconfig was changed by this driver task.
 
 ## Resource and API contract
 
@@ -57,7 +83,7 @@ The sole matching lwIP netif callback reacts to IPv4 address, gateway and netmas
 
 ## Reproducible software tests
 
-[Test runner](../tests/test_ethernet_link.py) builds [actual production C](../tests/test_ethernet_link.c) with SDK boundary fakes, `gcc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie`. The host GPIO values are explicitly **artificial fixtures**, never wiring instructions.
+[Test runner](../tests/test_ethernet_link.py) builds [actual production C](../tests/test_ethernet_link.c) with SDK boundary fakes, `gcc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie`. The host GPIO values, including **GPIO4..9**, are explicitly **artificial fixtures**, never wiring instructions or evidence of actual connections. They do not populate any UNKNOWN ESP32 GPIO/harness entry above.
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_ethernet_link.py --sanitize --output-dir /mnt/c/Users/Hoshi/AppData/Local/adh-esp32/issue20-20261204/driver/ext-v2-host

@@ -40,12 +40,6 @@ static atomic_int route;
 static atomic_int state = NETWORK_INITIALIZING;
 network_state_t network_manager_state(void) { return (network_state_t)atomic_load(&state); }
 void network_manager_handshaking(void) { atomic_store(&state, NETWORK_SERVER_HANDSHAKE); }
-void network_manager_confirm_wifi_recovery(void)
-{
-    if (wifi_link_session() && network_manager_transport() == NETWORK_CELLULAR) {
-        network_manager_invalidate(); atomic_store(&route, NETWORK_WIFI); atomic_store(&state, NETWORK_WIFI_ONLINE);
-    }
-}
 static uint32_t wifi_epoch;
 static network_post_fn cell_post;
 static bool (*cell_available)(void);
@@ -145,6 +139,37 @@ bool network_manager_confirm_ethernet_recovery(uint32_t base, uint32_t link_epoc
     (void)base; (void)link_epoch;
     return false;
 #endif
+}
+bool network_manager_confirm_wifi_recovery(uint32_t base, uint32_t link_epoch)
+{
+    if (!base || base == UINT32_MAX || network_manager_transport() != NETWORK_CELLULAR ||
+        !network_manager_is_current(base) || !link_epoch || link_epoch != wifi_link_session()) return false;
+#if CONFIG_CAB_ETHERNET_W5500
+    /* Cellular has no native netif; its previous native default may still be
+     * Ethernet. Never infer the rollback pointer from the active route enum. */
+    esp_netif_t *previous = esp_netif_get_default_netif();
+    if (!previous) return false;
+    bool selected = native_default(NETWORK_WIFI);
+#endif
+    uint32_t expected = base;
+    if (
+#if CONFIG_CAB_ETHERNET_W5500
+        !selected ||
+#endif
+        link_epoch != wifi_link_session() || network_manager_transport() != NETWORK_CELLULAR ||
+        !network_manager_is_current(base) ||
+        !atomic_compare_exchange_strong(&generation, &expected, base + 1)) {
+#if CONFIG_CAB_ETHERNET_W5500
+        esp_err_t error = esp_netif_set_default_netif(previous);
+        if (error != ESP_OK) ESP_LOGW("network", "default restore failed: %d", error);
+#endif
+        return false;
+    }
+    atomic_store(&authenticated_epoch, 0);
+    wifi_epoch = link_epoch;
+    atomic_store(&route, NETWORK_WIFI);
+    atomic_store(&state, NETWORK_WIFI_ONLINE);
+    return true;
 }
 void network_manager_refresh(void)
 {

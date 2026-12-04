@@ -9,11 +9,12 @@ static esp_netif_t fake_default;
 esp_netif_t *esp_netif_get_default_netif(void) { return &fake_default; }
 esp_err_t esp_netif_set_default_netif(esp_netif_t *netif) { assert(netif==&fake_default);return ESP_OK; }
 static uint32_t fake_wifi=1, fake_eth;
-static unsigned setter_calls;
+static unsigned setter_calls, wifi_setter_calls;
+static bool fake_cell_available(void) { return true; }
 int64_t esp_timer_get_time(void) { return 1000; }
 uint32_t wifi_link_session(void) { return fake_wifi; }
 uint32_t ethernet_link_session(void) { return fake_eth; }
-esp_err_t wifi_link_make_default(void) { return ESP_OK; }
+esp_err_t wifi_link_make_default(void) { ++wifi_setter_calls;return ESP_OK; }
 esp_err_t ethernet_link_make_default(void) { ++setter_calls;return ESP_OK; }
 esp_err_t event_journal_submit(uint16_t type,const void *body,size_t len,uint64_t uptime)
 { (void)type;(void)body;(void)len;(void)uptime;return ESP_OK; }
@@ -35,6 +36,32 @@ int main(void)
     assert(!network_manager_confirm_ethernet_recovery(base,9) && setter_calls==calls);
     network_manager_server_result(base,true);assert(!network_manager_server_online());
     puts("PASS real manager rejects zero/replaced/lost link epochs and invalidated global generation before default setter");
+
+    /* WiFi recovery is strictly cellular -> WiFi, never WiFi -> WiFi or ETH. */
+    unsigned wifi_calls=wifi_setter_calls;
+    base=network_manager_generation();
+    assert(!network_manager_confirm_wifi_recovery(base,fake_wifi));
+    fake_eth=0;fake_wifi=0;
+    network_manager_set_cell_transport(https_post,fake_cell_available);network_manager_refresh();
+    assert(network_manager_transport()==NETWORK_CELLULAR);
+    fake_wifi=3;network_manager_refresh();base=network_manager_generation();
+    network_manager_server_result(base,true);
+    assert(!network_manager_confirm_wifi_recovery(0,3));
+    assert(!network_manager_confirm_wifi_recovery(base,0));
+    assert(!network_manager_confirm_wifi_recovery(base,2));
+    fake_wifi=0;assert(!network_manager_confirm_wifi_recovery(base,3));fake_wifi=3;
+    network_manager_invalidate();assert(!network_manager_confirm_wifi_recovery(base,3));
+    assert(wifi_setter_calls==wifi_calls);
+    atomic_store(&generation,UINT32_MAX);
+    network_manager_server_result(UINT32_MAX,true);
+    assert(!network_manager_confirm_wifi_recovery(UINT32_MAX,3));
+    assert(network_manager_server_online() && wifi_setter_calls==wifi_calls);
+    atomic_store(&generation,UINT32_MAX-1);
+    assert(network_manager_confirm_wifi_recovery(UINT32_MAX-1,3));
+    assert(wifi_setter_calls==wifi_calls+1 && network_manager_generation()==UINT32_MAX);
+    assert(network_manager_transport()==NETWORK_WIFI && !network_manager_server_online());
+    puts("PASS WiFi recovery rejects nonCell/zero/stale/lost epochs and base generation without setter; MAX rejected, MAX-1 commits exactly MAX");
+    fake_eth=9;
 
     /* Test fixture sets ONLY the existing static counter; link/current/auth are
      * established through real manager APIs, not replacement implementation. */

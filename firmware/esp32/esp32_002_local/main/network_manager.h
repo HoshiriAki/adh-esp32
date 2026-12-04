@@ -20,7 +20,7 @@ void network_manager_handshaking(void);
 /* Candidate IP is insufficient. Call only AFTER a separate authenticated,
  * full application handshake over WiFi succeeds. Active cellular stays intact
  * until then. No speculative cutback occurs. */
-void network_manager_confirm_wifi_recovery(void);
+bool network_manager_confirm_wifi_recovery(uint32_t active_generation, uint32_t wifi_epoch);
 /* Cellular recovery candidates use a separate fixed 60s probe clock. */
 bool network_manager_wifi_recovery_due(void);
 void network_manager_defer_wifi_recovery(void);
