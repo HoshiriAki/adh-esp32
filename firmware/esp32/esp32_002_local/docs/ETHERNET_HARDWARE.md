@@ -1,0 +1,72 @@
+# W5500 Ethernet — hardware UNKNOWN, software qualification only
+
+No serial/COM, flash, eFuse, device, production server or Actions operation was performed. **Every physical/electrical/network acceptance item is NOT_RUN.** A host test or native compilation is not W5500 hardware evidence.
+
+## Evidence read before implementation
+
+- [Issue #20](https://github.com/HoshiriAki/adh-esp32/issues/20), full Owner-approved local issue snapshot (2026-12-04); [PR #12](https://github.com/HoshiriAki/adh-esp32/pull/12) and [PR #14](https://github.com/HoshiriAki/adh-esp32/pull/14) descriptions. Preserve UART2 GPIO11/12, native TLS, one runtime and the existing two-phase application session. The initial implicit-repository PR lookup failed; explicit `-R HoshiriAki/adh-esp32` succeeded.
+- [YN038 source README](../../../../hardware/yn038-esp32s3dev/README.md) and [YN038 revision 1.0 schematic, page 1](../../../../hardware/yn038-esp32s3dev/01-YN038-esp32S3Dev-原理图.pdf), visually rendered after loading the Office skill. Schematic SHA-256 recorded by the archive: `521291ACC5742A1796834E033AA50F024A3201314C9CF5FFF495F84AED4ABA28`. Title block revision 1.0/date 2025-02-25, WROOM-1 symbol, USB2 GPIO19/20, RGB GPIO48, UART0 TX/RX, SW2 GPIO0 and CH340 auto-download. This is board evidence, **not installed harness/module-suffix evidence**. Dimensions/datasheets are present in the archive; they cannot identify an absent W5500 module.
+- [Existing resource/acceptance record](HARDWARE_VALIDATION.md). No existing source uses an SPI master bus; the new driver exclusively claims SPI2 or SPI3 and refuses `spi_bus_initialize` failure rather than adopting/freeing an existing bus.
+- Actual local IDF tree `/home/hoshi/esp/esp-idf-v5.5.6`, WSL `Ubuntu-24.04`: `components/esp_eth/include/esp_eth_mac_spi.h:156-192`, `src/spi/w5500/esp_eth_mac_w5500.c:887-1038`, `src/esp_eth.c:259-344`, `src/esp_eth_netif_glue.c`, `components/esp_netif/include/esp_netif_types.h:98-136`, `include/esp_netif_defaults.h:85-96`, `lwip/esp_netif_lwip.c:1519-1536`.
+
+No WIZnet module website was substituted for the unidentified **Lite** product. W5500 silicon naming alone does not establish a module's regulator, level shifting, reset wiring, crystal, pin order or maximum reliable harness SPI rate.
+
+## Owner confirmation required — all current entries UNKNOWN
+
+| Required item | Current evidence / Owner action |
+|---|---|
+| Exact manufacturer/product URL, front/back photographs, PCB revision | UNKNOWN; “W5500 Lite” is not an unambiguous SKU |
+| Schematic and header pin order/orientation | UNKNOWN; provide exact module schematic, not a similar board |
+| Input supply and allowable current/burst, regulator, common ground/backfeed | UNKNOWN; do not infer 5 V or 3.3 V input from silicon |
+| SPI/GPIO voltage and any level conversion | UNKNOWN; ESP GPIO must never receive 5 V |
+| Module clock limit, harness length and verified operating SCLK | UNKNOWN; configurable 1 MHz starting **software** default is not module validation |
+| SCLK / MOSI / MISO / CS actual ESP GPIOs | UNKNOWN; all configuration defaults `-1` |
+| INT actual GPIO or explicit unconnected confirmation | UNKNOWN; `-1` supports genuine SDK polling, not an invented interrupt |
+| RESET GPIO or explicit board reset/power-on arrangement | UNKNOWN; `-1` is permitted only after confirming module reset behavior |
+| Actual ESP module suffix and memory-bonded pins | UNKNOWN; do not infer N16R8 |
+| SPI host and exclusive use, other external loads | UNKNOWN installed hardware; software does not take over a shared bus |
+| Continuity, power integrity, brownout/current-limiting, chip version/PHY | NOT_RUN |
+
+Enable `CONFIG_CAB_ETHERNET_W5500` **and** `CONFIG_CAB_ETHERNET_HARDWARE_CONFIRMED` only after Owner completes this table. Both default `n`; disabled or unconfirmed start returns `ESP_ERR_NOT_SUPPORTED` without allocating resources/calling SDK. GPIO defaults remain `-1`; no production/ERP/lab/combined/recovery sdkconfig was changed by this driver task.
+
+## Resource and API contract
+
+[Driver](../main/ethernet_link.c) and [header](../main/ethernet_link.h) are one native `esp_netif`, MAC, PHY and driver. [Kconfig](../main/Kconfig.ethernet) selects native W5500 support and per-netif DNS caching. Logical SPI host 2/3 is translated to **SPI2_HOST/SPI3_HOST** (SDK enum values are not literal peripheral numbers).
+
+Runtime checks reject duplicate signal pins; unconfigured mandatory pins; SDK-invalid/output-incapable pins; USB19/20; fixed modem RX11/TX12; UART0 43/44; RGB48; straps0/3/45/46; and conservatively 26..37 until exact module memory bonding is known. GPIO35..37 are not asserted universally unavailable: this software conservatively excludes them while module suffix is unknown. External unrecorded loads still require Owner continuity review. UART1 has no fabricated GPIO allocation. Bus initialization failure never frees another owner's bus.
+
+MAC is read via `esp_read_mac(..., ESP_MAC_ETH)`, compared to `ESP_MAC_WIFI_STA`, rejected if equal/multicast, and set by `ETH_CMD_S_MAC_ADDR` before netif attachment; no fixed fleet-wide MAC. Root initializes netif and the default event loop first. Root owns CMake/Kconfig source inclusion and application/network integration.
+
+The actual IDF5.5.6 `eth_w5500_config_t` contains `int_gpio_num` and `poll_period_ms`. Constructor requires XOR: IRQ `>=0` with poll `0`, **or** INT `-1` and positive poll period. The driver uses configurable 10..1000 ms RX polling (default 20 ms) when INT is absent. GPIO ISR service is installed only for IRQ mode; an existing service is borrowed and never uninstalled. PHY link polling uses the SDK driver's bounded default. No custom W5500 runtime is introduced.
+
+`ethernet_link_start/stop` and netif/default/ifname access are serialized by the existing network owner, not event-loop calls. Event callbacks only take a bounded critical section and update RAM; no TLS, session, route selection or logging there. `session()` is nonzero **only** when physical link and valid DHCP IPv4 coexist, not server authorization. Duplicate same-address renewals retain epoch; IP/netmask/gateway replacement, lost-IP, link-down and restart invalidate old sessions. Every later ready obtains a strictly newer epoch. `UINT32_MAX` never wraps: the next replacement exhausts eligibility until reboot. `has_ip()` reads the same locked state.
+
+The ETH inherent netif uses DHCP-client flags and ETH got/lost-IP IDs. IDF glue handles DHCP start/stop. `IP_EVENT_ETH_LOST_IP` really carries `ip_event_got_ip_t` in this SDK, not an invented structure. `route_prio=5` is below STA100/AP10 to avoid DHCP-triggered preemption of Wi-Fi. Only Root's network manager may call `make_default()` after authenticated promotion. `get_ifname` returns `esp_err_t`, requires >=6 bytes, uses `esp_netif_get_netif_impl_name`; `netif()` is borrowed and may not outlive serialized stop.
+
+Stop invalidates first, synchronously removes the extended lwIP callback in TCPIP context (a core/callback barrier; failure retains resources), stops the driver, synchronously stops netif/DHCP, drains the event loop with a token-specific bounded fence, unregisters handlers, releases glue/driver/MAC/PHY/netif/SPI/owned ISR. A fence/uninstall failure retains potentially referenced resources, disallows a second start and allows `stop()` retry. The first initialization error is returned unchanged rather than disguised by cleanup. IDF5.5.6 install failure frees its mediator without invoking deinit: this driver deliberately avoids calling MAC/PHY deinit through a dangling mediator; it removes a possible IRQ/reset-pin setup and invokes object destructors (which release SPI/task/timer resources). Native install/start failure behavior was checked in actual SDK source.
+
+## Immediate IPv4 invalidation correction (review v2)
+
+The first implementation incorrectly treated `IP_EVENT_ETH_LOST_IP` as immediate. Actual IDF5.5.6 `components/esp_netif/Kconfig:3-8` defaults `CONFIG_ESP_NETIF_IP_LOST_TIMER_INTERVAL` to **120 seconds**; setting it to zero disables that event, not its delay. `esp_netif_lwip.c:1491-1536` starts the delayed timer and later posts the lost-IP event. A DHCP address can become zero and return to the same address before that event; a cached session or getter-only polling would miss an unobserved gap and could resurrect an old epoch. Initial v1 host evidence did not model this SDK delay and is superseded for this boundary.
+
+The correction uses real `LWIP_NETIF_EXT_STATUS_CALLBACK`: IDF5.5.6 `components/lwip/port/include/lwipopts.h:729-735` **unconditionally defines it to 1**. There is no such Kconfig option to select; `CONFIG_LWIP_NETIF_STATUS_CALLBACK` is a different, single-subscriber facility and is not needed. An enabled-driver-only compile-time error prevents silently losing the extended facility if a future SDK changes it.
+
+The public `esp_netif_tcpip_exec(esp_err_t (*)(void *), void *)` (`esp_netif.h:1067-1078`, synchronous IPC in `esp_netif_lwip.c:765-773`) registers and unregisters the callback in TCPIP context. Only there is the public stack-integration getter `esp_netif_get_netif_impl()` (`esp_netif_net_stack.h:14-38`, documented TCPIP-context-only) used. Native `netif_add_ext_callback` and `netif_remove_ext_callback` assert the core lock (`lwip/src/core/netif.c:1800-1828`). No private esp-netif structure is accessed.
+
+The sole matching lwIP netif callback reacts to IPv4 address, gateway and netmask change bits, which fire after application of their respective changes. It immediately invalidates and mirrors current `netif_ip4_addr/netif_ip4_netmask/netif_ip4_gw` under the existing short state lock; the mirror is solely an event admission gate, not another IP manager. It never creates a session or invokes IPC/TLS/routes. Both combined `netif_set_addr()` and independent setters are covered; `IPV4_ADDR_VALID` alone on unchanged DHCP renewal does not invalidate. A queued old GOT-IP event cannot restore eligibility while the live mirror is zero or different; only a subsequent matching valid GOT-IP can create a strictly newer epoch. Stop first disables admission and synchronously removes the callback before freeing any netif. Remove/barrier errors retain resources for retry.
+
+## Reproducible software tests
+
+[Test runner](../tests/test_ethernet_link.py) builds [actual production C](../tests/test_ethernet_link.c) with SDK boundary fakes, `gcc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie`. The host GPIO values are explicitly **artificial fixtures**, never wiring instructions.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 tests/test_ethernet_link.py --sanitize --output-dir /mnt/c/Users/Hoshi/AppData/Local/adh-esp32/issue20-20261204/driver/ext-v2-host
+```
+
+2026-12-04: four modes **PASS / exit 0**: disabled, enabled-but-unconfirmed (zero SDK calls/resources), confirmed polling (17 init failure boundaries), confirmed IRQ (18 boundaries), now including TCPIP registration failure and missing implementation handle. Tests cover link-up-not-ready, got-IP-before-link rejected, zero/multicast IP rejected, DHCP ready, no callback route promotion, default/ifname API, duplicate DHCP stable, address replacement invalidation, lost-IP, link-down/replug, restart monotonic epoch, all fallible init steps/cleanup resource counts, same-MAC refusal, foreign driver/netif events ignored, borrowed ISR service not uninstalled, configured reset GPIO released, uninstall failure/retry, event-fence timeout/retry, stop failure and epoch exhaustion without wrap. V2 additionally models actual delayed LOST-IP semantics: zero-address through 119/120 seconds without an event remains invalid; a zero -> same-IP gap with no intervening getter never revives the old epoch; a queued old GOT-IP after address removal is rejected; same-IP recovery awaits a matching GOT-IP and creates a newer epoch; independent gateway/netmask changes invalidate; foreign lwIP netifs are ignored; callback registration/removal runs in the fake TCPIP context; and failed removal barriers retain resources until retry. Host log is `host-ext-v2.log`, binaries `ext-v2-host/`; original `host.log` is retained as historical v1 evidence. ASan/UBSan report no findings. They simulate SDK boundaries; neither event-fence scheduling nor actual SPI/link operation is hardware certified.
+
+All logs/binaries/builds are external under `C:/Users/Hoshi/AppData/Local/adh-esp32/issue20-20261204/driver/`. A separate synthetic enabled-driver project uses actual IDF5.5.6/Xtensa GCC14.2.0 headers, constructors, config and libraries, with a volatile-false branch retaining all public driver entrypoints at link time (not merely dead-stripped compilation). `bash .../driver/native-compile.sh` sources `/home/hoshi/esp/env-idf556-ready.sh`, then runs `idf.py -B build -D IDF_TARGET=esp32s3 build` entirely in that external fixture. Enabled poll compile/link **PASS / exit 0**; current ext-callback v2 log `native-build-ext-v2.log` (prior `native-build-final.log` retained). The current synthetic linked image is `0x57060` bytes, not an integrated runtime size or hardware test. The first external fixture attempt lacked explicit `esp_timer` dependency and failed; adding it to the external CMake dependency list fixed the compile. Synthetic GPIOs and the external confirmed-gate setting are **compile fixtures only, not hardware confirmation**. Firmware driver also explicitly releases configured reset GPIO after uninstall because native W5500 PHY deinit does not reset that pin. Final integrated five-profile builds and sizes belong to Root's evidence. No firmware artifact is authorization to flash. Never run default runtime `idf.py flash` into the retained 1 MiB factory slot.
+
+## Physical acceptance — NOT_RUN
+
+Exact module/power/reset/INT confirmation; SPI chip-version probe; PHY/cable/link; DHCP renew/loss and actual DNS servers; native CA/hostname/time checked HTTPS; two-phase session; priority/fallback/recovery; packet capture proving candidate traffic is bound to its interface; sustained reconnect, duplicate-command protection, OTA abort on generation change, power/stack measurements: **all NOT_RUN** until separately authorized and recorded.

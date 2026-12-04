@@ -25,6 +25,25 @@ Network states: `INITIALIZING`, `WIFI_CONNECTING`, `WIFI_ONLINE` (link candidate
 
 ## Transport requirements
 
+### Ethernet v1 enum compatibility (2026-12-04)
+
+`status.transport` is exactly `wifi | ethernet | cellular | none`. It describes
+the actual route used for that report (including an independently bound candidate),
+not merely an available interface. Ethernet is never labeled WiFi; `none` means
+`NETWORK_NONE`, not an unknown transport. Unknown internal transport values fail
+snapshot construction, and the SDK still rejects unknown wire values. Ethernet
+has no radio RSSI and reports `rssiDbm:null`; existing cellular diagnostics remain
+cached modem facts, not evidence that the current route is cellular.
+
+This is an enum-only **v1** extension, not a new field, endpoint, DTO structure,
+ACK or protocol major version. **Upgrade the business server's SDK before enabling
+device Ethernet reports:** older strict SDK versions reject `transport=ethernet`,
+even with `version=1`. WiFi, cellular and none remain legal. Session, event durable
+ACK, ERP expiry/idempotency and OTA authorization semantics are unchanged.
+`network_transport_t` preserves `NONE=0`, `WIFI=1`, `CELLULAR=2` and appends
+`ETHERNET=3`; `diagnostics.networkState` preserves all existing numeric values
+(0..8 in the order listed above), with new Ethernet states appended only.
+
 Every endpoint below uses HTTP POST, UTF-8 JSON, `Content-Type: application/json`, `Authorization: Bearer <same ERP token>`, and the **same origin**. Success requires HTTP 200 and the expected application body. Redirects are disabled, including same-origin redirects. TLS verification is not disabled. JSON bodies and recursion are bounded; duplicate identity/protocol fields and decoded NUL are rejected. No credentials appear in telemetry or logs.
 
 Device v1 base: `/api/device/v1/`. ERP compatibility wire remains `/api/lockers/gateway/{siteId}/poll` and `/commands/{uuid}/result`.

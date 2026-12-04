@@ -28,6 +28,20 @@ typedef struct {
     int64_t valid_until, report_at;
 } session_t;
 static session_t active;
+#if CONFIG_CAB_ETHERNET_W5500
+#include "ethernet_link.h"
+#endif
+/* Prospective generation is not published until both candidate ACKs passed. */
+typedef struct { uint32_t base_generation, link_epoch; } ethernet_candidate_t;
+static bool ethernet_candidate_current(const ethernet_candidate_t *p)
+{
+#if CONFIG_CAB_ETHERNET_W5500
+    return network_manager_is_current(p->base_generation) && p->link_epoch &&
+        p->link_epoch == ethernet_link_session();
+#else
+    (void)p; return false;
+#endif
+}
 static char device_id[65], model[49], hw_rev[33], boot_id[33];
 static uint8_t protocol = 1;
 
@@ -171,11 +185,12 @@ static esp_err_t probe_post(probe_context_t *p, const char *operation, const cha
     return ESP_OK;
 }
 static esp_err_t exchange_with(session_t *s, bool online, bool qualified, bool busy, bool candidate,
-    const char *device_id, const char *model, const char *hw_rev, const char *boot_id, probe_context_t *probe)
+    const char *device_id, const char *model, const char *hw_rev, const char *boot_id,
+    probe_context_t *probe, const ethernet_candidate_t *ethernet)
 {
     bool hello = !s->hello;
     char request_id[33];
-    esp_err_t random_error = probe ? random_id_raw(request_id) : random_id(request_id);
+    esp_err_t random_error = probe || ethernet ? random_id_raw(request_id) : random_id(request_id);
     if (random_error != ESP_OK) return random_error;
     cJSON *body = cJSON_CreateObject();
     if (!body) return ESP_ERR_NO_MEM;
@@ -194,7 +209,7 @@ static esp_err_t exchange_with(session_t *s, bool online, bool qualified, bool b
     } else {
         cJSON_AddStringToObject(body, "sessionId", s->id);
         char snapshot[1536];
-        esp_err_t e = telemetry_snapshot(snapshot, sizeof snapshot, candidate ? NETWORK_WIFI : network_manager_transport());
+        esp_err_t e = telemetry_snapshot(snapshot, sizeof snapshot, ethernet ? NETWORK_ETHERNET : candidate ? NETWORK_WIFI : network_manager_transport());
         cJSON *status = e == ESP_OK ? parse(snapshot) : NULL;
         if (!status) { cJSON_Delete(body); return e != ESP_OK ? e : ESP_ERR_NO_MEM; }
         /* Compatibility wrapper is copied from the SAME frozen authoritative
@@ -210,7 +225,8 @@ static esp_err_t exchange_with(session_t *s, bool online, bool qualified, bool b
     const char *operation = hello ? "session/bootstrap" : "session/ready";
     esp_err_t e = ESP_ERR_INVALID_SIZE;
     if (strlen(json) < 2048) e = probe ? probe_post(probe, operation, json, response, sizeof response) :
-        erp_gateway_device_post_via(operation, json, response, sizeof response, candidate ? https_post : network_manager_post);
+        erp_gateway_device_post_via(operation, json, response, sizeof response,
+            ethernet ? https_post_ethernet : candidate ? https_post_wifi : network_manager_post);
     free(json);
     cJSON *ack = e == ESP_OK ? parse(response) : NULL;
     const cJSON *v = member(ack, "version"), *g = member(ack, "generation"), *lease = member(ack, "leaseMs");
@@ -218,7 +234,7 @@ static esp_err_t exchange_with(session_t *s, bool online, bool qualified, bool b
     bool good = cJSON_IsNumber(v) && v->valuedouble == 1 && cJSON_IsNumber(g) && g->valuedouble == s->epoch &&
         equals(ack, "type", hello ? "SERVER_HELLO_ACK" : "SERVER_REPORT_ACK") && equals(ack, "deviceId", device_id) &&
         equals(ack, "bootId", boot_id) && equals(ack, "requestId", request_id) && equals(ack, "sessionNonce", s->nonce) &&
-        identifier(sid, sizeof s->id) && (probe ? probe_current(probe) : network_manager_is_current(s->epoch));
+        identifier(sid, sizeof s->id) && (probe ? probe_current(probe) : ethernet ? ethernet_candidate_current(ethernet) : network_manager_is_current(s->epoch));
     if (!hello) good = good && !strcmp(sid ? sid : "", s->id) && cJSON_IsNumber(lease) &&
         lease->valuedouble >= 5000 && lease->valuedouble <= 120000 && (int)lease->valuedouble == lease->valuedouble;
     if (good && hello) { strcpy(s->id, sid); s->hello = true; }
@@ -233,7 +249,7 @@ static esp_err_t exchange_with(session_t *s, bool online, bool qualified, bool b
 }
 static esp_err_t exchange(session_t *s, bool online, bool qualified, bool busy, bool candidate)
 {
-    return exchange_with(s, online, qualified, busy, candidate, device_id, model, hw_rev, boot_id, NULL);
+    return exchange_with(s, online, qualified, busy, candidate, device_id, model, hw_rev, boot_id, NULL, NULL);
 }
 /* Deliberately validate only these three fields, never fake WiFi credentials to
  * pass ConfigStore's whole-candidate validator. Strict DNS authority, no URL path,
@@ -295,11 +311,11 @@ esp_err_t server_session_provision_probe(const char *origin, const char *site,
     p.authorization = authorization;
     r->auth = PROVISION_CHECK_PENDING; r->bootstrap = PROVISION_CHECK_PENDING;
     r->layer = PROVISION_ERROR_NONE;
-    e = exchange_with(&candidate, false, false, false, true, snapshot.device_id, snapshot.model, snapshot.hw_rev, boot_id, &p);
+    e = exchange_with(&candidate, false, false, false, true, snapshot.device_id, snapshot.model, snapshot.hw_rev, boot_id, &p, NULL);
     r->bootstrap = e == ESP_OK ? PROVISION_CHECK_PASS : PROVISION_CHECK_FAIL;
     if (e == ESP_OK) {
         r->auth = PROVISION_CHECK_PASS; r->ready = PROVISION_CHECK_PENDING;
-        e = exchange_with(&candidate, false, false, false, true, snapshot.device_id, snapshot.model, snapshot.hw_rev, boot_id, &p);
+        e = exchange_with(&candidate, false, false, false, true, snapshot.device_id, snapshot.model, snapshot.hw_rev, boot_id, &p, NULL);
         if (e == ESP_OK && (!candidate.ready || !probe_current(&p))) { e = ESP_ERR_INVALID_STATE; r->layer = PROVISION_ERROR_WIFI_EPOCH; }
         r->ready = e == ESP_OK ? PROVISION_CHECK_PASS : PROVISION_CHECK_FAIL;
         if (e != ESP_OK && r->layer == PROVISION_ERROR_NONE) r->layer = PROVISION_ERROR_READY;
@@ -328,6 +344,27 @@ esp_err_t server_session_tick(bool online, bool qualified, bool busy)
         if (e != ESP_OK) return e;
     }
     if (protocol == 0) return ESP_OK; /* Only a real ERP response enables legacy. */
+#if CONFIG_CAB_ETHERNET_W5500
+    if (network_manager_ethernet_recovery_due()) {
+        ethernet_candidate_t p = {.base_generation=network_manager_generation(), .link_epoch=ethernet_link_session()};
+        session_t candidate = {.epoch=p.base_generation == UINT32_MAX ? 0 : p.base_generation + 1};
+        /* Raw RNG errors belong to this candidate, never to the active lease. */
+        esp_err_t e = candidate.epoch ? ensure_boot_id() : ESP_ERR_INVALID_STATE;
+        if (e == ESP_OK) e = random_id_raw(candidate.nonce);
+        if (e == ESP_OK) e = exchange_with(&candidate, online, qualified, busy, true,
+            device_id, model, hw_rev, boot_id, NULL, &p);
+        if (e == ESP_OK) e = exchange_with(&candidate, online, qualified, busy, true,
+            device_id, model, hw_rev, boot_id, NULL, &p);
+        if (e == ESP_OK && candidate.ready && ethernet_candidate_current(&p) &&
+            network_manager_confirm_ethernet_recovery(p.base_generation, p.link_epoch)) {
+            active = candidate;
+            network_manager_server_result(active.epoch, true);
+            const char event[] = "{\"phase\":\"ethernet_report_ack\",\"serverOnline\":true}";
+            esp_err_t staged = event_journal_submit(RUNTIME_EVENT_SESSION, event, sizeof event - 1, esp_timer_get_time()/1000);
+            if (staged != ESP_OK) ESP_LOGW("session", "event staging failed: %d", staged);
+        } else network_manager_defer_ethernet_recovery();
+    }
+#endif
     if (network_manager_wifi_recovery_due()) {
         session_t candidate;
         uint32_t candidate_wifi_epoch = wifi_link_session();

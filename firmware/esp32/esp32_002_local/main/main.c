@@ -15,6 +15,20 @@
 #include "serial_console.h"
 #include "wifi_link.h"
 #include "wifi_provisioning.h"
+#if CONFIG_CAB_ETHERNET_W5500
+#include "ethernet_link.h"
+#include "esp_event.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+static esp_err_t start_ethernet(void)
+{
+    esp_err_t e = esp_netif_init();
+    if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) return e;
+    e = esp_event_loop_create_default();
+    if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) return e;
+    return ethernet_link_start();
+}
+#endif
 #ifdef CONFIG_CAB_LOCAL_CONTROL_LAB
 #include "local_http.h"
 #endif
@@ -85,6 +99,10 @@ void app_main(void)
     error = start_controller();
     if (error != ESP_OK) ESP_LOGW(TAG, "Controller unavailable: %s", esp_err_to_name(error));
     // Missing/disconnected peripherals and server are not failed software boot health.
+#if CONFIG_CAB_ETHERNET_W5500
+    esp_err_t ethernet = start_ethernet();
+    if (ethernet != ESP_OK) ESP_LOGW(TAG, "Ethernet unavailable: %s", esp_err_to_name(ethernet));
+#endif
     esp_err_t wifi = wifi_link_start();
     if (wifi != ESP_OK) ESP_LOGW(TAG, "Wi-Fi STA unavailable: %s", esp_err_to_name(wifi));
     if (wifi != ESP_OK && wifi_link_radio_active()) {
@@ -95,6 +113,20 @@ void app_main(void)
         return;
     }
     runtime_random_wifi_started(wifi_link_radio_active());
+#if CONFIG_CAB_ETHERNET_W5500 && CONFIG_CAB_ERP_GATEWAY
+    if (ethernet == ESP_OK && wifi == ESP_ERR_NVS_NOT_FOUND) {
+        config_setup_snapshot_t wired;
+        if (config_store_setup_snapshot(&wired) == ESP_OK && wired.revision == startup_revision &&
+            wired.wifi_state == CONFIG_WIFI_ABSENT && wired.identity_ready &&
+            wired.values.origin[0] && wired.values.site[0] && wired.values.access_key[0]) {
+            /* A configured wired-only boot gets a finite DHCP opportunity before
+             * the existing missing-WiFi portal admission. No wait on init error. */
+            int64_t until = esp_timer_get_time() + 5000000;
+            while (!ethernet_link_has_ip() && esp_timer_get_time() < until)
+                vTaskDelay(pdMS_TO_TICKS(50));
+        }
+    }
+#endif
 
 #ifdef CONFIG_CAB_LOCAL_CONTROL_LAB
     const bool private_lab = config_store_private_lab_enabled();

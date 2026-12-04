@@ -16,7 +16,12 @@ typedef int esp_err_t;
 #define ESP_ERR_NVS_NOT_FOUND 6
 #define ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED 7
 #define ESP_ERR_ESP_NETIF_DHCP_ALREADY_STARTED 8
+#ifndef CONFIG_CAB_ERP_GATEWAY
 #define CONFIG_CAB_ERP_GATEWAY 0
+#endif
+typedef enum { NETWORK_NONE, NETWORK_WIFI, NETWORK_CELLULAR, NETWORK_ETHERNET } network_transport_t;
+network_transport_t network_manager_transport(void);
+void network_manager_invalidate(void);
 #define BIT0 1u
 #define BIT1 2u
 #define BIT2 4u

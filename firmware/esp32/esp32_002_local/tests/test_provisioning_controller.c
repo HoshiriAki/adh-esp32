@@ -95,6 +95,8 @@ esp_err_t provision_portal_start(const char *address,const char *csrf,const prov
 esp_err_t provision_portal_stop(void) { event("portal_stop");return close_error; }
 esp_err_t wifi_link_provision_candidate(const char *ssid,const char *password,uint32_t timeout,wifi_setup_result_t *out) { assert(ssid[0]&&password[0]&&timeout==30000);assert(before("portal_stop","ap_stop"));event("candidate");*out=wifi_result;return candidate_error; }
 esp_err_t wifi_link_provision_restore(bool old) { event("restore");assert(lease&&setup.lease_held&&held&&paused);if(attack_restore){/* Model WiFi restore's separate SSID/password getters with a console CAS between them. */uint32_t ssid_revision=revision;char old_origin[128];strcpy(old_origin,snapshot.values.origin);assert(external_patch()==ESP_ERR_INVALID_STATE);uint32_t password_revision=revision;assert(ssid_revision==password_revision&&!strcmp(old_origin,snapshot.values.origin));event("restore_coherent");}restores++;restored_credentials=old;return restore_error; }
+static bool wired_ready;
+bool ethernet_link_has_ip(void) { return wired_ready; }
 bool wifi_link_has_ip(void) { return ip; }
 uint32_t wifi_link_session(void) { return epoch; }
 void wifi_link_publish_http(void) { event("publish"); }
@@ -104,7 +106,7 @@ esp_err_t esp_netif_sntp_start(void) { return ESP_OK; }
 esp_err_t esp_netif_sntp_sync_wait(unsigned wait) { ms+=wait;if(sntp_sets_clock)utc=1800000000;return ESP_OK; }
 static void clean(void) { if(setup.commands)vQueueDelete(setup.commands);if(setup.mutex)vSemaphoreDelete(setup.mutex);if(setup.startup)vSemaphoreDelete(setup.startup);assert(allocations==0);memset(&setup,0,sizeof setup); }
 static void reset(void) {
-    clean();ms=0;utc=1800000000;trace[0]=0;alloc_attempt=alloc_fail=task_fail=task_calls=0;
+    clean();wired_ready=false;ms=0;utc=1800000000;trace[0]=0;alloc_attempt=alloc_fail=task_fail=task_calls=0;
     snapshot_error=commit_error=receipt_error=prepare_error=portal_error=random_error=candidate_error=close_error=key_error=mac_error=ESP_OK;
     random_calls=key_calls=0;key_size=32;
     commits=probes=sntps=button_calls=restores=portal_starts=0;pending=paused=held=drift_epoch=expire_probe=owner_running=sntp_sets_clock=false;restore_error=0;receipt_delay=0;receipt_drift=false;inject_action=0;ip=true;quiescent_at=60;revision=7;epoch=9;
@@ -126,6 +128,28 @@ static void test_firstauto(void) {
         assert(wifi_provisioning_active()==(mode==0));assert(button_calls==0);
         if(mode==0)assert(portal_starts==1);else assert(portal_starts==0);
     }
+#if CONFIG_CAB_ETHERNET_W5500 && CONFIG_CAB_ERP_GATEWAY
+    reset();wired_ready=true;snapshot.wifi_state=CONFIG_WIFI_ABSENT;
+    owner_running=true;if(!setjmp(escape))owner(NULL);owner_running=false;
+    assert(!setup.active&&!held&&!paused&&!portal_starts);
+    wifi_provisioning_activate();physical_press(NULL);assert(setup.commands->full);
+    owner_running=true;if(!setjmp(escape))owner(NULL);owner_running=false;
+    assert(setup.active&&held&&paused&&portal_starts==1); /* manual still works */
+    for(int missing=0;missing<4;++missing) {
+        reset();wired_ready=true;snapshot.wifi_state=CONFIG_WIFI_ABSENT;
+        if(missing==0)snapshot.identity_ready=false;
+        if(missing==1)snapshot.values.origin[0]=0;
+        if(missing==2)snapshot.values.site[0]=0;
+        if(missing==3)snapshot.values.access_key[0]=0;
+        owner_running=true;if(!setjmp(escape))owner(NULL);owner_running=false;
+        assert(setup.active&&portal_starts==1); /* identity alone cannot skip setup */
+    }
+    puts("PASS wired-only boot admission: ready + saved server credentials; absent identity/credentials keep first setup; physical maintenance unchanged");
+#elif CONFIG_CAB_ETHERNET_W5500
+    reset();wired_ready=true;snapshot.wifi_state=CONFIG_WIFI_ABSENT;
+    owner_running=true;if(!setjmp(escape))owner(NULL);owner_running=false;
+    assert(setup.active&&portal_starts==1); /* lab still needs WiFi, no ERP owner */
+#endif
 }
 static void test_callback(void) {
     reset();enter();config_setup_candidate_t c=candidate();assert(submit(NULL,&c)==ESP_ERR_INVALID_STATE);

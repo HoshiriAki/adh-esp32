@@ -7,6 +7,33 @@
 #include "esp_timer.h"
 #include "erp_https.h"
 #include "wifi_link.h"
+#if CONFIG_CAB_ETHERNET_W5500
+#include "ethernet_link.h"
+#define ethernet_epoch_now ethernet_link_session
+#else
+static uint32_t ethernet_epoch_now(void) { return 0; }
+#endif
+
+static uint32_t ethernet_seen, ethernet_epoch;
+static unsigned ethernet_failures;
+static int64_t ethernet_retry_at;
+static void ethernet_failed(void)
+{
+    if (ethernet_failures < 7) ++ethernet_failures;
+    int64_t delay = INT64_C(1000000) << (ethernet_failures - 1);
+    if (delay > INT64_C(60000000)) delay = INT64_C(60000000);
+    ethernet_retry_at = esp_timer_get_time() + delay;
+}
+static bool native_default(network_transport_t selected)
+{
+#if CONFIG_CAB_ETHERNET_W5500
+    if (selected == NETWORK_ETHERNET) return ethernet_link_make_default() == ESP_OK;
+    if (selected == NETWORK_WIFI) return wifi_link_make_default() == ESP_OK;
+#else
+    (void)selected;
+#endif
+    return true;
+}
 
 static _Atomic uint32_t generation = 1;
 static atomic_int route;
@@ -70,35 +97,80 @@ bool network_manager_is_current(uint32_t epoch)
     if (!epoch || epoch != network_manager_generation()) return false;
     network_transport_t active_route = network_manager_transport();
     if (active_route == NETWORK_WIFI) { uint32_t wifi = wifi_link_session(); return wifi && wifi == wifi_epoch; }
+    if (active_route == NETWORK_ETHERNET) return ethernet_epoch && ethernet_epoch == ethernet_epoch_now();
     return active_route == NETWORK_CELLULAR && cell_available && cell_available();
 }
 network_transport_t network_manager_transport(void) { return (network_transport_t)atomic_load(&route); }
+static void route_event(network_transport_t next)
+{
+    char body[96];
+    int n = snprintf(body, sizeof body, "{\"candidate\":%u,\"generation\":%lu,\"serverOnline\":false}", next, (unsigned long)network_manager_generation());
+    esp_err_t e = event_journal_submit(RUNTIME_EVENT_NETWORK, body, (size_t)n, esp_timer_get_time()/1000);
+    if (e != ESP_OK) ESP_LOGW("network", "event staging failed: %d", e);
+}
+bool network_manager_ethernet_recovery_due(void)
+{
+    return network_manager_transport() != NETWORK_ETHERNET && ethernet_epoch_now() &&
+        esp_timer_get_time() >= ethernet_retry_at && network_manager_server_online();
+}
+void network_manager_defer_ethernet_recovery(void)
+{
+    ethernet_failed(); /* Does not revoke the active lower-priority lease. */
+}
+bool network_manager_confirm_ethernet_recovery(uint32_t base, uint32_t link_epoch)
+{
+    if (!base || base == UINT32_MAX || !network_manager_is_current(base) ||
+        !link_epoch || link_epoch != ethernet_epoch_now() || !native_default(NETWORK_ETHERNET)) return false;
+    /* Default/DNS selection runs on tcpip and can overlap a link event. */
+    if (link_epoch != ethernet_epoch_now() || !network_manager_is_current(base)) {
+        (void)native_default(network_manager_transport());
+        return false;
+    }
+    uint32_t expected = base;
+    if (!atomic_compare_exchange_strong(&generation, &expected, base + 1)) {
+        (void)native_default(network_manager_transport());
+        return false;
+    }
+    atomic_store(&authenticated_epoch, 0);
+    ethernet_epoch = link_epoch;
+    atomic_store(&route, NETWORK_ETHERNET);
+    atomic_store(&state, NETWORK_ETHERNET_ONLINE);
+    ethernet_failures = 0; ethernet_retry_at = 0;
+    route_event(NETWORK_ETHERNET);
+    return true;
+}
 void network_manager_refresh(void)
 {
-    uint32_t wifi = wifi_link_session();
+    uint32_t wifi = wifi_link_session(), eth = ethernet_epoch_now();
     bool cell = cell_post && cell_available && cell_available();
-    /* A replaced/lost WiFi epoch cannot inherit an old link's failure count.
-     * This does NOT expedite a probe or invalidate a working cellular session. */
+    /* Existing WiFi retry and cellular recovery clocks remain independent. */
     if (wifi_epoch != wifi) reset_wifi_backoff();
+    if (ethernet_seen != eth) { ethernet_seen = eth; ethernet_failures = 0; ethernet_retry_at = 0; }
     network_transport_t current = network_manager_transport();
-    network_transport_t next = current == NETWORK_CELLULAR && cell ? NETWORK_CELLULAR :
+    network_transport_t lower = current == NETWORK_CELLULAR && cell ? NETWORK_CELLULAR :
         wifi && esp_timer_get_time() >= wifi_reconnect_at ? NETWORK_WIFI :
         cell ? NETWORK_CELLULAR : NETWORK_NONE;
+    bool eth_eligible = eth && esp_timer_get_time() >= ethernet_retry_at;
+    /* New IP alone cannot preempt an authenticated lower route. Session owns
+     * the separate two-ACK candidate and commits it through confirm above. */
+    network_transport_t next = eth_eligible && (current == NETWORK_ETHERNET || !network_manager_server_online()) ? NETWORK_ETHERNET : lower;
+    bool changed = next != current || (next == NETWORK_WIFI && wifi_epoch != wifi) ||
+        (next == NETWORK_ETHERNET && ethernet_epoch != eth);
+    if (changed && next == NETWORK_ETHERNET && !native_default(next)) { ethernet_failed(); next = lower; }
+    if (changed && next == NETWORK_WIFI && !native_default(next)) next = cell ? NETWORK_CELLULAR : NETWORK_NONE;
     if (next == NETWORK_CELLULAR && current != NETWORK_CELLULAR)
         wifi_probe_at = esp_timer_get_time() + WIFI_RECOVERY_INTERVAL_US;
     if (current == NETWORK_CELLULAR && cell && wifi && esp_timer_get_time() >= wifi_probe_at)
-        atomic_store(&state, NETWORK_RECOVERING); /* candidate only; never drop working cell */
+        atomic_store(&state, NETWORK_RECOVERING);
     if (!wifi && next == NETWORK_NONE) atomic_store(&state, cell_post ? NETWORK_CELLULAR_CONNECTING : NETWORK_UNAVAILABLE);
-    if ((next == NETWORK_WIFI && wifi_epoch != wifi) || next != network_manager_transport()) {
+    if ((next == NETWORK_WIFI && wifi_epoch != wifi) ||
+        (next == NETWORK_ETHERNET && ethernet_epoch != eth) || next != current) {
         network_manager_invalidate();
-        wifi_epoch = wifi;
-        atomic_store(&state, next == NETWORK_WIFI ? NETWORK_WIFI_CONNECTING : next == NETWORK_CELLULAR ? NETWORK_CELLULAR_CONNECTING : NETWORK_UNAVAILABLE);
+        wifi_epoch = wifi; ethernet_epoch = eth;
         atomic_store(&route, next);
-        atomic_store(&state, next == NETWORK_WIFI ? NETWORK_WIFI_ONLINE : next == NETWORK_CELLULAR ? NETWORK_CELLULAR_ONLINE : NETWORK_UNAVAILABLE);
-        char body[96];
-        int n = snprintf(body, sizeof body, "{\"candidate\":%u,\"generation\":%lu,\"serverOnline\":false}", next, (unsigned long)network_manager_generation());
-        esp_err_t event_error = event_journal_submit(RUNTIME_EVENT_NETWORK, body, (size_t)n, esp_timer_get_time()/1000);
-        if (event_error != ESP_OK) ESP_LOGW("network", "event staging failed: %d", event_error);
+        atomic_store(&state, next == NETWORK_ETHERNET ? NETWORK_ETHERNET_ONLINE :
+            next == NETWORK_WIFI ? NETWORK_WIFI_ONLINE : next == NETWORK_CELLULAR ? NETWORK_CELLULAR_ONLINE : NETWORK_UNAVAILABLE);
+        route_event(next);
     }
     wifi_epoch = wifi;
 }
@@ -107,6 +179,7 @@ void network_manager_server_result(uint32_t epoch, bool authenticated)
     if (!network_manager_is_current(epoch)) return;
     if (!authenticated) {
         if (network_manager_transport() == NETWORK_WIFI) wifi_server_failed();
+        if (network_manager_transport() == NETWORK_ETHERNET) ethernet_failed();
         network_manager_invalidate(); network_manager_refresh(); return;
     }
     if (network_manager_transport() == NETWORK_WIFI) reset_wifi_backoff();
@@ -122,13 +195,14 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
     uint32_t epoch = network_manager_generation();
     if (!network_manager_is_current(epoch)) return ESP_ERR_INVALID_STATE;
     network_transport_t used = network_manager_transport();
-    network_post_fn send = used == NETWORK_WIFI ? https_post : cell_post;
+    network_post_fn send = used == NETWORK_CELLULAR ? cell_post : https_post;
     if (!send) return ESP_ERR_NOT_SUPPORTED;
     esp_err_t err = send(url, json, auth, response, capacity, status);
     network_manager_refresh();
     if (!network_manager_is_current(epoch)) return ESP_ERR_INVALID_STATE;
     if (err != ESP_OK || *status == 401 || *status == 403 || *status >= 500) {
         if (used == NETWORK_WIFI) wifi_server_failed();
+        if (used == NETWORK_ETHERNET) ethernet_failed();
         network_manager_invalidate();
         network_manager_refresh();
         return err != ESP_OK ? err : ESP_ERR_INVALID_RESPONSE;

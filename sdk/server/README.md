@@ -9,6 +9,20 @@ TypeScript and Node type declarations. The authoritative wire contract is
 [ota_manager.c](../../firmware/esp32/esp32_002_local/main/ota_manager.c), not the
 RAM-only Python simulator.
 
+## Ethernet v1 compatibility / deployment order
+
+`status.transport` accepts exactly `wifi | ethernet | cellular | none`; unknown
+values are still rejected. This is an enum-only v1 extension: no new DTO fields,
+endpoints, ACKs or protocol major version. Existing `networkState` numbers are
+unchanged; any Ethernet states are appended by firmware, not renumbered.
+
+**Upgrade the business server to this SDK before enabling device Ethernet.**
+Older strict SDK releases reject `transport=ethernet`; they are not compatible
+with Ethernet reports merely because both sides use `version=1`. Existing
+Wi-Fi/cellular/none reports remain accepted. Ethernet has no radio RSSI, so the
+firmware reports `rssiDbm:null`, not Wi-Fi signal or an invented value. All session,
+durable-event, ERP expiry/idempotency and OTA authorization rules remain unchanged.
+
 ## Standalone commands
 
 From this directory with Node 22+ and pnpm installed (no root package needed):

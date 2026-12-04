@@ -1,0 +1,65 @@
+/* Separate TU: precondition only the real static generation, no prod hooks or
+ * copied manager logic. Session's two-ACK admission is covered by the full test. */
+#include <assert.h>
+#include <stdio.h>
+#include "../main/network_manager.c"
+
+static uint32_t fake_wifi=1, fake_eth;
+static unsigned setter_calls;
+int64_t esp_timer_get_time(void) { return 1000; }
+uint32_t wifi_link_session(void) { return fake_wifi; }
+uint32_t ethernet_link_session(void) { return fake_eth; }
+esp_err_t wifi_link_make_default(void) { return ESP_OK; }
+esp_err_t ethernet_link_make_default(void) { ++setter_calls;return ESP_OK; }
+esp_err_t event_journal_submit(uint16_t type,const void *body,size_t len,uint64_t uptime)
+{ (void)type;(void)body;(void)len;(void)uptime;return ESP_OK; }
+esp_err_t https_post(const char *u,const char *j,const char *a,char *r,size_t n,int *s)
+{ (void)u;(void)j;(void)a;(void)r;(void)n;(void)s;assert(!"no HTTP in manager-only limit test");return ESP_FAIL; }
+
+int main(void)
+{
+    network_manager_refresh();assert(network_manager_transport()==NETWORK_WIFI);
+    uint32_t base=network_manager_generation();network_manager_server_result(base,true);
+    assert(network_manager_server_online());
+    fake_eth=9;unsigned calls=setter_calls;
+    assert(!network_manager_confirm_ethernet_recovery(0,9));
+    assert(!network_manager_confirm_ethernet_recovery(base,0));
+    fake_eth=10;assert(!network_manager_confirm_ethernet_recovery(base,9));
+    fake_eth=0;assert(!network_manager_confirm_ethernet_recovery(base,9));
+    assert(setter_calls==calls && network_manager_generation()==base && network_manager_server_online());
+    fake_eth=9;network_manager_invalidate();
+    assert(!network_manager_confirm_ethernet_recovery(base,9) && setter_calls==calls);
+    network_manager_server_result(base,true);assert(!network_manager_server_online());
+    puts("PASS real manager rejects zero/replaced/lost link epochs and invalidated global generation before default setter");
+
+    /* Test fixture sets ONLY the existing static counter; link/current/auth are
+     * established through real manager APIs, not replacement implementation. */
+    atomic_store(&generation,UINT32_MAX-1);
+    network_manager_server_result(UINT32_MAX-1,true);
+    assert(network_manager_is_current(UINT32_MAX-1) && network_manager_server_online());
+    assert(network_manager_confirm_ethernet_recovery(UINT32_MAX-1,9));
+    assert(setter_calls==calls+1 && network_manager_generation()==UINT32_MAX);
+    assert(network_manager_transport()==NETWORK_ETHERNET && network_manager_is_current(UINT32_MAX));
+    assert(!network_manager_server_online());
+    network_manager_server_result(UINT32_MAX,true);assert(network_manager_server_online());
+    calls=setter_calls;
+    assert(!network_manager_confirm_ethernet_recovery(UINT32_MAX,9));
+    assert(setter_calls==calls && network_manager_generation()==UINT32_MAX && network_manager_server_online());
+    puts("PASS real manager last permitted candidate promotes MAX-1 to MAX; base MAX rejected without setter or wrap");
+
+    network_manager_invalidate();assert(network_manager_generation()==0 && !network_manager_server_online());
+    for (unsigned i=0;i<8;++i) {
+        network_manager_invalidate();network_manager_refresh();
+        network_manager_server_result(UINT32_MAX,true);
+        network_manager_server_result(UINT32_MAX-1,true);
+        network_manager_server_result(0,true);
+        assert(network_manager_generation()==0 && !network_manager_is_current(UINT32_MAX) && !network_manager_is_current(0));
+        assert(!network_manager_server_online() && !network_manager_confirm_ethernet_recovery(UINT32_MAX,9));
+        assert(!network_manager_confirm_ethernet_recovery(0,9));
+        /* New physical epochs/route changes cannot restore an exhausted global generation. */
+        fake_eth=i%2?0:10+i;fake_wifi=i%2?2+i:0;
+    }
+    assert(setter_calls>=calls); /* refresh may select physical default, not authorization */
+    puts("PASS real manager invalidate MAX->0 locks out; repeat invalidate/refresh/link replacement/late server_result cannot revive authorization");
+    return 0;
+}

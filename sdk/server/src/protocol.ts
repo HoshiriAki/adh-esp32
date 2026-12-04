@@ -49,7 +49,7 @@ export interface SessionCommon { version: 1; deviceId: string; bootId: string; g
 export interface Hello extends SessionCommon { type: 'DEVICE_HELLO'; model: string; hwRev: string; firmwareVersion: string; capabilities: string[] }
 export interface Adh { online: boolean; qualified: boolean; busy: boolean; firmwareVersion: number; modelCode: number; capability: number }
 export interface Telemetry {
- transport: 'wifi'|'cellular'|'none'; rssiDbm: number|null; uptimeMs: string; resetReason: number; freeHeapBytes: number;
+ transport: 'wifi'|'ethernet'|'cellular'|'none'; rssiDbm: number|null; uptimeMs: string; resetReason: number; freeHeapBytes: number;
  events: {durable:number;staged:number;storageError:number}|null; adh: Adh;
  cellular: {state:number;simReady:boolean;registered:boolean;attached:boolean;rssiRaw:number|null;rssiDbm:number|null;rssiCached:true;pdpState:'unknown'|'inactive'|'active_without_address'|'ready';pdpContextCount:number;activeCid:number|null;ipv4:string|null;ipv6:string|null};
  operation: {last:{row:number;column:number;result:'accepted'|'not_sent'|'unknown'|'busy'|'rejected';uptimeMs:string}|null;unknownCountBoot:number};
@@ -64,7 +64,7 @@ export function common(b: JsonObject, kind: string): void { requireThat(b.versio
 export function hello(b: JsonObject): Hello { common(b,'DEVICE_HELLO'); text(b.model,48,IDENT); text(b.hwRev,32,IDENT); text(b.firmwareVersion,64); requireThat(Array.isArray(b.capabilities) && b.capabilities.length <= 16); b.capabilities.forEach(c=>text(c,32,IDENT)); return b as unknown as Hello; }
 function adh(v: unknown): void { const b=object(v); for(const k of ['online','qualified','busy']) bool(b[k]); for(const k of ['firmwareVersion','modelCode','capability']) integer(b[k],0,65535); }
 export function report(b: JsonObject): Report {
- common(b,'DEVICE_SESSION_REPORT'); text(b.sessionId,64,IDENT); adh(b.adh); const s=object(b.status); requireThat(['wifi','cellular','none'].includes(s.transport as string)); nullableInt(s.rssiDbm,-200,0); decimal(s.uptimeMs); integer(s.resetReason); integer(s.freeHeapBytes); adh(s.adh);
+ common(b,'DEVICE_SESSION_REPORT'); text(b.sessionId,64,IDENT); adh(b.adh); const s=object(b.status); requireThat(['wifi','ethernet','cellular','none'].includes(s.transport as string)); nullableInt(s.rssiDbm,-200,0); decimal(s.uptimeMs); integer(s.resetReason); integer(s.freeHeapBytes); adh(s.adh);
  const a=object(b.adh), sa=object(s.adh); requireThat(['online','qualified','busy','firmwareVersion','modelCode','capability'].every(k=>a[k]===sa[k]));
  if(s.events!==null){const e=object(s.events);integer(e.durable);integer(e.staged);integer(e.storageError,-2147483648,2147483647);}
  const c=object(s.cellular);integer(c.state);for(const k of ['simReady','registered','attached'])bool(c[k]);nullableInt(c.rssiRaw,0,31);nullableInt(c.rssiDbm,-200,0);requireThat(c.rssiCached===true);

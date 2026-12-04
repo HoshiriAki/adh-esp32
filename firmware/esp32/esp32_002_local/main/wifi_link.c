@@ -142,7 +142,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
     if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
 #if CONFIG_CAB_ERP_GATEWAY
-        if (network_manager_transport() != NETWORK_CELLULAR) network_manager_invalidate();
+        if (network_manager_transport() != NETWORK_CELLULAR && network_manager_transport() != NETWORK_ETHERNET) network_manager_invalidate();
 #endif
         invalidate();
         if (id == WIFI_EVENT_STA_DISCONNECTED && data)
@@ -155,7 +155,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (first_ip || acquired->ip_info.ip.addr != previous_address) {
             previous_address = acquired->ip_info.ip.addr;
 #if CONFIG_CAB_ERP_GATEWAY
-            if (network_manager_transport() != NETWORK_CELLULAR) network_manager_invalidate();
+            if (network_manager_transport() != NETWORK_CELLULAR && network_manager_transport() != NETWORK_ETHERNET) network_manager_invalidate();
 #endif
             atomic_store(&session, next_epoch());
         }
@@ -165,7 +165,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (first_ip) led_status_post(LED_WIFI_IP);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
 #if CONFIG_CAB_ERP_GATEWAY
-        if (network_manager_transport() != NETWORK_CELLULAR) network_manager_invalidate();
+        if (network_manager_transport() != NETWORK_CELLULAR && network_manager_transport() != NETWORK_ETHERNET) network_manager_invalidate();
 #endif
         invalidate();
         ESP_LOGW(TAG, "WIFI_IP=unavailable");
@@ -216,6 +216,18 @@ bool wifi_link_get_ip(char *out, size_t size)
     int len = snprintf(out, size, IPSTR, IP2STR(&info.ip));
     return len > 0 && (size_t)len < size;
 }
+#if CONFIG_CAB_ETHERNET_W5500
+esp_netif_t *wifi_link_netif(void) { return sta; }
+esp_err_t wifi_link_get_ifname(char *out, size_t capacity)
+{
+    if (!out || capacity < 8) return ESP_ERR_INVALID_ARG;
+    return sta && wifi_link_session() ? esp_netif_get_netif_impl_name(sta, out) : ESP_ERR_INVALID_STATE;
+}
+esp_err_t wifi_link_make_default(void)
+{
+    return sta && wifi_link_session() ? esp_netif_set_default_netif(sta) : ESP_ERR_INVALID_STATE;
+}
+#endif
 void wifi_link_publish_http(void)
 {
     atomic_store(&http_ready, true);

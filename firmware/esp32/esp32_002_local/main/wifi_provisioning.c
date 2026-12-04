@@ -26,6 +26,9 @@
 #include "runtime_random.h"
 #include "server_session.h"
 #include "wifi_link.h"
+#if CONFIG_CAB_ETHERNET_W5500
+#include "ethernet_link.h"
+#endif
 #if CONFIG_CAB_LOCAL_CONTROL_LAB
 #include "local_http.h"
 #endif
@@ -405,8 +408,15 @@ static void owner(void *unused)
     (void)unused;setup.startup_error=config_store_setup_snapshot(&setup.saved);
     if(setup.startup_error==ESP_OK&&setup.saved.revision!=setup.startup_revision)
         setup.startup_error=ESP_ERR_INVALID_STATE;
-    if(setup.startup_error==ESP_OK&&setup.saved.wifi_state==CONFIG_WIFI_ABSENT)
-        setup.startup_error=window_enter();
+    bool needs_wifi=setup.saved.wifi_state==CONFIG_WIFI_ABSENT;
+#if CONFIG_CAB_ETHERNET_W5500 && CONFIG_CAB_ERP_GATEWAY
+    /* A genuinely configured wired-only gateway need not enter WiFi maintenance.
+     * Identity alone is insufficient: first setup must remain reachable when
+     * the server credentials are absent. Physical admission is unchanged. */
+    if(setup.saved.identity_ready&&setup.saved.values.origin[0]&&setup.saved.values.site[0]&&
+       setup.saved.values.access_key[0]&&ethernet_link_has_ip())needs_wifi=false;
+#endif
+    if(setup.startup_error==ESP_OK&&needs_wifi)setup.startup_error=window_enter();
     xSemaphoreGive(setup.startup);
     for(;;) {
         command_t command={0};

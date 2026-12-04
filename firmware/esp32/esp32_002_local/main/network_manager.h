@@ -4,10 +4,17 @@
 #include <stdint.h>
 #include "esp_err.h"
 
-typedef enum { NETWORK_NONE, NETWORK_WIFI, NETWORK_CELLULAR } network_transport_t;
+/* Keep existing wire/debug enum values stable; Ethernet is an additive value. */
+typedef enum { NETWORK_NONE, NETWORK_WIFI, NETWORK_CELLULAR, NETWORK_ETHERNET } network_transport_t;
 typedef enum { NETWORK_INITIALIZING, NETWORK_WIFI_CONNECTING, NETWORK_WIFI_ONLINE,
     NETWORK_CELLULAR_CONNECTING, NETWORK_CELLULAR_ONLINE, NETWORK_SERVER_HANDSHAKE,
-    NETWORK_SERVER_READY, NETWORK_UNAVAILABLE, NETWORK_RECOVERING } network_state_t;
+    NETWORK_SERVER_READY, NETWORK_UNAVAILABLE, NETWORK_RECOVERING,
+    NETWORK_ETHERNET_ONLINE } network_state_t;
+/* Worker-owned candidate: neither link/IP nor a failed probe cuts an active
+ * lower-priority session. Promotion requires both ACKs in the next generation. */
+bool network_manager_ethernet_recovery_due(void);
+void network_manager_defer_ethernet_recovery(void);
+bool network_manager_confirm_ethernet_recovery(uint32_t active_generation, uint32_t ethernet_epoch);
 network_state_t network_manager_state(void);
 void network_manager_handshaking(void);
 /* Candidate IP is insufficient. Call only AFTER a separate authenticated,
