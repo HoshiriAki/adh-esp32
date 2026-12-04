@@ -4,6 +4,10 @@
 #include <stdio.h>
 #include "../main/network_manager.c"
 
+struct esp_netif_obj { unsigned tag; };
+static esp_netif_t fake_default;
+esp_netif_t *esp_netif_get_default_netif(void) { return &fake_default; }
+esp_err_t esp_netif_set_default_netif(esp_netif_t *netif) { assert(netif==&fake_default);return ESP_OK; }
 static uint32_t fake_wifi=1, fake_eth;
 static unsigned setter_calls;
 int64_t esp_timer_get_time(void) { return 1000; }

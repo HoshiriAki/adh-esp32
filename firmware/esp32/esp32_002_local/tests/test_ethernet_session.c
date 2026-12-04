@@ -10,6 +10,13 @@
 #include "erp_https.h"
 #include "ethernet_link.h"
 
+struct esp_netif_obj { unsigned tag; };
+static esp_netif_t native_sta={1}, native_eth={2};
+static esp_netif_t *native_default_netif=&native_sta;
+static unsigned native_restores;
+esp_netif_t *esp_netif_get_default_netif(void) { return native_default_netif; }
+esp_err_t esp_netif_set_default_netif(esp_netif_t *netif)
+{ assert(netif);++native_restores;native_default_netif=netif;return ESP_OK; }
 static uint32_t eth;
 static unsigned eth_calls, eth_hello, eth_report, wifi_native_calls, default_eth, default_wifi;
 static unsigned random_countdown;
@@ -22,12 +29,13 @@ uint32_t ethernet_link_session(void) { return eth; }
 esp_err_t ethernet_link_make_default(void)
 {
     ++default_eth;
+    if (!eth_default_fail) native_default_netif=&native_eth;
     if (default_replace_eth) ++eth;
     if (default_drop_eth) eth=0;
     if (default_change_generation) network_manager_invalidate();
     return eth_default_fail ? ESP_FAIL : ESP_OK;
 }
-esp_err_t wifi_link_make_default(void) { ++default_wifi; return ESP_OK; }
+esp_err_t wifi_link_make_default(void) { ++default_wifi;native_default_netif=&native_sta;return ESP_OK; }
 esp_err_t runtime_random_fill(void *p,size_t n)
 {
     if (random_countdown && !--random_countdown) return ESP_FAIL;
@@ -137,14 +145,22 @@ static void promotion_setter_races(void)
     for (unsigned cell=0;cell<2;++cell) for (unsigned drop=0;drop<2;++drop) {
         lower_ready(cell);erp_gateway_command_t c=current_command();uint32_t g=network_manager_generation();
         char id[65];strcpy(id,server_session_id());eth=800+cell;network_manager_refresh();
+        esp_netif_t *previous=native_default_netif;
         default_replace_eth=!drop;default_drop_eth=drop;
         assert(server_session_tick(false,false,false)==ESP_OK);
         unchanged(g,id,&c,cell?NETWORK_CELLULAR:NETWORK_WIFI);
+        assert(native_default_netif==previous); /* Cellular is not a native netif. */
     }
+    lower_ready(true);erp_gateway_command_t old=current_command();uint32_t cell_generation=network_manager_generation();
+    char cell_id[65];strcpy(cell_id,server_session_id());eth=840;network_manager_refresh();
+    native_default_netif=NULL;unsigned before_set=default_eth;
+    assert(server_session_tick(false,false,false)==ESP_OK);
+    unchanged(cell_generation,cell_id,&old,NETWORK_CELLULAR);
+    assert(native_default_netif==NULL && default_eth==before_set);
     lower_ready(false);uint32_t g=network_manager_generation();eth=850;network_manager_refresh();
-    unsigned restored=default_wifi;default_change_generation=true;
+    unsigned restored=native_restores;default_change_generation=true;
     (void)server_session_tick(false,false,false);
-    assert(!server_session_command_allowed(g) && network_manager_transport()==NETWORK_WIFI && default_wifi>restored);
+    assert(!server_session_command_allowed(g) && network_manager_transport()==NETWORK_WIFI && native_restores>restored && native_default_netif==&native_sta);
     puts("PASS default setter epoch race rejects stale candidate; generation CAS race restores lower default and never revives old authorization");
 }
 static void promotion_and_dispatch(void)

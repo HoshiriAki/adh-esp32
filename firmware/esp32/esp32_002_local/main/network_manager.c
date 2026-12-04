@@ -119,16 +119,19 @@ void network_manager_defer_ethernet_recovery(void)
 }
 bool network_manager_confirm_ethernet_recovery(uint32_t base, uint32_t link_epoch)
 {
+#if CONFIG_CAB_ETHERNET_W5500
     if (!base || base == UINT32_MAX || !network_manager_is_current(base) ||
-        !link_epoch || link_epoch != ethernet_epoch_now() || !native_default(NETWORK_ETHERNET)) return false;
+        !link_epoch || link_epoch != ethernet_epoch_now()) return false;
+    /* Cellular is not a native netif: save the actual default, not route enum.
+     * Native IDF cannot restore NULL, so do not start a swap without a target. */
+    esp_netif_t *previous = esp_netif_get_default_netif();
+    if (!previous || !native_default(NETWORK_ETHERNET)) return false;
     /* Default/DNS selection runs on tcpip and can overlap a link event. */
-    if (link_epoch != ethernet_epoch_now() || !network_manager_is_current(base)) {
-        (void)native_default(network_manager_transport());
-        return false;
-    }
     uint32_t expected = base;
-    if (!atomic_compare_exchange_strong(&generation, &expected, base + 1)) {
-        (void)native_default(network_manager_transport());
+    if (link_epoch != ethernet_epoch_now() || !network_manager_is_current(base) ||
+        !atomic_compare_exchange_strong(&generation, &expected, base + 1)) {
+        esp_err_t error = esp_netif_set_default_netif(previous);
+        if (error != ESP_OK) ESP_LOGW("network", "default restore failed: %d", error);
         return false;
     }
     atomic_store(&authenticated_epoch, 0);
@@ -138,6 +141,10 @@ bool network_manager_confirm_ethernet_recovery(uint32_t base, uint32_t link_epoc
     ethernet_failures = 0; ethernet_retry_at = 0;
     route_event(NETWORK_ETHERNET);
     return true;
+#else
+    (void)base; (void)link_epoch;
+    return false;
+#endif
 }
 void network_manager_refresh(void)
 {
