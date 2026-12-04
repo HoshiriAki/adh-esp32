@@ -26,6 +26,9 @@ bool network_manager_wifi_recovery_due(void);
 void network_manager_defer_wifi_recovery(void);
 /* One network worker owns route selection; invalidate may run in the Wi-Fi event task. */
 void network_manager_invalidate(void);
+/* WifiLink calls under its session mux after publishing epoch/validity changes.
+ * Atomic-only; must never invoke availability callbacks or acquire that mux. */
+void network_manager_wifi_changed_locked(void);
 uint32_t network_manager_generation(void);
 bool network_manager_is_current(uint32_t generation);
 network_transport_t network_manager_transport(void);

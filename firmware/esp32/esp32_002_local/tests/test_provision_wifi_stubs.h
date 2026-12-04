@@ -22,6 +22,11 @@ typedef int esp_err_t;
 typedef enum { NETWORK_NONE, NETWORK_WIFI, NETWORK_CELLULAR, NETWORK_ETHERNET } network_transport_t;
 network_transport_t network_manager_transport(void);
 void network_manager_invalidate(void);
+void network_manager_wifi_changed_locked(void);
+typedef int portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(p) ((void)(p))
+#define portEXIT_CRITICAL(p) ((void)(p))
 #define BIT0 1u
 #define BIT1 2u
 #define BIT2 4u

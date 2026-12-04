@@ -13,6 +13,9 @@ static unsigned setter_calls, wifi_setter_calls;
 static bool fake_cell_available(void) { return true; }
 int64_t esp_timer_get_time(void) { return 1000; }
 uint32_t wifi_link_session(void) { return fake_wifi; }
+void wifi_link_session_lock(void) {}
+void wifi_link_session_unlock(void) {}
+uint32_t wifi_link_session_locked(void) { return fake_wifi; }
 uint32_t ethernet_link_session(void) { return fake_eth; }
 esp_err_t wifi_link_make_default(void) { ++wifi_setter_calls;return ESP_OK; }
 esp_err_t ethernet_link_make_default(void) { ++setter_calls;return ESP_OK; }

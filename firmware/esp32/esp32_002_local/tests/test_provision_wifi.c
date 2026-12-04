@@ -12,6 +12,10 @@ static network_transport_t active_route;
 static unsigned network_invalidations;
 network_transport_t network_manager_transport(void) { return active_route; }
 void network_manager_invalidate(void) { ++network_invalidations; }
+void network_manager_wifi_changed_locked(void)
+{
+    if (active_route != NETWORK_CELLULAR && active_route != NETWORK_ETHERNET) network_manager_invalidate();
+}
 
 esp_event_base_t WIFI_EVENT = "wifi", IP_EVENT = "ip";
 static esp_netif_t sta_stub, ap_stub;

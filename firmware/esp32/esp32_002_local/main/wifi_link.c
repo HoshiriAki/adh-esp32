@@ -40,18 +40,45 @@ static uint32_t sequence, previous_address, candidate_epoch, candidate_address;
 static char candidate_ssid[33];
 static uint8_t candidate_bssid[6];
 
+/* Only task context enters this mux. SDK/event-loop work is always outside. */
+static portMUX_TYPE session_mux = portMUX_INITIALIZER_UNLOCKED;
+void wifi_link_session_lock(void) { portENTER_CRITICAL(&session_mux); }
+void wifi_link_session_unlock(void) { portEXIT_CRITICAL(&session_mux); }
+uint32_t wifi_link_session_locked(void)
+{
+    return atomic_load(&provisioning) && !atomic_load(&candidate_live) ? 0 : atomic_load(&session);
+}
+static void publish_locked(uint32_t epoch)
+{
+    atomic_store(&session, epoch);
+#if CONFIG_CAB_ERP_GATEWAY
+    /* Atomic-only: no callbacks, SDK, event groups, logging, or lock nesting. */
+    network_manager_wifi_changed_locked();
+#endif
+}
+/* Validity flags and clearing the old epoch are one publication. -1 keeps flag. */
+static void validity_clear(int setup, int live)
+{
+    wifi_link_session_lock();
+    if (setup >= 0) atomic_store(&provisioning, setup != 0);
+    if (live >= 0) atomic_store(&candidate_live, live != 0);
+    publish_locked(0);
+    wifi_link_session_unlock();
+    if (events) xEventGroupClearBits(events, connected_ip);
+}
+
 bool wifi_link_radio_active(void) { return atomic_load(&radio_active); }
 
 static uint32_t next_epoch(void)
 {
+    /* Caller holds session_mux. */
     if (++sequence == 0) ++sequence;
     return sequence;
 }
 
 static void invalidate(void)
 {
-    atomic_store(&session, 0);
-    if (events) xEventGroupClearBits(events, connected_ip);
+    validity_clear(-1, -1);
 }
 
 /* Validate unicast IPv4 and a contiguous, non-/0/non-/32 subnet. No claim of
@@ -99,8 +126,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             }
             atomic_store(&candidate_failure, failure);
             atomic_store(&candidate_dhcp, false);
-            atomic_store(&candidate_live, false);
-            invalidate();
+            validity_clear(-1, 0);
         } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP && data &&
                    atomic_load(&candidate_associated)) {
             const ip_event_got_ip_t *ev = data;
@@ -113,21 +139,24 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                 actual.ip.addr != ev->ip_info.ip.addr) return;
             if (atomic_load(&candidate_dhcp) && candidate_address != ev->ip_info.ip.addr) {
                 atomic_store(&candidate_failure, WIFI_SETUP_DRIVER_ERROR);
-                atomic_store(&candidate_live, false);
                 atomic_store(&candidate_dhcp, false);
-                invalidate();
+                validity_clear(-1, 0);
                 xEventGroupSetBits(events, setup_changed);
                 return;
             }
-            candidate_address = ev->ip_info.ip.addr;
-            atomic_store(&candidate_dhcp, true);
-            atomic_store(&session, candidate_epoch);
-            xEventGroupSetBits(events, connected_ip);
+            wifi_link_session_lock();
+            bool live = atomic_load(&provisioning) && atomic_load(&candidate_live);
+            if (live) {
+                candidate_address = ev->ip_info.ip.addr;
+                atomic_store(&candidate_dhcp, true);
+                publish_locked(candidate_epoch);
+            }
+            wifi_link_session_unlock();
+            if (live) xEventGroupSetBits(events, connected_ip);
         } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
             atomic_store(&candidate_failure, WIFI_SETUP_DHCP_TIMEOUT);
-            atomic_store(&candidate_live, false);
             atomic_store(&candidate_dhcp, false);
-            invalidate();
+            validity_clear(-1, 0);
         }
         xEventGroupSetBits(events, setup_changed);
         return;
@@ -141,32 +170,27 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (error != ESP_OK) ESP_LOGW(TAG, "event staging failed: %d", error);
     }
     if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
-#if CONFIG_CAB_ERP_GATEWAY
-        if (network_manager_transport() != NETWORK_CELLULAR && network_manager_transport() != NETWORK_ETHERNET) network_manager_invalidate();
-#endif
         invalidate();
         if (id == WIFI_EVENT_STA_DISCONNECTED && data)
             ESP_LOGW(TAG, "STA disconnected, reason=%u", (unsigned)((wifi_event_sta_disconnected_t *)data)->reason);
         xEventGroupSetBits(events, retry);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP && data) {
         const ip_event_got_ip_t *acquired = data;
-        bool first_ip = (xEventGroupGetBits(events) & connected_ip) == 0;
-        xEventGroupClearBits(events, retry);
-        if (first_ip || acquired->ip_info.ip.addr != previous_address) {
+        wifi_link_session_lock();
+        bool first_ip = atomic_load(&session) == 0;
+        bool normal = !atomic_load(&provisioning);
+        if (normal && (first_ip || acquired->ip_info.ip.addr != previous_address)) {
             previous_address = acquired->ip_info.ip.addr;
-#if CONFIG_CAB_ERP_GATEWAY
-            if (network_manager_transport() != NETWORK_CELLULAR && network_manager_transport() != NETWORK_ETHERNET) network_manager_invalidate();
-#endif
-            atomic_store(&session, next_epoch());
+            publish_locked(next_epoch());
         }
+        wifi_link_session_unlock();
+        if (!normal) return;
+        xEventGroupClearBits(events, retry);
         xEventGroupSetBits(events, connected_ip);
         ESP_LOGI(TAG, "WIFI_STA=connected WIFI_IP=" IPSTR, IP2STR(&acquired->ip_info.ip));
         if (atomic_load(&http_ready)) ESP_LOGI(TAG, "LOCAL_HTTP=http://" IPSTR "/", IP2STR(&acquired->ip_info.ip));
         if (first_ip) led_status_post(LED_WIFI_IP);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
-#if CONFIG_CAB_ERP_GATEWAY
-        if (network_manager_transport() != NETWORK_CELLULAR && network_manager_transport() != NETWORK_ETHERNET) network_manager_invalidate();
-#endif
         invalidate();
         ESP_LOGW(TAG, "WIFI_IP=unavailable");
     }
@@ -195,8 +219,9 @@ static void reconnect_task(void *arg)
 
 uint32_t wifi_link_session(void)
 {
-    uint32_t epoch = atomic_load(&session);
-    if (atomic_load(&provisioning) && !atomic_load(&candidate_live)) return 0;
+    wifi_link_session_lock();
+    uint32_t epoch = wifi_link_session_locked();
+    wifi_link_session_unlock();
     return epoch;
 }
 bool wifi_link_has_ip(void) { return wifi_link_session() != 0; }
@@ -294,8 +319,7 @@ static esp_err_t event_fence(void)
 
 static esp_err_t radio_stop(void)
 {
-    atomic_store(&candidate_live, false);
-    invalidate();
+    validity_clear(-1, 0);
     esp_err_t stopped = ESP_OK;
     if (atomic_load(&radio_active)) {
         stopped = esp_wifi_stop();
@@ -396,11 +420,10 @@ esp_err_t wifi_link_provision_prepare(void)
     xSemaphoreTake(connect_gate, portMAX_DELAY);
     if (!setup_owner) previous_http_ready = atomic_load(&http_ready);
     setup_owner = xTaskGetCurrentTaskHandle();
-    atomic_store(&provisioning, true);
+    validity_clear(1, 0);
     atomic_store(&normal_enabled, false);
     atomic_store(&http_ready, false);
     xEventGroupClearBits(events, retry);
-    invalidate();
     xSemaphoreGive(connect_gate);
     return radio_stop();
 }
@@ -539,13 +562,17 @@ esp_err_t wifi_link_provision_candidate(const char *ssid, const char *password,
     if (error == ESP_OK) error = configure_sta(ssid, password);
     if (error != ESP_OK) return error;
     memcpy(candidate_ssid, ssid, strlen(ssid) + 1);
+    wifi_link_session_lock();
     candidate_epoch = next_epoch();
     result->epoch = candidate_epoch;
+    wifi_link_session_unlock();
     atomic_store(&candidate_associated, false);
     atomic_store(&candidate_dhcp, false);
     atomic_store(&candidate_failure, WIFI_SETUP_OK);
     xEventGroupClearBits(events, setup_changed);
+    wifi_link_session_lock();
     atomic_store(&candidate_live, true);
+    wifi_link_session_unlock();
     error = radio_start();
     if (error == ESP_OK) error = esp_wifi_connect();
     int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
@@ -588,7 +615,7 @@ esp_err_t wifi_link_provision_restore(bool had_credentials)
     xSemaphoreTake(connect_gate, portMAX_DELAY);
     atomic_store(&http_ready, previous_http_ready);
     atomic_store(&normal_enabled, had_credentials);
-    atomic_store(&provisioning, false);
+    validity_clear(0, 0);
     setup_owner = NULL;
     if (had_credentials) xEventGroupSetBits(events, retry);
     xSemaphoreGive(connect_gate);

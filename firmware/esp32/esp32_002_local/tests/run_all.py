@@ -32,6 +32,8 @@ COMMANDS = [
     [sys.executable, "tests/test_ethernet_https.py"],
     [sys.executable, "tests/test_ethernet_session.py", "--output-dir",
      str(Path(tempfile.gettempdir()) / "adh-esp32-ethernet-session-tests")],
+    [sys.executable, "tests/test_wifi_linearization.py", "--output-dir",
+     str(Path(tempfile.gettempdir()) / "adh-esp32-wifi-linearization-tests")],
 ]
 
 

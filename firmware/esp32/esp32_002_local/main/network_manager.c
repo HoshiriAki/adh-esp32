@@ -77,13 +77,25 @@ void network_manager_set_cell_transport(network_post_fn post, bool (*available)(
     network_manager_invalidate(); cell_post = post; cell_available = available;
 }
 
-void network_manager_invalidate(void)
+static void invalidate_local(void)
 {
     atomic_store(&authenticated_epoch, 0);
     atomic_store(&state, NETWORK_RECOVERING);
     /* Never wrap into an old valid lease: after UINT32_MAX lock out until reboot. */
     uint32_t old = atomic_load(&generation);
     while (old && !atomic_compare_exchange_weak(&generation, &old, old == UINT32_MAX ? 0 : old + 1)) {}
+}
+void network_manager_invalidate(void)
+{
+    wifi_link_session_lock();
+    invalidate_local();
+    wifi_link_session_unlock();
+}
+void network_manager_wifi_changed_locked(void)
+{
+    network_transport_t current = (network_transport_t)atomic_load(&route);
+    if (current != NETWORK_CELLULAR && current != NETWORK_ETHERNET)
+        invalidate_local(); /* local atomics only; caller already holds mux */
 }
 uint32_t network_manager_generation(void) { return atomic_load(&generation); }
 bool network_manager_is_current(uint32_t epoch)
@@ -151,24 +163,34 @@ bool network_manager_confirm_wifi_recovery(uint32_t base, uint32_t link_epoch)
     if (!previous) return false;
     bool selected = native_default(NETWORK_WIFI);
 #endif
+    /* Availability can execute external work (Cell modem callback). Snapshot it
+     * outside the mux, then validate only local epoch/generation/route inside. */
+    bool available = cell_available && cell_available();
+    wifi_link_session_lock();
     uint32_t expected = base;
-    if (
+    bool committed =
 #if CONFIG_CAB_ETHERNET_W5500
-        !selected ||
+        selected &&
 #endif
-        link_epoch != wifi_link_session() || network_manager_transport() != NETWORK_CELLULAR ||
-        !network_manager_is_current(base) ||
-        !atomic_compare_exchange_strong(&generation, &expected, base + 1)) {
+        available && link_epoch == wifi_link_session_locked() &&
+        atomic_load(&route) == NETWORK_CELLULAR &&
+        atomic_compare_exchange_strong(&generation, &expected, base + 1);
+    if (committed) {
+        atomic_store(&authenticated_epoch, 0);
+        wifi_epoch = link_epoch;
+        atomic_store(&route, NETWORK_WIFI);
+        atomic_store(&state, NETWORK_WIFI_ONLINE);
+    }
+    wifi_link_session_unlock();
+    if (!committed) {
 #if CONFIG_CAB_ETHERNET_W5500
         esp_err_t error = esp_netif_set_default_netif(previous);
+        /* Failure is not native restoration. The rejected WiFi candidate never
+         * gains authorization; a valid Cell lease (UART, not native) survives. */
         if (error != ESP_OK) ESP_LOGW("network", "default restore failed: %d", error);
 #endif
         return false;
     }
-    atomic_store(&authenticated_epoch, 0);
-    wifi_epoch = link_epoch;
-    atomic_store(&route, NETWORK_WIFI);
-    atomic_store(&state, NETWORK_WIFI_ONLINE);
     return true;
 }
 void network_manager_refresh(void)

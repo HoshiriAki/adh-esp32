@@ -52,6 +52,11 @@ esp_err_t wifi_link_start(void);
 bool wifi_link_get_ip(char *out, size_t size);
 bool wifi_link_has_ip(void);
 uint32_t wifi_link_session(void);
+/* Task-context short boundary shared with Manager promotion. No SDK, callbacks,
+ * event groups or logs while held. session_locked requires this lock. */
+void wifi_link_session_lock(void);
+void wifi_link_session_unlock(void);
+uint32_t wifi_link_session_locked(void);
 void wifi_link_publish_http(void);
 bool wifi_link_rssi(int *rssi);
 /* True after RF start even when disconnected, or when partial-start cleanup

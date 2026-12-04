@@ -38,6 +38,11 @@ static unsigned wifi_calls, cell_calls;
 static unsigned corrupt_nonce, corrupt_request, lease_ms=10000;
 int64_t esp_timer_get_time(void) { return now_us; }
 uint32_t wifi_link_session(void) { return wifi; }
+#ifndef WIFI_LINK_REAL_TEST
+void wifi_link_session_lock(void) {}
+void wifi_link_session_unlock(void) {}
+uint32_t wifi_link_session_locked(void) { return wifi; }
+#endif
 void esp_fill_random(void *p, size_t n) { static unsigned seed; memset(p, ++seed, n); }
 static bool fail_rng;
 esp_err_t runtime_random_fill(void *p,size_t n) {if(fail_rng)return ESP_FAIL;esp_fill_random(p,n);return ESP_OK;}
