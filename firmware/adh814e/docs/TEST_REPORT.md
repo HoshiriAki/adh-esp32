@@ -288,7 +288,7 @@ fatal: not a git repository (or any of the parent directories): .git
 |---|---|
 | 项目目录 `.git` | ❌ 无 |
 | 任意父目录是 Git 仓库 | ❌ 无 |
-| `HoshiriAki` 账号下有 ADH814E 固件仓库 | ❌ 无 |
+| GitHub 远程仓库 | ❌ 未配置（测试时） |
 
 因此本轮**没有**：创建分支、提交代码、创建 Draft PR、记录源码 SHA/Tree。
 **未擅自 `git init`** —— 新建仓库不满足任务书"现有正式固件仓库"的要求。

@@ -4,13 +4,13 @@ status: draft
 authority: proposed
 source_of_truth: false
 captured_at: 2026-11-29
-issue: https://github.com/HoshiriAki/talos-knowledge/issues/142
+issue: https://github.com/HoshiriAki/adh-esp32/issues/1
 branch: research/adh814e-lock-matrix-2026-11-29
 ---
 
 # ADH814E V1.0 柜锁控制板识别与行列矩阵研究
 
-> 本文是基于 2026-11-29 对话、用户提供的 PCB 照片和现场万用表读数形成的研究记录。它不是原理图、产品规格书、已验证的完整电路图或 TALOS Canonical。文中严格区分实测事实、照片观察、架构推理和未验证事项。
+> 本文是基于 2026-11-29 对话、用户提供的 PCB 照片和现场万用表读数形成的研究记录。它不是原理图、产品规格书、已验证的完整电路图或 正式工程基线。文中严格区分实测事实、照片观察、架构推理和未验证事项。
 
 ## 0. 当前结论摘要
 
@@ -274,13 +274,13 @@ RP14 是八脚贴片电阻网络，丝印为 `103`。用户指出其丝印方向
 - 本文不构成电源规格批准、锁具接线批准、功率输出 PASS、固件协议规范、ESP8266 接线方案或产品 Canonical。
 - 任何新的测量应记录测量点、表笔方向、万用表挡位、供电状态、控制命令、读数和日期；发生冲突时保留旧记录并新增复测结果，不覆盖历史。
 
-关联协调 Issue：[HW-ADH814E-001 #142](https://github.com/HoshiriAki/talos-knowledge/issues/142)。
+关联协调 Issue：[HW-ADH814E-001 #142](https://github.com/HoshiriAki/adh-esp32/issues/1)。
 
 ---
 
 ## 12. E04 现场证据同步（2026-11-30）
 
-> 本节把 Issue #142 的 [E04 评论](https://github.com/HoshiriAki/talos-knowledge/issues/142#issuecomment-7259792632)
+> 本节把 Issue #142 的 [E04 评论](https://github.com/HoshiriAki/adh-esp32/issues/1#issuecomment-7311556402)
 > 追加进研究分支。E01–E03 与 §1–§11 的历史测量**保持原样，未删除、未改写**。
 > 来源：用户在本轮对话中提供的柜体线束照片、两把锁的低阻连续性测量及现场拓扑判断。
 > 评论 ID：`7259792632`，写入时间 2026-11-29T17:34:05Z。
@@ -453,7 +453,7 @@ E04 关闭/更新了 §10 中的以下条目，其余保持不变：
 ## 13. 工程实施交接（2026-11-30）
 
 > 本节记录由 E04 触发、在**独立工程工作目录**中完成的固件与工具实施。
-> 本工程**不是** talos-knowledge 的内容；此处只记录可复核的摘要与边界。
+> 本文仅记录本设备研究的可复核摘要与证据边界。
 > 固件源码不进入本仓库。
 
 ### 13.1 工程仓库与交付状态

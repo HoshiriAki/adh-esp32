@@ -5,7 +5,7 @@ date: 2026-12-01
 status: draft
 authority: proposed
 source_of_truth: false
-issue: https://github.com/HoshiriAki/talos-knowledge/issues/142
+issue: https://github.com/HoshiriAki/adh-esp32/issues/1
 ---
 
 # HANDOFF.md — ADH814E V1.0 RAW24 与 24 位映射重建
