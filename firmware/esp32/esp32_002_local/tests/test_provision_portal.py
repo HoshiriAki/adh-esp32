@@ -128,7 +128,7 @@ class Portal(unittest.TestCase):
                     self.current = {'title': '', 'inputs': []}
                     self.sections.append(self.current)
                 elif tag == 'h2':
-                    self.heading = True
+                    self.heading = self.current is not None and not self.current['title']
                 if attrs.get('id') == 'identity':
                     self.identity_in_form = self.in_form
                     self.identity_tag = tag
@@ -185,7 +185,7 @@ class Portal(unittest.TestCase):
             self.code(self.post('/api/verify', c), 400)
         c = self.candidate(); c['access_key'] = ''
         self.code(self.post('/api/verify', c), 400)
-        self.assertEqual(self.stats()[0], before + 1)
+        self.assertEqual(self.stats()[0], before + 2)
 
     def test_03_http_policy(self):
         auth = {'Origin': self.origin, 'X-Setup-Token': TOKEN}

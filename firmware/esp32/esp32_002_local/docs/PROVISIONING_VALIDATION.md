@@ -50,3 +50,8 @@ Do not execute this section as part of software delivery. First obtain explicit 
 11. **Restoration/longevity:** repeated windows, failed attempts, rescan, timeout, normal STA/cellular recovery and lab HTTP resume. Measure real heap/stack high-water, DHCP/socket/netif/timer/task counts and usable LED priority. Host 20-cycle/resource models do not substitute for this soak.
 
 Until those observations are captured against a separately authorized exact firmware commit, mark hardware rows **NOT_RUN / NOT_ACCEPTED**, not PASS. The previously flashed PR #14 baseline is not hardware evidence for this new software.
+
+
+## v12 successor validation boundary
+
+The preceding results apply only to the earlier qualified commit, not this five-page successor. New checks: preverify success/failure with no durable write; same AP/nonce/deadline restoration; exact operation result correlation; final independent re-probe/CAS; terminal AP rejects mutating commands; no client success on 202/disconnect; change to any candidate field invalidates prior UI verification; hardware ADH read-only identity query, ML307 CSQ 99/no IP/disabled, signal thresholds and dual-layer geometry; mobile five-panel transitions and bottom actions. Run the unchanged full host/ASan/UBSan matrix and all five IDF builds on the exact successor HEAD. Real hardware/phone/server acceptance remains NOT_RUN until measured. No merge, deploy or flash is authorized by these source changes.
