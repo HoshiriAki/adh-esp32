@@ -27,10 +27,11 @@ static esp_err_t restore_error;
 static unsigned receipt_delay;
 static bool receipt_drift;
 static unsigned quiescent_at;
-static esp_err_t prepare_error, portal_error, random_error, candidate_error, close_error;
+static esp_err_t prepare_error, portal_error, random_error, candidate_error, close_error, key_error, mac_error;
+static unsigned random_calls, key_calls, key_size;
 static wifi_setup_result_t wifi_result;
 static server_provision_result_t probe_result;
-static char first_password[33],first_csrf[65];
+static char first_password[PROVISION_AP_KEY_PASSWORD_CAPACITY],first_csrf[65];
 static jmp_buf escape;
 static bool owner_running;
 static int inject_action;
@@ -58,9 +59,11 @@ void vTaskDelete(TaskHandle_t t) { (void)t; }
 void vTaskDelay(unsigned ticks) { ms+=ticks;event("delay"); }
 int64_t esp_timer_get_time(void) { return ms*1000; }
 static time_t fixture_time(time_t *out) { if(out)*out=utc;return utc; }
-esp_err_t esp_read_mac(uint8_t *m,int mode) { (void)mode;memset(m,0x12,6);return ESP_OK; }
+esp_err_t esp_read_mac(uint8_t *m,int mode) { (void)mode;memset(m,0x12,6);return mac_error; }
 void esp_restart(void) { event("restart");assert(paused&&held&&commits==1&&lease&&setup.lease_held&&!ends);assert(external_patch()==ESP_ERR_INVALID_STATE&&!patch_writes);longjmp(escape,1); }
-esp_err_t runtime_random_fill(void *out,size_t n) { event("random");memset(out,0xab,n);return random_error; }
+esp_err_t runtime_random_fill(void *out,size_t n) { assert(n==32);event("random");memset(out,(int)(0xa0+(++random_calls%16)),n);return random_error; }
+/* Only the helper boundary is fake here; its real NVS code has its own tests. */
+esp_err_t provision_ap_key_load_or_create(char *out,size_t capacity) { assert(capacity>=PROVISION_AP_KEY_PASSWORD_CAPACITY);key_calls++;event("ap_key");memset(out,0,capacity);if(key_error!=ESP_OK)return key_error;if(key_size==32)strcpy(out,"0123456789abcdef0123456789abcdef");else {assert(key_size==63);memset(out,'p',key_size);out[key_size]=0;}return ESP_OK; }
 void erp_worker_request_quiesce(bool value) { if(!value&&setup.lease_held){assert(lease);assert(external_patch()==ESP_ERR_INVALID_STATE);}paused=value;event(value?"quiesce":"unpause"); }
 bool erp_worker_is_quiescent(void) { assert(paused);if(ms>=quiescent_at){event("boundary");return true;}return false; }
 esp_err_t erp_worker_pending_receipt(bool *out) { event("receipt");ms+=receipt_delay;if(receipt_drift)epoch++;*out=pending;return receipt_error; }
@@ -102,7 +105,8 @@ esp_err_t esp_netif_sntp_sync_wait(unsigned wait) { ms+=wait;if(sntp_sets_clock)
 static void clean(void) { if(setup.commands)vQueueDelete(setup.commands);if(setup.mutex)vSemaphoreDelete(setup.mutex);if(setup.startup)vSemaphoreDelete(setup.startup);assert(allocations==0);memset(&setup,0,sizeof setup); }
 static void reset(void) {
     clean();ms=0;utc=1800000000;trace[0]=0;alloc_attempt=alloc_fail=task_fail=task_calls=0;
-    snapshot_error=validate_error=commit_error=receipt_error=prepare_error=portal_error=random_error=candidate_error=close_error=ESP_OK;
+    snapshot_error=validate_error=commit_error=receipt_error=prepare_error=portal_error=random_error=candidate_error=close_error=key_error=mac_error=ESP_OK;
+    random_calls=key_calls=0;key_size=32;
     commits=probes=sntps=button_calls=restores=portal_starts=0;pending=paused=held=drift_epoch=expire_probe=owner_running=sntp_sets_clock=false;restore_error=0;receipt_delay=0;receipt_drift=false;inject_action=0;ip=true;quiescent_at=60;revision=7;epoch=9;
     snapshot=(config_setup_snapshot_t){.revision=7,.wifi_state=CONFIG_WIFI_CONFIGURED,.identity_ready=true};
     strcpy(snapshot.device_id,"device");strcpy(snapshot.model,"model");strcpy(snapshot.hw_rev,"r1");
@@ -206,6 +210,22 @@ static void test_lease_security(void) {
     reset();snapshot.wifi_state=CONFIG_WIFI_ABSENT;inject_action=3;owner_running=true;if(!setjmp(escape))owner(NULL);owner_running=false;assert(portal_starts==1&&restores==1&&!restored_credentials&&!setup.active&&!lease&&ends==1&&!commits&&!probes&&!held&&!paused);
     reset();clean();assert(wifi_provisioning_start(true,0)==ESP_ERR_INVALID_STATE);assert(!allocations&&!setup.commands);
 }
+static void test_fixed_ap_key_windows(void) {
+    reset();enter();char password[PROVISION_AP_KEY_PASSWORD_CAPACITY],csrf[65];
+    strcpy(password,setup.password);strcpy(csrf,setup.csrf);
+    assert(key_calls==1&&random_calls==1&&before("random","ap_key")&&before("ap_key","prepare"));
+    window_leave();zeroed(setup.password,sizeof setup.password);zeroed(setup.csrf,sizeof setup.csrf);
+    portal_starts=0;begins=ends=0;trace[0]=0;enter();
+    assert(!strcmp(password,setup.password)&&strcmp(csrf,setup.csrf));
+    assert(key_calls==2&&random_calls==2);window_leave();
+    reset();key_error=ESP_FAIL;assert(window_enter()==ESP_FAIL);
+    assert(key_calls==1&&!portal_starts&&!setup.active&&!strstr(trace,"prepare")&&!held&&!paused);
+    zeroed(setup.password,sizeof setup.password);zeroed(setup.csrf,sizeof setup.csrf);
+    reset();random_error=ESP_FAIL;assert(window_enter()==ESP_FAIL&&key_calls==0&&!portal_starts);
+    reset();mac_error=ESP_FAIL;assert(window_enter()==ESP_FAIL&&key_calls==0&&!portal_starts);
+    reset();key_size=63;enter();assert(strlen(setup.password)==63&&strlen(first_password)==63);
+    window_leave();zeroed(setup.password,sizeof setup.password);
+}
 static void test_preverify(void) {
     reset();enter();wifi_provisioning_activate();
     config_setup_candidate_t c=candidate();
@@ -228,4 +248,4 @@ static void test_preverify(void) {
     reset();enter();probe_result.auth=PROVISION_CHECK_FAIL;c=candidate();
     candidate_run(&c,false);assert(!commits&&!strcmp(setup.state,"failed"));
 }
-int main(void) { test_preverify();test_firstauto();test_callback();test_validation();test_receipt_and_commit();test_leave_and_failures();test_additional_boundaries();test_lease_security();clean();puts("PASS real provisioning controller: auto/callback/secrets/quiesce/6-layer/epoch/deadline/receipt/CAS/reboot/cleanup");puts("PASS startup revision binding + lease held through restore/getter-CAS attacks/HTTP resume; success+uncertain retain lease; rescan deadline never reopens AP");return 0; }
+int main(void) { test_preverify();test_fixed_ap_key_windows();test_firstauto();test_callback();test_validation();test_receipt_and_commit();test_leave_and_failures();test_additional_boundaries();test_lease_security();clean();puts("PASS real provisioning controller: auto/callback/secrets/quiesce/6-layer/epoch/deadline/receipt/CAS/reboot/cleanup");puts("PASS startup revision binding + lease held through restore/getter-CAS attacks/HTTP resume; success+uncertain retain lease; rescan deadline never reopens AP");return 0; }

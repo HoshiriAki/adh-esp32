@@ -1,4 +1,5 @@
-/* One local provisioning owner. No extra credential store or network manager. */
+/* One local provisioning owner. Device-local AP access key is independent of
+ * candidate Wi-Fi/server configuration; no second business credential store. */
 #include "wifi_provisioning.h"
 #include <stdio.h>
 #include <stdatomic.h>
@@ -19,6 +20,7 @@
 #include "led_status.h"
 #include "ml307_at.h"
 #include "network_manager.h"
+#include "provision_ap_key.h"
 #include "provision_button.h"
 #include "provision_portal.h"
 #include "runtime_random.h"
@@ -47,7 +49,7 @@ static struct {
     provision_check_t wifi;
     const char *state, *error;
     int64_t deadline;
-    char ssid[32], password[33], csrf[65];
+    char ssid[32], password[PROVISION_AP_KEY_PASSWORD_CAPACITY], csrf[65];
 } setup;
 static void wipe(void *p, size_t n) { volatile unsigned char *v=p; while(n--) *v++=0; }
 static int64_t now_ms(void) { return esp_timer_get_time()/1000; }
@@ -232,15 +234,19 @@ static void window_leave(void)
 }
 static esp_err_t credentials(void)
 {
-    uint8_t random[48],mac[6];esp_err_t e=runtime_random_fill(random,sizeof random);
+    uint8_t random[32]={0},mac[6];
+    wipe(setup.password,sizeof setup.password);wipe(setup.csrf,sizeof setup.csrf);
+    wipe(setup.ssid,sizeof setup.ssid);
+    /* CSRF stays fresh per window; only the independent AP access key persists. */
+    esp_err_t e=runtime_random_fill(random,sizeof random);
     if(e==ESP_OK)e=esp_read_mac(mac,ESP_MAC_WIFI_STA);
+    if(e==ESP_OK)e=provision_ap_key_load_or_create(setup.password,sizeof setup.password);
     if(e==ESP_OK) {
         static const char hex[]="0123456789abcdef";
-        for(unsigned i=0;i<16;i++){setup.password[2*i]=hex[random[i]>>4];setup.password[2*i+1]=hex[random[i]&15];}
-        for(unsigned i=0;i<32;i++){setup.csrf[2*i]=hex[random[i+16]>>4];setup.csrf[2*i+1]=hex[random[i+16]&15];}
-        setup.password[32]=0;setup.csrf[64]=0;
+        for(unsigned i=0;i<32;i++){setup.csrf[2*i]=hex[random[i]>>4];setup.csrf[2*i+1]=hex[random[i]&15];}
+        setup.csrf[64]=0;
         snprintf(setup.ssid,sizeof setup.ssid,"ADH-Setup-%02X%02X%02X",mac[3],mac[4],mac[5]);
-    }
+    } else {wipe(setup.password,sizeof setup.password);wipe(setup.csrf,sizeof setup.csrf);}
     wipe(random,sizeof random);return e;
 }
 /* Provisioning owner holds the existing ADH maintenance lease. */
@@ -289,9 +295,9 @@ static esp_err_t window_enter(void)
     e=ap_open();if(e!=ESP_OK)goto fail;
     atomic_store(&setup.active,true);led_status_set_provisioning_state(LED_PROVISION_WAIT);
 #if CONFIG_CAB_SETUP_SERIAL_CREDENTIALS
-    /* Prototype-only physical UART handoff, ONCE/window. Deliberately not ESP_LOG,
-     * event Journal, NVS, or any HTTP response. Do not capture this to host logs. */
-    printf("\nSETUP ONE-TIME SSID=%s WPA2=%s URL=http://" AP_IP "/ WINDOW=600s\n",setup.ssid,setup.password);
+    /* Prototype-only physical UART handoff, ONCE/window. The device-local key
+     * persists, but never enters ESP_LOG, journal or HTTP. Do not host-log it. */
+    printf("\nSETUP FIXED SSID=%s WPA2=%s URL=http://" AP_IP "/ WINDOW=600s\n",setup.ssid,setup.password);
 #endif
     return ESP_OK;
 fail:
