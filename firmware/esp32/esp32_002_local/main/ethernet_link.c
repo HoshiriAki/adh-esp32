@@ -77,14 +77,16 @@ static void address_changed(struct netif *impl, netif_nsc_reason_t reason,
     const netif_nsc_reason_t changed = LWIP_NSC_IPV4_ADDRESS_CHANGED |
         LWIP_NSC_IPV4_NETMASK_CHANGED | LWIP_NSC_IPV4_GATEWAY_CHANGED;
     if (impl != observed_netif || !(reason & (changed | LWIP_NSC_IPV4_ADDR_VALID))) return;
-    esp_netif_ip_info_t live = {
-        .ip.addr = netif_ip4_addr(impl)->addr,
-        .netmask.addr = netif_ip4_netmask(impl)->addr,
-        .gw.addr = netif_ip4_gw(impl)->addr,
-    };
+    bool native_link = netif_is_link_up(impl);
+    esp_netif_ip_info_t live = {0};
+    if (native_link) {
+        live.ip.addr = netif_ip4_addr(impl)->addr;
+        live.netmask.addr = netif_ip4_netmask(impl)->addr;
+        live.gw.addr = netif_ip4_gw(impl)->addr;
+    }
     bool dhcp = (reason & LWIP_NSC_IPV4_ADDR_VALID) && valid_ip(&live) && dhcp_supplied_address(impl);
     portENTER_CRITICAL(&state_lock);
-    if ((reason & changed) || (observed_dhcp && !dhcp)) invalidate_locked();
+    if (!native_link || (reason & changed) || (observed_dhcp && !dhcp)) invalidate_locked();
     observed_address = live;
     observed_dhcp = dhcp;
     if (accepting && link_up && dhcp) admit_address_locked(&live);
@@ -135,8 +137,12 @@ static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *da
     if (accepting && data) {
         if (base == ETH_EVENT && *(esp_eth_handle_t *)data == driver) {
             if (id == ETHERNET_EVENT_CONNECTED) {
-                if (!link_up) invalidate_locked();
-                link_up = true;
+                if (!link_up) {
+                    invalidate_locked();
+                    link_up = true;
+                    /* SDK glue can finish DHCP before this handler runs. */
+                    if (observed_dhcp) admit_address_locked(&observed_address);
+                }
             } else if (id == ETHERNET_EVENT_DISCONNECTED || id == ETHERNET_EVENT_STOP) {
                 link_up = false;
                 observed_dhcp = false;

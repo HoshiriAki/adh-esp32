@@ -279,7 +279,13 @@ static void queued_ip(int id,uint32_t v) { ip_event_got_ip_t e={.esp_netif=netif
  * ahead of queued IP events. No IP_EVENT_ETH_LOST_IP until the 120s timer. */
 static bool pause_tcpip_callback, tcpip_callback_paused;
 
-static bool test_dhcp_supplied;
+static bool test_dhcp_supplied, test_native_link = true;
+bool test_lwip_link_up(const struct netif *impl)
+{
+    assert(in_tcpip && impl == &netif->impl);
+    sdk_unlocked();
+    return test_native_link;
+}
 uint8_t dhcp_supplied_address(const struct netif *impl)
 {
     assert(in_tcpip && impl == &netif->impl);
@@ -311,6 +317,15 @@ static void live_ipv4_settings(uint32_t ip, uint32_t mask, uint32_t gateway)
     }
     assert(!pthread_mutex_unlock(&schedule_lock));
     ext_live->callback_fn(n, reason, NULL);
+    in_tcpip = false;
+    assert(!pthread_mutex_unlock(&tcpip_core));
+}
+
+static void notify_single_ipv4_field(netif_nsc_reason_t reason)
+{
+    assert(!pthread_mutex_lock(&tcpip_core));
+    in_tcpip = true;
+    ext_live->callback_fn(&netif->impl, reason, NULL);
     in_tcpip = false;
     assert(!pthread_mutex_unlock(&tcpip_core));
 }
@@ -464,6 +479,33 @@ static void dropped_dhcp_event(void)
     puts("PASS DHCP-bound IPv4 callback survives dropped GOT_IP and stale events without reopening an old epoch");
 }
 
+static void dhcp_before_application_connected(void)
+{
+    assert(ethernet_link_start() == ESP_OK);
+    /* The SDK glue has already started DHCP, while the application handler
+     * has not yet consumed CONNECTED and the GOT_IP post is dropped. */
+    test_dhcp_supplied = true;
+    live_ipv4(0x0a000002);
+    assert(!ethernet_link_session());
+    eth(ETHERNET_EVENT_CONNECTED);
+    uint32_t lease = ethernet_link_session();
+    assert(lease);
+    eth(ETHERNET_EVENT_DISCONNECTED);
+    assert(!ethernet_link_session());
+    test_native_link = false;
+    live_ipv4(0x0a000002); /* Old address notification while native link is down. */
+    eth(ETHERNET_EVENT_CONNECTED);
+    queued_ip(IP_EVENT_ETH_GOT_IP, 0x0a000002);
+    assert(!ethernet_link_session());
+    test_native_link = true;
+    live_ipv4(0x0a000002);
+    assert(ethernet_link_session() > lease);
+    test_dhcp_supplied = false;
+    assert(ethernet_link_stop() == ESP_OK);
+    clean();
+    puts("PASS DHCP bind before application CONNECTED, no queued GOT_IP and no stale admission on reconnect");
+}
+
 static void wired_lock_races(void)
 {
     assert(ethernet_link_start() == ESP_OK);
@@ -612,9 +654,9 @@ int main(void)
     fake_us+=1000000;assert(!ethernet_link_session()); /* still no delayed event */
     live_ipv4(0x0a000002);assert(!ethernet_link_session());queued_ip(IP_EVENT_ETH_GOT_IP,0x0a000002);assert(ethernet_link_session()>a);a=ethernet_link_session();
     /* Independent gw/netmask setters lack SETTINGS_CHANGED; both invalidate. */
-    netif->impl.gw.addr=htonl(0x0a000004);ext_live->callback_fn(&netif->impl,LWIP_NSC_IPV4_GATEWAY_CHANGED,NULL);assert(!ethernet_link_session());
+    netif->impl.gw.addr=htonl(0x0a000004);notify_single_ipv4_field(LWIP_NSC_IPV4_GATEWAY_CHANGED);assert(!ethernet_link_session());
     queued_ip(IP_EVENT_ETH_GOT_IP,0x0a000002);assert(!ethernet_link_session());live_ipv4(0x0a000002);queued_ip(IP_EVENT_ETH_GOT_IP,0x0a000002);assert(ethernet_link_session()>a);a=ethernet_link_session();
-    netif->impl.netmask.addr=htonl(0xffff0000);ext_live->callback_fn(&netif->impl,LWIP_NSC_IPV4_NETMASK_CHANGED,NULL);assert(!ethernet_link_session());live_ipv4(0x0a000002);queued_ip(IP_EVENT_ETH_GOT_IP,0x0a000002);assert(ethernet_link_session()>a);
+    netif->impl.netmask.addr=htonl(0xffff0000);notify_single_ipv4_field(LWIP_NSC_IPV4_NETMASK_CHANGED);assert(!ethernet_link_session());live_ipv4(0x0a000002);queued_ip(IP_EVENT_ETH_GOT_IP,0x0a000002);assert(ethernet_link_session()>a);
     ip(IP_EVENT_ETH_GOT_IP,0x0a000003);uint32_t b=ethernet_link_session();assert(b>a);
     ip(IP_EVENT_ETH_LOST_IP,0);assert(!ethernet_link_has_ip());ip(IP_EVENT_ETH_GOT_IP,0x0a000003);assert(ethernet_link_session()>b);
     eth(ETHERNET_EVENT_DISCONNECTED);assert(!ethernet_link_session());ip(IP_EVENT_ETH_GOT_IP,0x0a000003);assert(!ethernet_link_session());eth(ETHERNET_EVENT_CONNECTED);assert(!ethernet_link_session());ip(IP_EVENT_ETH_GOT_IP,0x0a000003);a=ethernet_link_session();assert(a>b);
@@ -630,6 +672,7 @@ int main(void)
     assert(ethernet_link_start()==ESP_OK);fence_fail=1;assert(ethernet_link_stop()==ESP_ERR_TIMEOUT);assert(resources>0&&!ethernet_link_session());fence_fail=0;assert(ethernet_link_stop()==ESP_OK);clean();
     assert(ethernet_link_start()==ESP_OK);stop_fail=1;assert(ethernet_link_stop()==ESP_FAIL);stop_fail=0;clean();
     dropped_dhcp_event();
+    dhcp_before_application_connected();
     wired_lock_races();
     manager_driver_promotion();
     wired_stop_races();
