@@ -17,6 +17,17 @@ static void ethernet_link_session_lock(void) {}
 static void ethernet_link_session_unlock(void) {}
 #endif
 
+/* The field profile may still create a Wi-Fi STA for manual provisioning.
+ * Its link must never become an ERP route or displace a live cellular session. */
+static uint32_t runtime_wifi_epoch_locked(void)
+{
+#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY
+    return 0;
+#else
+    return wifi_link_session_locked();
+#endif
+}
+
 static uint32_t ethernet_seen, ethernet_epoch;
 static unsigned ethernet_failures;
 static int64_t ethernet_retry_at;
@@ -165,7 +176,7 @@ static bool current_locked(uint32_t epoch)
     if (active == NETWORK_CELLULAR)
         return cell_post && cell_expires_at && selected_cell_revision == cell_revision;
     if (native_default_unconfirmed) return false;
-    if (active == NETWORK_WIFI) return wifi_epoch && wifi_link_session_locked() == wifi_epoch;
+    if (active == NETWORK_WIFI) return wifi_epoch && runtime_wifi_epoch_locked() == wifi_epoch;
     return active == NETWORK_ETHERNET && ethernet_epoch && ethernet_epoch == ethernet_link_session_locked();
 }
 
@@ -195,7 +206,7 @@ bool network_manager_wifi_recovery_due(void)
     int64_t now = esp_timer_get_time();
     expire_cell_locked(now);
     bool due = network_manager_transport() == NETWORK_CELLULAR &&
-        current_locked(network_manager_generation()) && wifi_link_session_locked() && now >= wifi_probe_at;
+        current_locked(network_manager_generation()) && runtime_wifi_epoch_locked() && now >= wifi_probe_at;
     wifi_link_session_unlock();
     return due;
 }
@@ -321,6 +332,9 @@ void network_manager_reject_ethernet_recovery(network_ethernet_promotion_t promo
 
 bool network_manager_confirm_wifi_recovery(uint32_t base, uint32_t link_epoch)
 {
+#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY
+    return false;
+#endif
     if (!base || base == UINT32_MAX || network_manager_transport() != NETWORK_CELLULAR ||
         !network_manager_is_current(base) || !link_epoch || link_epoch != wifi_link_session()) return false;
 #if CONFIG_CAB_ETHERNET_W5500
@@ -335,7 +349,7 @@ bool network_manager_confirm_wifi_recovery(uint32_t base, uint32_t link_epoch)
     expire_cell_locked(esp_timer_get_time());
     uint32_t expected = base;
     bool committed = network_manager_transport() == NETWORK_CELLULAR && current_locked(base) &&
-        link_epoch == wifi_link_session_locked() &&
+        link_epoch == runtime_wifi_epoch_locked() &&
         atomic_compare_exchange_strong(&generation, &expected, base + 1);
     if (committed) {
         atomic_store(&authenticated_epoch, 0);
@@ -365,7 +379,7 @@ void network_manager_refresh(void)
     lock_routes();
     int64_t now = esp_timer_get_time();
     expire_cell_locked(now);
-    uint32_t wifi = wifi_link_session_locked(), eth = ethernet_link_session_locked();
+    uint32_t wifi = runtime_wifi_epoch_locked(), eth = ethernet_link_session_locked();
     uint32_t base = network_manager_generation();
     uint64_t revision = cell_revision;
     bool cell = cell_post && cell_expires_at;
@@ -403,7 +417,7 @@ void network_manager_refresh(void)
     now = esp_timer_get_time();
     expire_cell_locked(now);
     if (base != network_manager_generation() || revision != cell_revision ||
-        wifi != wifi_link_session_locked() || eth != ethernet_link_session_locked()) {
+        wifi != runtime_wifi_epoch_locked() || eth != ethernet_link_session_locked()) {
         unlock_routes();
 #if CONFIG_CAB_ETHERNET_W5500
         if (selected) native_restore(previous);
@@ -476,6 +490,9 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
     unlock_routes();
     if (!current) return ESP_ERR_INVALID_STATE;
     if (!send) return ESP_ERR_NOT_SUPPORTED;
+#if CONFIG_CAB_ETHERNET_W5500
+    if (used == NETWORK_CELLULAR) https_release_idle_connection();
+#endif
     esp_err_t err = send(url, json, auth, response, capacity, status);
     network_manager_refresh();
     if (!network_manager_is_current(epoch)) return ESP_ERR_INVALID_STATE;

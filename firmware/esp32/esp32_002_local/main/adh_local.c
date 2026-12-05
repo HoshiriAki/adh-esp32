@@ -132,6 +132,8 @@ static void identity_task(void *context)
             xSemaphoreTake(s_bus, 0) == pdTRUE) {
             set_transaction_busy(true, false);
             verify_identity(generation);
+            if (generation != last_generation)
+                ESP_LOGI(TAG, "Identity stack minimum free: %u bytes", (unsigned)uxTaskGetStackHighWaterMark(NULL));
             set_transaction_busy(false, false);
             xSemaphoreGive(s_bus);
             last_generation = generation;
@@ -150,7 +152,7 @@ esp_err_t adh_local_start(void)
     if (!s_bus) {
         return ESP_ERR_NO_MEM;
     }
-    if (xTaskCreate(identity_task, "adh_identity", 3072, NULL, 4, NULL) != pdPASS) {
+    if (xTaskCreate(identity_task, "adh_identity", 8192, NULL, 4, NULL) != pdPASS) {
         vSemaphoreDelete(s_bus);
         s_bus = NULL;
         return ESP_ERR_NO_MEM;

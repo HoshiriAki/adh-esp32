@@ -34,6 +34,7 @@ esp_err_t wifi_link_get_ifname(char *p, size_t n) { assert(n >= 6); strcpy(p,"st
 esp_err_t ethernet_link_get_ifname(char *p, size_t n) { assert(n >= 6); strcpy(p,"en3"); return ESP_OK; }
 network_transport_t network_manager_transport(void) { return active; }
 bool network_manager_is_current(uint32_t g) { return g == generation; }
+uint32_t network_manager_generation(void) { return generation; }
 uint32_t server_session_generation(void) { return generation; }
 bool server_session_ready(void) { return true; }
 bool server_session_legacy_mode(void) { return false; }
@@ -83,6 +84,8 @@ void esp_transport_ssl_set_interface_name(esp_transport_handle_t t,struct ifreq 
 { assert(t->base && !strcmp(i->ifr_name,expected_interface==3?"en3":"st1"));++tls_bindings; }
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
 { if(change_on_post) { ++eth_epoch; } return original_perform(c); }
+esp_err_t esp_http_client_set_url(esp_http_client_handle_t c,const char *path)
+{ assert(c && path[0]=='/' && path[1]!='/');return ESP_OK; }
 esp_err_t esp_http_client_close(esp_http_client_handle_t c) { (void)c;return ESP_OK; }
 esp_err_t esp_http_client_open(esp_http_client_handle_t c,int n)
 { assert(n==0);return esp_transport_connect(c->config.transport,"192.0.2.42",443,8000) < 0 ? ESP_FAIL : ESP_OK; }
@@ -108,6 +111,22 @@ int main(void)
     assert(https_dns_probe("candidate.example",5000)==ESP_OK); /* Wi-Fi even under ETH default */
     expected_interface=3;
     assert(https_post("https://candidate.example/path","{}",NULL,response,sizeof response,&status)==ESP_OK);
+    /* Active authenticated same-origin calls reuse one client until epoch change or failure.
+     * A failed transaction is reported once: rebuilding belongs to the NEXT request. */
+    int initial_dns=dns_calls;
+    assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)==ESP_OK);
+    assert(https_post("https://candidate.example/path-next","{}","Bearer test",response,sizeof response,&status)==ESP_OK);
+    assert(dns_calls==initial_dns+1);
+    ++generation;
+    assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)==ESP_OK);
+    assert(dns_calls==initial_dns+2);
+    mode=2;
+    assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)!=ESP_OK);
+    assert(dns_calls==initial_dns+2);
+    mode=0;
+    assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)==ESP_OK);
+    assert(dns_calls==initial_dns+3);
+    https_release_idle_connection();
     for(dns_fault=1;dns_fault<=7;dns_fault++) {
         clock_us=0;int before=tls_bindings;
         assert(https_post_ethernet("https://candidate.example/path","{}",NULL,response,sizeof response,&status)!=ESP_OK);

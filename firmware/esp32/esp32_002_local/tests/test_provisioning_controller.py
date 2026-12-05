@@ -28,11 +28,12 @@ with tempfile.TemporaryDirectory(prefix='provision-controller-') as tmp:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('#include "controller_boundary.h"\n')
     (root / 'esp_netif.h').write_text('typedef struct esp_netif_obj esp_netif_t;\n')
-    for ethernet, gateway in ((0, 0), (1, 1), (1, 0)):
-        output = root / f'controller-{ethernet}-{gateway}'
+    for ethernet, gateway, field in ((0, 0, 0), (1, 1, 0), (1, 0, 0), (1, 1, 1)):
+        output = root / f'controller-{ethernet}-{gateway}-{field}'
         subprocess.run([os.environ.get('CC', 'cc'), '-std=c11', '-Wall', '-Wextra', '-Werror',
                         '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-fno-pie', '-no-pie',
                         f'-DCONFIG_CAB_ETHERNET_W5500={ethernet}', f'-DCONFIG_CAB_ERP_GATEWAY={gateway}',
+                        f'-DCONFIG_CAB_ETHERNET_CELLULAR_ONLY={field}',
                         '-I', str(root), '-I', str(CJSON), str(HERE / 'test_provisioning_controller.c'),
                         str(CJSON / 'cJSON.c'), '-lm', '-o', str(output)], check=True)
         subprocess.run([str(output)], check=True)

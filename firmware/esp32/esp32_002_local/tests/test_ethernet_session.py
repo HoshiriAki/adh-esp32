@@ -47,10 +47,13 @@ def main():
         '-lm','-Wl,--gc-sections','-o',str((out/'ethernet-session').resolve())]
     generation_command = command[:command.index('tests/test_ethernet_session.c')] + [
         'tests/test_ethernet_generation.c', '-lm', '-Wl,--gc-sections', '-o', str((out/'ethernet-generation').resolve())]
+    field_command = [*generation_command[:-1], str((out/'ethernet-field').resolve())]
+    field_command.insert(1, '-DCONFIG_CAB_ETHERNET_CELLULAR_ONLY=1')
     codes=[]
     with (out/'commands.log').open('w') as log:
         for cmd in (command, [str((out/'ethernet-session').resolve())],
-                    generation_command, [str((out/'ethernet-generation').resolve())]):
+                    generation_command, [str((out/'ethernet-generation').resolve())],
+                    field_command, [str((out/'ethernet-field').resolve())]):
             print('COMMAND '+shlex.join(cmd),file=log,flush=True)
             result=subprocess.run(cmd,cwd=snapshot,stdout=log,stderr=subprocess.STDOUT)
             print('EXIT '+str(result.returncode),file=log,flush=True)

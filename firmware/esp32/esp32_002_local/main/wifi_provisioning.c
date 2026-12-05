@@ -414,7 +414,14 @@ static void owner(void *unused)
      * Identity alone is insufficient: first setup must remain reachable when
      * the server credentials are absent. Physical admission is unchanged. */
     if(setup.saved.identity_ready&&setup.saved.values.origin[0]&&setup.saved.values.site[0]&&
-       setup.saved.values.access_key[0]&&ethernet_link_has_ip())needs_wifi=false;
+       setup.saved.values.access_key[0]) {
+#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY
+        /* Either field uplink may acquire its IP after startup. */
+        needs_wifi=false;
+#else
+        if(ethernet_link_has_ip())needs_wifi=false;
+#endif
+    }
 #endif
     if(setup.startup_error==ESP_OK&&needs_wifi)setup.startup_error=window_enter();
     xSemaphoreGive(setup.startup);

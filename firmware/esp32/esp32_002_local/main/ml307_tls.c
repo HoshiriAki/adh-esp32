@@ -7,6 +7,9 @@
 #include <strings.h>
 #include <limits.h>
 #include <time.h>
+#ifdef ESP_PLATFORM
+#include "esp_log.h"
+#endif
 #include "esp_crt_bundle.h"
 #include "runtime_random.h"
 #include "esp_timer.h"
@@ -128,14 +131,22 @@ esp_err_t ml307_tls_open(const char *url,const char *auth,const char *json,ml307
     for(const char *p=url;*p;p++)if((unsigned char)*p<33||(unsigned char)*p>126||*p=='#'||*p=='\\')return ESP_ERR_INVALID_ARG;
     /* No insecure bootstrap when disconnected clock has not been provisioned or
      * synchronized. X.509 then enforces both notBefore and notAfter. */
-    if(time(NULL)<1735689600)return ESP_ERR_INVALID_STATE;
+    if(time(NULL)<1735689600){
+#ifdef ESP_PLATFORM
+        ESP_LOGW("ml307_tls","TLS waiting for valid clock");
+#endif
+        return ESP_ERR_INVALID_STATE;
+    }
     ml307_tls_stream_t *s=calloc(1,sizeof *s);if(!s)return ESP_ERR_NO_MEM;
     mbedtls_ssl_init(&s->ssl);mbedtls_ssl_config_init(&s->config);
     s->generation=network_manager_generation();s->deadline=esp_timer_get_time()+60000000;
+    const char *stage="AT lease";
     esp_err_t e=ml307_at_acquire(&s->socket);
     if(e!=ESP_OK)goto bad;
     s->lease=true;s->socket->io.ctx=s;s->socket->io.valid=io_valid;
+    stage="TCP open";
     if(ml307_socket_open(s->socket,host,443)){e=ESP_FAIL;goto bad;}
+    stage="TLS setup";
     if(mbedtls_ssl_config_defaults(&s->config,MBEDTLS_SSL_IS_CLIENT,MBEDTLS_SSL_TRANSPORT_STREAM,MBEDTLS_SSL_PRESET_DEFAULT)) {e=ESP_FAIL;goto bad;}
     mbedtls_ssl_conf_authmode(&s->config,MBEDTLS_SSL_VERIFY_REQUIRED);
     mbedtls_ssl_conf_rng(&s->config,rng,NULL);
@@ -143,20 +154,34 @@ esp_err_t ml307_tls_open(const char *url,const char *auth,const char *json,ml307
     s->configured=true;
     if(mbedtls_ssl_setup(&s->ssl,&s->config) || mbedtls_ssl_set_hostname(&s->ssl,host)){e=ESP_FAIL;goto bad;}
     mbedtls_ssl_set_bio(&s->ssl,s,bio_write,bio_read,NULL);
+    stage="TLS handshake";
     int r;
     do {r=mbedtls_ssl_handshake(&s->ssl);} while((r==MBEDTLS_ERR_SSL_WANT_READ || r==MBEDTLS_ERR_SSL_WANT_WRITE)&&ml307_tls_valid(s));
-    if(r || mbedtls_ssl_get_verify_result(&s->ssl) || !ml307_tls_valid(s)){e=ESP_ERR_INVALID_RESPONSE;goto bad;}
+    if(r || mbedtls_ssl_get_verify_result(&s->ssl) || !ml307_tls_valid(s)){
+#ifdef ESP_PLATFORM
+        ESP_LOGW("ml307_tls","handshake rc=%d verify=0x%lx",r,(unsigned long)mbedtls_ssl_get_verify_result(&s->ssl));
+#endif
+        e=ESP_ERR_INVALID_RESPONSE;
+        goto bad;
+    }
     char request[1600];size_t body=json?strlen(json):0;
     if(body>65536){e=ESP_ERR_INVALID_SIZE;goto bad;}
     int n=snprintf(request,sizeof request,"%s %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\nAccept-Encoding: identity\r\n%s%s%s%sContent-Length: %u\r\n\r\n",
         json?"POST":"GET",path?path:"/",host,json?"Content-Type: application/json\r\n":"",auth&&*auth?"Authorization: ":"",auth&&*auth?auth:"",auth&&*auth?"\r\n":"",(unsigned)body);
     if(n<0 || n>=(int)sizeof request){e=ESP_ERR_INVALID_SIZE;goto bad;}
+    stage="HTTP write";
     if(write_all(s,request,(size_t)n) || (body && write_all(s,json,body))){e=ESP_FAIL;goto bad;}
+    stage="HTTP headers";
     e=headers(s,status);if(e!=ESP_OK)goto bad;
     /* Redirect status is returned, never followed; no credentials replay. */
     if(!json)s->deadline=esp_timer_get_time()+1200000000LL;
     *out=s;return ESP_OK;
  bad:
+#ifdef ESP_PLATFORM
+    ESP_LOGW("ml307_tls","%s failed (%d)",stage,e);
+#else
+    (void)stage;
+#endif
     ml307_tls_close(s);return e;
 }
 int ml307_tls_read(ml307_tls_stream_t *s,void *buffer,size_t size)

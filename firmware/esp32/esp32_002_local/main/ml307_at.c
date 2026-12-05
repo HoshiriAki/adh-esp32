@@ -33,7 +33,9 @@ bool ml307_at_parse_clock(const char *line,int64_t *out)
     for(int year=1970;year<2000+y;year++)days+=365+(year%4==0&&(year%100!=0||year%400==0));
     for(int month=1;month<m;month++)days+=md[month-1]+(month==2&&y%4==0);
     days+=d-1;
-    int64_t utc=days*86400+h*3600+min*60+sec+(p[17]=='+'?-1:1)*zone*900;
+    /* ML307R Communication Flow Examples 5.1: digits are already UTC.
+     * The suffix describes the local zone and is validated above. */
+    int64_t utc=days*86400+h*3600+min*60+sec;
     if(utc<1735689600LL||utc>=2145916800LL)return false;
     *out=utc;return true;
 }
@@ -221,6 +223,7 @@ esp_err_t ml307_at_query_pdp(ml307_socket_t *socket, ml307_status_t *s)
 #include "esp_log.h"
 #include "nvs.h"
 #include "driver/uart.h"
+#include "esp_rom_gpio.h"
 #include "esp_timer.h"
 #include "network_manager.h"
 #include "ml307_tls.h"
@@ -234,12 +237,21 @@ static ml307_socket_t socket_core;
 static int64_t clock_sample;
 _Static_assert(ML307_UART_NUMBER == UART_NUM_2, "ML307 must use UART2; UART0 debug/UART1 ISP reserved");
 static const uart_port_t port=UART_NUM_2;
-static int io_write(void *ctx,const void *p,size_t n) { (void)ctx;return uart_write_bytes(port,p,n); }
-static int io_read(void *ctx,void *p,size_t n,unsigned ms) { (void)ctx;return uart_read_bytes(port,p,n,pdMS_TO_TICKS(ms)); }
+static bool report_sample;
+static int io_write(void *ctx,const void *p,size_t n)
+{ (void)ctx; return uart_write_bytes(port,p,n); }
+static int io_read(void *ctx,void *p,size_t n,unsigned ms)
+{ (void)ctx; return uart_read_bytes(port,p,n,pdMS_TO_TICKS(ms)); }
 static int64_t io_now(void *ctx) { (void)ctx;return esp_timer_get_time()/1000; }
 static void io_line(void *ctx,const char *line)
 {
     (void)ctx;
+    if (!strncmp(line,"+MPING:",7) || !strncmp(line,"+COPS:",6) ||
+        (report_sample && (!strncmp(line,"+CSQ:",5) || !strncmp(line,"+CEREG:",7) ||
+         !strncmp(line,"+CGATT:",7) || !strncmp(line,"+CPIN:",6) ||
+         !strncmp(line,"+CGACT:",7) || !strncmp(line,"+CGPADDR:",9)))) {
+        ESP_LOGI("ml307_diag","RX %s",line);
+    }
     (void)ml307_at_parse_clock(line,&clock_sample);
     xSemaphoreTake(status_lock,portMAX_DELAY);
     ml307_at_parse_line(&status,line);
@@ -263,6 +275,7 @@ static bool recover(void)
             ml307_socket_init(&socket_core,&uart_io);
             /* Cleanup may report nonexistent socket. Only a subsequent fresh
              * probe and explicit MIPOPEN event can enable a new TLS session. */
+            if(ml307_socket_command(&socket_core,"AT")) return false;
             (void)ml307_socket_command(&socket_core,"AT+MIPCLOSE=0");
             ml307_socket_init(&socket_core,&uart_io);
             return true;
@@ -278,7 +291,10 @@ static esp_err_t probe(void)
     int e=0;
     if(socket_core.broken && !recover()) e=-1;
     const char *cmds[]={"AT","ATE0","AT+CPIN?","AT+CEREG?","AT+CGATT?","AT+CSQ"};
-    for(unsigned i=0;!e && i<sizeof cmds/sizeof cmds[0];i++) e=ml307_socket_command(&socket_core,cmds[i]);
+    for(unsigned i=0;!e && i<sizeof cmds/sizeof cmds[0];i++) {
+        e=ml307_socket_command(&socket_core,cmds[i]);
+        if(e)ESP_LOGW("ml307","No valid response to %s",cmds[i]);
+    }
     /* Parse into a private PDP snapshot, then atomically publish it alongside
      * the latest SIM/registration URCs. No half-parsed PDP status is exposed. */
     ml307_status_t snapshot={0};
@@ -301,7 +317,7 @@ static esp_err_t probe(void)
             clock_error=ml307_socket_command(&socket_core,"AT+CCLK?");
         if(!clock_error && clock_sample) {
             struct timeval tv={.tv_sec=(time_t)clock_sample,.tv_usec=0};
-            if(settimeofday(&tv,NULL)==0)ESP_LOGW("ml307","Clock bootstrapped from unauthenticated modem/network CCLK; TLS validity checks remain mandatory");
+            if(settimeofday(&tv,NULL)==0)ESP_LOGW("ml307","Clock bootstrapped from unauthenticated modem/network CCLK, UTC epoch %lld; TLS validity checks remain mandatory",(long long)clock_sample);
         }
         if(socket_core.broken) {network_manager_publish_cellular(false);return ESP_FAIL;}
     }
@@ -310,9 +326,28 @@ static esp_err_t probe(void)
 static void worker(void *unused)
 {
     (void)unused;
+    int64_t next_sample = 0;
+    bool ping_issued = false;
     for(;;) {
         if(xSemaphoreTake(lease,pdMS_TO_TICKS(100))==pdTRUE) {
-            (void)probe();xSemaphoreGive(lease);
+            int64_t now = io_now(NULL);
+            report_sample = now >= next_sample;
+            if(report_sample) next_sample = now + 60000;
+            esp_err_t result = probe();
+            bool ready = result == ESP_OK && ml307_at_https_available();
+            if(!ready) ping_issued = false;
+            if(ready && (report_sample || !ping_issued)) {
+                /* TCP/IP manual 3.12: command OK accepts the request. Only
+                 * a subsequent +MPING: 0,... is an ICMP reply. The shared
+                 * socket parser delivers late URCs during subsequent reads. */
+                if(!ml307_socket_command(&socket_core,"AT+COPS?") && !ping_issued) {
+                    const char *command = "AT+MPING=\"223.5.5.5\",3,1,16";
+                    ESP_LOGI("ml307_diag","TX %s",command);
+                    ping_issued = ml307_socket_command(&socket_core,command)==0;
+                }
+            }
+            report_sample = false;
+            xSemaphoreGive(lease);
         }
         vTaskDelay(pdMS_TO_TICKS(15000));
     }
@@ -369,6 +404,9 @@ esp_err_t ml307_at_start(void)
         .stop_bits=UART_STOP_BITS_1,.flow_ctrl=UART_HW_FLOWCTRL_DISABLE,.source_clk=UART_SCLK_DEFAULT};
     e=uart_driver_install(port,4096,0,0,NULL,0);
     if(e==ESP_OK)e=uart_param_config(port,&cfg);
+    /* The UART driver connects the RX matrix signal but does not select
+     * GPIO mode on the RX pad. Select it explicitly before attaching UART2. */
+    if(e==ESP_OK)esp_rom_gpio_pad_select_gpio((uint32_t)rx);
     if(e==ESP_OK)e=uart_set_pin(port,tx,rx,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE);
     if(e!=ESP_OK)return e;
     ml307_socket_init(&socket_core,&uart_io);socket_core.broken=true;

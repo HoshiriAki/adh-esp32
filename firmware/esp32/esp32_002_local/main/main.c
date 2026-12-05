@@ -103,6 +103,7 @@ void app_main(void)
     esp_err_t ethernet = start_ethernet();
     if (ethernet != ESP_OK) ESP_LOGW(TAG, "Ethernet unavailable: %s", esp_err_to_name(ethernet));
 #endif
+#if !CONFIG_CAB_ETHERNET_CELLULAR_ONLY
     esp_err_t wifi = wifi_link_start();
     if (wifi != ESP_OK) ESP_LOGW(TAG, "Wi-Fi STA unavailable: %s", esp_err_to_name(wifi));
     if (wifi != ESP_OK && wifi_link_radio_active()) {
@@ -112,8 +113,9 @@ void app_main(void)
         ota_manager_confirm_health(false);
         return;
     }
+#endif
     runtime_random_wifi_started(wifi_link_radio_active());
-#if CONFIG_CAB_ETHERNET_W5500 && CONFIG_CAB_ERP_GATEWAY
+#if CONFIG_CAB_ETHERNET_W5500 && CONFIG_CAB_ERP_GATEWAY && !CONFIG_CAB_ETHERNET_CELLULAR_ONLY
     if (ethernet == ESP_OK && wifi == ESP_ERR_NVS_NOT_FOUND) {
         config_setup_snapshot_t wired;
         if (config_store_setup_snapshot(&wired) == ESP_OK && wired.revision == startup_revision &&

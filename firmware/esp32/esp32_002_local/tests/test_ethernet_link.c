@@ -389,6 +389,7 @@ esp_err_t event_journal_submit(uint16_t type, const void *body, size_t len, uint
     return ESP_OK;
 }
 
+void https_release_idle_connection(void) {}
 esp_err_t https_post(const char *url, const char *json, const char *auth, char *out, size_t n, int *status)
 {
     (void)url; (void)json; (void)auth; (void)out; (void)n; (void)status;

@@ -31,6 +31,7 @@ static TaskHandle_t worker_handle;
 static erp_journal_t journal;
 static jmp_buf exit_loop;
 static unsigned notifications, polls, executions, receipts, ticks;
+static bool complete_execution;
 static bool ready, legacy, net_good=true, cabinet_good=true;
 static uint32_t ulTaskNotifyTake(int clear,uint32_t timeout)
 {
@@ -43,6 +44,7 @@ static void vTaskDelay(unsigned ticks_) {(void)ticks_;longjmp(exit_loop,2);}
 static void vTaskDelete(void *task) {(void)task;longjmp(exit_loop,3);}
 void network_manager_refresh(void) {}
 uint32_t network_manager_generation(void) {return 42;}
+network_transport_t network_manager_transport(void) {return NETWORK_ETHERNET;}
 bool network_manager_is_current(uint32_t g) {return net_good && g==42;}
 static bool clock_ready(void) {return true;}
 void adh_local_status(adh_local_status_t *s) {memset(s,0,sizeof *s);s->online=s->qualified=cabinet_good;}
@@ -51,8 +53,20 @@ bool server_session_ready(void) {return ready;}
 bool server_session_legacy_mode(void) {return legacy;}
 void server_session_legacy_response(uint32_t g) {if(legacy && g==42)ready=true;}
 esp_err_t erp_gateway_poll(erp_gateway_command_t *c,bool *available) {++polls;memset(c,0,sizeof *c);c->generation=42;*available=true;return ESP_OK;}
-static esp_err_t execute(const erp_gateway_command_t *c,uint32_t g) {assert(c->generation==g && ready);++executions;longjmp(exit_loop,4);}
-static void report_pending(void) {++receipts;}
+static esp_err_t execute(const erp_gateway_command_t *c,uint32_t g) {
+    assert(c->generation==g && ready);
+    ++executions;
+    if (!complete_execution) longjmp(exit_loop,4);
+    journal.pending=true;
+    return ESP_OK;
+}
+static void report_pending(void) {
+    ++receipts;
+    if (complete_execution) {
+        assert(journal.pending && executions==1 && ticks==1 && polls==1);
+        longjmp(exit_loop,5);
+    }
+}
 esp_err_t telemetry_upload_one(void) {return ESP_OK;}
 esp_err_t ota_service_tick(void) {return ESP_OK;}
 #include "worker_activation.h"
@@ -72,6 +86,8 @@ int main(void)
     assert(erp_worker_activate()==ESP_ERR_INVALID_STATE && notifications==1);
     assert(run_once()==2 && polls==0 && executions==0 && ticks==1); /* Strict v1 not ready: no poll. */
     reset_counts();ready=true;assert(run_once()==4 && polls==1 && executions==1);
+    reset_counts();complete_execution=true;assert(run_once()==5 && receipts==1);
+    complete_execution=false;journal.pending=false;
     reset_counts();ready=false;legacy=true;assert(run_once()==4 && ready && polls==1 && executions==1);
     reset_counts();ready=false;legacy=false;journal.pending=true;assert(run_once()==2 && receipts==1 && polls==0 && executions==0);
     journal.pending=false;reset_counts();ready=true;session_configured=false;assert(run_once()==2 && polls==0 && executions==0);
