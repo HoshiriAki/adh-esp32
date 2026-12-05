@@ -53,7 +53,9 @@ static bool clock_ready(void)
     static bool sntp_started;
     static bool synchronized;
     static int64_t try_start_at;
-    if (synchronized || time(NULL) >= 1735689600) return true; /* valid RTC/platform/registered-cell clock */
+    if (synchronized) return true;
+    /* A modem clock can bootstrap TLS while native SNTP corrects its offset. */
+    bool rtc_available = time(NULL) >= 1735689600;
     const int64_t now = esp_timer_get_time();
     if (!sntp_started && (wifi_link_has_ip() || network_manager_transport() == NETWORK_ETHERNET) && now >= try_start_at) {
         const esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("ntp.aliyun.com");
@@ -64,10 +66,11 @@ static bool clock_ready(void)
             try_start_at = now + 15000000;
         }
     }
-    if (!sntp_started) return false;
-    synchronized = esp_netif_sntp_sync_wait(pdMS_TO_TICKS(200)) == ESP_OK;
-    if (synchronized) ESP_LOGI(TAG, "Network clock synchronized");
-    return synchronized;
+    if (sntp_started) {
+        synchronized = esp_netif_sntp_sync_wait(rtc_available ? 0 : pdMS_TO_TICKS(200)) == ESP_OK;
+        if (synchronized) ESP_LOGI(TAG, "Network clock synchronized, UTC epoch %lld", (long long)time(NULL));
+    }
+    return synchronized || rtc_available;
 }
 
 static esp_err_t persist(const erp_journal_t *candidate)
@@ -129,6 +132,11 @@ static esp_err_t execute(const erp_gateway_command_t *command, uint32_t wifi_ses
     }
     const claim_guard_t guard = {.command = command, .generation = wifi_session};
     if (!may_send(&guard)) {
+        ESP_LOGW(TAG, "Claim withheld: generation=%lu/%lu route=%d session=%d quiesce=%d current=%d expiryMs=%lld utcSec=%lld",
+            (unsigned long)command->generation, (unsigned long)wifi_session,
+            network_manager_is_current(wifi_session), server_session_command_allowed(wifi_session),
+            (int)atomic_load(&quiesce_requested), erp_gateway_command_is_current(command),
+            (long long)command->expires_at_ms, (long long)time(NULL));
         (void)erp_gateway_report(command->id, ERP_GATEWAY_NOT_SENT);
         return ESP_OK;
     }
@@ -154,11 +162,13 @@ static esp_err_t execute(const erp_gateway_command_t *command, uint32_t wifi_ses
 
 static void report_pending(void)
 {
+    const int64_t start = esp_timer_get_time();
     esp_err_t error = erp_gateway_report(journal.id, journal.outcome);
     if (error != ESP_OK) return;
     erp_journal_t reported = journal;
     reported.pending = false;
-    if (persist(&reported) == ESP_OK) ESP_LOGI(TAG, "ERP receipt confirmed");
+    if (persist(&reported) == ESP_OK)
+        ESP_LOGI(TAG, "ERP receipt confirmed in %lld ms", (long long)((esp_timer_get_time() - start) / 1000));
 }
 
 static void worker(void *arg)
@@ -178,6 +188,7 @@ static void worker(void *arg)
         }
         atomic_store(&quiescent, false);
         if (!gateway_configured) { vTaskDelay(pdMS_TO_TICKS(100)); continue; }
+        unsigned delay_ms = 2500;
         network_manager_refresh();
         const uint32_t wifi_session = network_manager_generation();
         if (network_manager_is_current(wifi_session) && clock_ready()) {
@@ -200,13 +211,19 @@ static void worker(void *arg)
                         previous_poll = error;
                     }
                     if (error == ESP_OK) server_session_legacy_response(wifi_session);
+                    if (error == ESP_OK && network_manager_transport() != NETWORK_CELLULAR)
+                        delay_ms = 500;
                     if (error == ESP_OK && available) {
                         if (execute(&command, wifi_session) != ESP_OK) {
                             ESP_LOGE(TAG, "ERP worker stopped after an uncommitted claim");
                             vTaskDelete(NULL);
                             return;
                         }
-                        continue;
+                        /* Deliver the durable outcome before a busy-state heartbeat
+                         * or telemetry can occupy the link. Retry receipts only. */
+                        if (journal.pending && network_manager_is_current(wifi_session))
+                            report_pending();
+                        if (!journal.pending) continue;
                     }
                 }
             }
@@ -215,7 +232,7 @@ static void worker(void *arg)
             (void)telemetry_upload_one();
             ota_service_tick();
         }
-        vTaskDelay(pdMS_TO_TICKS(2500));
+        vTaskDelay(pdMS_TO_TICKS(delay_ms));
     }
 }
 

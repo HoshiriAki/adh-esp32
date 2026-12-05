@@ -31,6 +31,7 @@ ota_transport_t https_ota_transport(void);
  * Per-interface IPv4 DNS/A only (bounded CNAME, no TCP/IPv6 DNS fallback).
  * diagnosed is ALWAYS Wi-Fi, including when Ethernet is the default route. */
 #if CONFIG_CAB_ETHERNET_W5500
+void https_release_idle_connection(void);
 esp_err_t https_post_wifi(const char *url, const char *json, const char *authorization,
     char *response, size_t capacity, int *status);
 esp_err_t https_post_ethernet(const char *url, const char *json, const char *authorization,

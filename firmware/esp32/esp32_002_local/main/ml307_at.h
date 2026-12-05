@@ -47,7 +47,7 @@ void ml307_at_release(void);
 bool ml307_at_https_available(void);
 /* Pure parser: line excludes CR/LF. Unsolicited lines never count as command OK. */
 void ml307_at_parse_line(ml307_status_t *status, const char *line);
-/* Strict CCLK? local-time+quarter-hour-zone -> UTC, 2025..2037 only. */
+/* ML307R CCLK? UTC calendar with local quarter-hour offset, 2025..2037. */
 bool ml307_at_parse_clock(const char *line, int64_t *utc_seconds);
 /* Until safe explicit PDP-CID provisioning exists, custom APNs are rejected,
  * not silently replaced with operator defaults. NULL is an invalid argument. */
