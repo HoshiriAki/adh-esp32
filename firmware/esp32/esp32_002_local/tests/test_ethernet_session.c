@@ -115,6 +115,7 @@ esp_err_t https_post_ethernet(const char *u,const char *j,const char *a,char *r,
     if (report && fault==REPORT_GENERATION) network_manager_invalidate();
     return e;
 }
+void https_release_idle_connection(void) {}
 esp_err_t https_post(const char *u,const char *j,const char *a,char *r,size_t n,int *s)
 {
     return network_manager_transport()==NETWORK_ETHERNET ? https_post_ethernet(u,j,a,r,n,s) : https_post_wifi(u,j,a,r,n,s);

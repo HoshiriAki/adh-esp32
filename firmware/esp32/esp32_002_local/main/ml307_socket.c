@@ -2,6 +2,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+#ifdef ESP_PLATFORM
+#include "esp_log.h"
+#endif
 /* TCP_IP user manual V4.8.0 §§3.2-3.6,3.11,3.14. HEX makes every
  * UART response line bounded and prevents TLS bytes spoofing terminal/URC lines. */
 #define CHUNK 512
@@ -109,9 +112,19 @@ int ml307_socket_open(ml307_socket_t *s,const char *host,unsigned port)
         }
         if (ok && got) break;
     }
-    if (!ok || !got || s->broken) return fail(s);
+    if (!ok || !got || s->broken) {
+#ifdef ESP_PLATFORM
+        ESP_LOGW("ml307_socket","DNS failed ok=%d address=%d",ok,got);
+#endif
+        return fail(s);
+    }
     snprintf(cmd,sizeof cmd,"AT+MIPOPEN=0,\"TCP\",\"%s\",%u,25,2",ip,port);
-    if (event_command(s,cmd,"+MIPOPEN: 0,0")) return -1;
+    if (event_command(s,cmd,"+MIPOPEN: 0,0")) {
+#ifdef ESP_PLATFORM
+        ESP_LOGW("ml307_socket","TCP open failed after DNS");
+#endif
+        return -1;
+    }
     s->connected=true;s->peer_closed=false; return 0;
 }
 int ml307_socket_write(ml307_socket_t *s,const void *data,size_t size)

@@ -23,9 +23,40 @@ esp_err_t wifi_link_make_default(void) { ++wifi_setter_calls;return ESP_OK; }
 esp_err_t ethernet_link_make_default(void) { ++setter_calls;return ESP_OK; }
 esp_err_t event_journal_submit(uint16_t type,const void *body,size_t len,uint64_t uptime)
 { (void)type;(void)body;(void)len;(void)uptime;return ESP_OK; }
+void https_release_idle_connection(void) {}
 esp_err_t https_post(const char *u,const char *j,const char *a,char *r,size_t n,int *s)
 { (void)u;(void)j;(void)a;(void)r;(void)n;(void)s;assert(!"no HTTP in manager-only limit test");return ESP_FAIL; }
 
+#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY
+int main(void)
+{
+    network_ethernet_promotion_t promotion;
+    /* Manual provisioning may temporarily leave a real Wi-Fi session. */
+    fake_wifi=1;
+    network_manager_refresh();
+    assert(network_manager_transport()==NETWORK_NONE);
+    network_manager_set_cell_transport(https_post);
+    network_manager_publish_cellular(true);
+    network_manager_refresh();
+    assert(network_manager_transport()==NETWORK_CELLULAR);
+    uint32_t base=network_manager_generation();
+    network_manager_server_result(base,true);
+    assert(!network_manager_wifi_recovery_due());
+    assert(!network_manager_confirm_wifi_recovery(base,fake_wifi));
+    assert(wifi_setter_calls==0);
+    fake_eth=9;
+    network_manager_refresh();
+    assert(network_manager_transport()==NETWORK_CELLULAR && network_manager_server_online());
+    assert(network_manager_ethernet_recovery_due());
+    assert(network_manager_confirm_ethernet_recovery(base,fake_eth,&promotion));
+    assert(network_manager_transport()==NETWORK_ETHERNET);
+    fake_eth=0;
+    network_manager_refresh();
+    assert(network_manager_transport()==NETWORK_CELLULAR);
+    puts("PASS field route excludes Wi-Fi, promotes qualified Ethernet and falls back to cellular");
+    return 0;
+}
+#else
 int main(void)
 {
     network_ethernet_promotion_t promotion;
@@ -102,3 +133,5 @@ int main(void)
     puts("PASS real manager invalidate MAX->0 locks out; repeat invalidate/refresh/link replacement/late server_result cannot revive authorization");
     return 0;
 }
+
+#endif

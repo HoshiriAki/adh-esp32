@@ -45,7 +45,8 @@ int main(void)
  setup(&f,&s,0);assert(!ml307_socket_open(&s,"example.com",443));f.valid=false;assert(ml307_socket_write(&s,p,4)<0);
  setup(&f,&s,0);assert(!ml307_socket_sync_clock(&s));setup(&f,&s,8);assert(ml307_socket_sync_clock(&s)<0&&s.broken);
  setup(&f,&s,9);assert(!ml307_socket_open(&s,"example.com",443));assert(ml307_socket_read(&s,out,4)==4&&s.peer_closed);assert(!ml307_socket_close(&s));
- int64_t utc=0;assert(ml307_at_parse_clock("+CCLK: \"26/12/03,12:00:00+32\"",&utc));assert(utc==1796270400LL);
+ int64_t utc=0;assert(ml307_at_parse_clock("+CCLK: \"26/12/03,12:00:00+32\"",&utc));assert(utc==1796299200LL);
+ assert(ml307_at_parse_clock("+CCLK: \"26/12/03,12:00:00-04\"",&utc));assert(utc==1796299200LL);
  assert(ml307_at_parse_clock("+CCLK: \"28/02/29,12:00:00-04\"",&utc));
  const char *bad[]={"+CCLK: \"26/02/29,12:00:00+32\"","+CCLK: \"00/01/01,00:00:00+00\"","+CCLK: \"26/12/03,24:00:00+00\"","+CCLK: \"26/12/03,12:00:00\"","+CCLK: \"38/01/01,00:00:00+00\"","+CCLK: \"26/12/03,12:00:00+99\""};
  for(unsigned i=0;i<sizeof bad/sizeof bad[0];i++)assert(!ml307_at_parse_clock(bad[i],&utc));

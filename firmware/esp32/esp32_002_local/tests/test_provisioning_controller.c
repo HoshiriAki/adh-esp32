@@ -271,4 +271,18 @@ static void test_preverify(void) {
     reset();enter();probe_result.auth=PROVISION_CHECK_FAIL;c=candidate();
     candidate_run(&c,false);assert(!commits&&!strcmp(setup.state,"failed"));
 }
-int main(void) { test_preverify();test_fixed_ap_key_windows();test_firstauto();test_callback();test_validation();test_receipt_and_commit();test_leave_and_failures();test_additional_boundaries();test_lease_security();clean();puts("PASS real provisioning controller: auto/callback/secrets/quiesce/6-layer/epoch/deadline/receipt/CAS/reboot/cleanup");puts("PASS startup revision binding + lease held through restore/getter-CAS attacks/HTTP resume; success+uncertain retain lease; rescan deadline never reopens AP");return 0; }
+int main(void) {
+#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY
+    reset();snapshot.wifi_state=CONFIG_WIFI_ABSENT;
+    owner_running=true;if(!setjmp(escape))owner(NULL);owner_running=false;
+    assert(!setup.active&&!paused&&!held&&!portal_starts);
+    wifi_provisioning_activate();physical_press(NULL);assert(setup.commands->full);
+    owner_running=true;if(!setjmp(escape))owner(NULL);owner_running=false;
+    assert(setup.active&&paused&&held&&portal_starts==1);
+    reset();snapshot.wifi_state=CONFIG_WIFI_ABSENT;snapshot.values.access_key[0]=0;
+    owner_running=true;if(!setjmp(escape))owner(NULL);owner_running=false;
+    assert(setup.active&&portal_starts==1);
+    clean();puts("PASS field offline boot, missing enrollment and manual maintenance");
+    return 0;
+#endif
+    test_preverify();test_fixed_ap_key_windows();test_firstauto();test_callback();test_validation();test_receipt_and_commit();test_leave_and_failures();test_additional_boundaries();test_lease_security();clean();puts("PASS real provisioning controller: auto/callback/secrets/quiesce/6-layer/epoch/deadline/receipt/CAS/reboot/cleanup");puts("PASS startup revision binding + lease held through restore/getter-CAS attacks/HTTP resume; success+uncertain retain lease; rescan deadline never reopens AP");return 0; }
