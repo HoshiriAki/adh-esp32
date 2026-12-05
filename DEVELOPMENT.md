@@ -5,6 +5,7 @@
 **后续固件、SDK、配置页面和相关测试开发统一从 `esp32-integrated-development` 开展。**
 
 - [新开发分支](https://github.com/HoshiriAki/adh-esp32/tree/esp32-integrated-development)
+- **[R0 完整工程 WorkPackage / 下一 Agent 接手入口](firmware/esp32/esp32_002_local/docs/R0_WORKPACKAGE.md)**
 - [R0：PR #23 现场固件业务基线与回归资格](firmware/esp32/esp32_002_local/docs/FIELD_BASELINE_R0.md)
 - [R0 本地执行任务：Host 回归与现场 profile 构建](firmware/esp32/esp32_002_local/docs/R0_LOCAL_EXECUTION_TASK.md)
 - [ADH Full-Duplex-Only 通信架构约束](firmware/esp32/esp32_002_local/docs/ADH_FULL_DUPLEX_COMMUNICATION_CONTRACT.md)
@@ -40,8 +41,9 @@
 
 - 精确 PR #23 head 和现场镜像归档已导入。
 - 全双工唯一通信架构约束已保留。
-- 25 项 Host runner、现场 IDF build 和完整硬件回归尚未在本轮重新执行。
-- 当前状态：`SOURCE_IMPORTED / REGRESSION_NOT_RUN`，完整资格仍为 BLOCKED。
+- 精确 `62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921` 已于2026-12-06实际执行25项Host：20 PASS / 5 FAIL；IDF v5.5.6黄浦现场profile构建、镜像校验、前后完整性PASS；硬件NOT_RUN。
+- [完整工程包](firmware/esp32/esp32_002_local/docs/R0_WORKPACKAGE.md)已建立架构、契约、实现/配置映射、证据索引及迁移交接。文档提交不冒充该新SHA重跑的资格；原始日志/新构建产物目前Owner本地，公开索引如实记录可用性缺口。
+- 当前状态：`DOCUMENTED / HOST_REGRESSION_FAIL / FIELD_BUILD_PASS / HARDWARE_NOT_RUN`，Owner验收PENDING，完整R0仍为BLOCKED。
 
 R0 目标是建立可重复的现场业务回归基线。R0 完成前不开始改变业务执行语义；R1 模块化、R2 自主身份与首次注册、R3 WSS 全双工、R4 OTA/Recovery、R5 整机资格依次推进。
 

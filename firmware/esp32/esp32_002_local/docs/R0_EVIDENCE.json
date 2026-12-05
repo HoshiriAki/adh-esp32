@@ -1,0 +1,663 @@
+{
+  "schema": "adh.r0.evidence-index.v1",
+  "command_representation": "NORMALIZED_TEMPLATE: python executable and external run/temp paths use portable variables; exact expanded argv are retained in owner-local raw logs, not claimed byte-for-byte here",
+  "package_id": "ADH-R0-20261206",
+  "repository": "HoshiriAki/adh-esp32",
+  "branch": "esp32-integrated-development",
+  "execution_subject": {
+    "commit": "62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921",
+    "tree": "c1dfe4008c75f3e4aa9cdd8a1ab02fb250c91d08941d87016655bcb5791fa81f",
+    "pr23_source_commit": "d8702c84f9bea24498f418735869d737e5cb89770b50b7e244e157cefa54affc",
+    "tracked_files_matched_before_after": 358
+  },
+  "delivery_binding": {
+    "revision": "Git commit containing this index; exact delivery SHA and remote readback are recorded in PR23 receipt",
+    "runtime_retested_at_documentation_commit": false,
+    "owner_acceptance": "PENDING"
+  },
+  "producer": "Local engineering agent, Windows11/Ubuntu24.04 WSL2",
+  "verification": "Agent report plus local raw digest/zip CRC/source hash recheck; NOT independent release audit",
+  "environment": {
+    "linux": "WSL2 6.6.87.2 x86_64, glibc2.39",
+    "host_python": "3.12.3 existing IDF virtualenv",
+    "gcc": "13.3.0",
+    "openssl": "3.0.13",
+    "cryptography": "44.0.3",
+    "idf": "ESP-IDF v5.5.6",
+    "xtensa_gcc": "14.2.0 esp-14.2.0_20260121",
+    "cmake": "3.30.2",
+    "ninja": "1.13.2.git.kitware.jobserver-pipe-1",
+    "sanitizers": "CFLAGS and CONFIG_STORE_SANITIZERS unset; original built-in ASan/UBSan tests retained; full sanitized matrix and TSan NOT_RUN"
+  },
+  "host": {
+    "started_utc": "2026-12-05T22:16:49.675877+00:00",
+    "finished_utc": "2026-12-05T22:18:00.766236+00:00",
+    "exit_code": 1,
+    "expected_commands": 25,
+    "actual_commands": 25,
+    "passed": 20,
+    "failed": 5,
+    "not_run_top_level": 0,
+    "per_command_exit_method": "Original runner final FAILED list; absent=0 only once all25 markers and terminal HOST RESULT observed",
+    "commands": [
+      {
+        "id": "HOST-01",
+        "subject": "tests/run.sh",
+        "purpose": "E100帧/40坐标向量/身份/ACK与HTTP安全策略",
+        "command": "sh tests/run.sh",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-01.log",
+          "sha256": "1ca58201d29b6fc72a1a5738cd4d8712bb66bb05947f982081924ef903af156f",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          41,
+          47
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-02",
+        "subject": "tests/test_adh_runtime.sh",
+        "purpose": "真实ADH运行时最后guard及UNKNOWN不重发",
+        "command": "sh tests/test_adh_runtime.sh",
+        "expected_exit": 0,
+        "actual_exit": 1,
+        "result": "FAIL",
+        "raw_log": {
+          "name": "host-02.log",
+          "sha256": "5e76edbc55b1b9657faf750c8d158fa42e5fce49c52567a51575e7e4f14e3773",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          48,
+          57
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-03",
+        "subject": "tests/test_hx118_guard.py",
+        "purpose": "真实HX118锁/世代/ACK不确定性",
+        "command": "python tests/test_hx118_guard.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-03.log",
+          "sha256": "15219ea67f16dc4dc8f2da1711b11763c5a0ba6ccb6ee6d5279ff988aeb78e64",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          58,
+          59
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-04",
+        "subject": "tests/test_boot_sequence.py",
+        "purpose": "启动健康确认及业务激活顺序",
+        "command": "python tests/test_boot_sequence.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-04.log",
+          "sha256": "be4ac56dda33961b385808499a8628099aec5fa64cc5a80d1e7e85240f6e3555",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          60,
+          66
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-05",
+        "subject": "tests/test_erp_journal.py",
+        "purpose": "ERP持久化与执行恢复",
+        "command": "python tests/test_erp_journal.py",
+        "expected_exit": 0,
+        "actual_exit": 1,
+        "result": "FAIL",
+        "raw_log": {
+          "name": "host-05.log",
+          "sha256": "5485e4d3de5c7f0a3f9e322ea66b89b111fe4c6783debdbd6c9ce7048ccb2518",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          67,
+          90
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-06",
+        "subject": "tests/test_event_journal.sh",
+        "purpose": "独立事件队列断电/错误/容量",
+        "command": "sh tests/test_event_journal.sh",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-06.log",
+          "sha256": "4c2b47cfc0c9662722be9082ee73bd4353a3e3a6d162ff1b4eb07dfcfef6ab44",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          91,
+          100
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-07",
+        "subject": "tests/test_config_store.py",
+        "purpose": "配置存储/迁移/补丁/校验",
+        "command": "python tests/test_config_store.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-07.log",
+          "sha256": "2b5c70e5685bd772b79f1c5b68f6a41d0cb62fae1ff3cef2e8194488ec903e42",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          101,
+          136
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-08",
+        "subject": "tests/test_server_config_contract.py",
+        "purpose": "服务器配置契约",
+        "command": "python tests/test_server_config_contract.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-08.log",
+          "sha256": "d0210179070b7895da2d3656514fa7a6e098ef44d02ad8d4c63908dfd391d18f",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          137,
+          139
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-09",
+        "subject": "tests/test_network_session.sh",
+        "purpose": "网络候选/会话世代失效",
+        "command": "sh tests/test_network_session.sh",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-09.log",
+          "sha256": "d415da48fca9a20f8c94885e415978642b4df84afb8c6bf58dd89e65d72a23e1",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          140,
+          148
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-10",
+        "subject": "tests/test_ml307.py",
+        "purpose": "ML307 AT/socket/TLS与时钟",
+        "command": "python tests/test_ml307.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-10.log",
+          "sha256": "0ba2da77e61f4475f6c3de931a060d9e28d97e84ff66804bf783703b24b47068",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          149,
+          257
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-11",
+        "subject": "tests/test_ota_isp.py",
+        "purpose": "OTA签名/镜像/ISP边界",
+        "command": "python tests/test_ota_isp.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-11.log",
+          "sha256": "9fbac58e59824b51cd86ede4d7963d57f507fab658c085395d78d5bd2809c753",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          258,
+          268
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-12",
+        "subject": "tests/test_runtime_random.py",
+        "purpose": "随机标识/DRBG fail-closed",
+        "command": "python tests/test_runtime_random.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-12.log",
+          "sha256": "9e3cfb1af884218bf0f97a591f9834e1e4e3bbcb0de6fa5fee9cd1e95587491a",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          269,
+          277
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-13",
+        "subject": "tests/test_provision_ap_key.py",
+        "purpose": "配网AP密钥生成",
+        "command": "python tests/test_provision_ap_key.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-13.log",
+          "sha256": "26ed06ec9e3ff7564e16042091f8d23cecd676b961e5a8a081eea001dda29222",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          278,
+          281
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-14",
+        "subject": "tests/test_mock_device_server.py",
+        "purpose": "loopback模拟服务器协议",
+        "command": "python tests/test_mock_device_server.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-14.log",
+          "sha256": "6efdf2d307c38166d0bcbf297ba42f08144c10c6c362a2af2397a93959adff0d",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          282,
+          297
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-15",
+        "subject": "tests/test_mutations.py",
+        "purpose": "安全mutation探测能力",
+        "command": "python tests/test_mutations.py",
+        "expected_exit": 0,
+        "actual_exit": 1,
+        "result": "FAIL",
+        "raw_log": {
+          "name": "host-15.log",
+          "sha256": "215236854bd3512df84e1886efecd7d2917b95c3c0d82331997bec103e01ff0a",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          298,
+          309
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-16",
+        "subject": "tests/test_provision_button.py",
+        "purpose": "配网物理按键",
+        "command": "python tests/test_provision_button.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-16.log",
+          "sha256": "fbc8663fe65458dbec7e82cf8d4803e95a1e90f06b8d3ca992e5354ad38194e0",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          310,
+          316
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-17",
+        "subject": "tests/test_provision_wifi.py",
+        "purpose": "Wi-Fi配置生命周期",
+        "command": "python tests/test_provision_wifi.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-17.log",
+          "sha256": "a3dd300778a61af255af365b869beffb1874c5bcdb2ba62ff8108d037ba78750",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          317,
+          321
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-18",
+        "subject": "tests/test_provision_portal.py",
+        "purpose": "门户接口",
+        "command": "python tests/test_provision_portal.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-18.log",
+          "sha256": "3a8b39886cbf81b4a7439b1749534d4bb74bd362dedce67de619aebbc2566202",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          322,
+          336
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-19",
+        "subject": "tests/test_provisioning_ui.py",
+        "purpose": "门户UI安全",
+        "command": "python tests/test_provisioning_ui.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-19.log",
+          "sha256": "cc36c8aad66454a948ff2f39aae1e5e0a76d0f01908375470256a1f25d78efc5",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          337,
+          344
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-20",
+        "subject": "tests/test_provisioning_controller.py",
+        "purpose": "配网控制器状态机",
+        "command": "python tests/test_provisioning_controller.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-20.log",
+          "sha256": "6226aba7434b4b642bce0f01d28ac24af665a1be8fd7b26c5ce08b436357dea5",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          345,
+          353
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-21",
+        "subject": "tests/test_provisioning_local_http.py",
+        "purpose": "本地HTTP认证与门禁",
+        "command": "python tests/test_provisioning_local_http.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-21.log",
+          "sha256": "753609ca914e1b30633776e6ead633e0df16f99f7385b62e3ff0bfcba525ef3e",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          354,
+          358
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-22",
+        "subject": "tests/test_ethernet_link.py",
+        "purpose": "W5500生命周期fakeSDK",
+        "command": "python tests/test_ethernet_link.py",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-22.log",
+          "sha256": "be8c9a89d3ea805465c4bb206c6878caf392445826dd3263d8c990dc5f6b382e",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          359,
+          378
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-23",
+        "subject": "tests/test_ethernet_https.py",
+        "purpose": "native HTTPS世代/连接约束",
+        "command": "python tests/test_ethernet_https.py",
+        "expected_exit": 0,
+        "actual_exit": 1,
+        "result": "FAIL",
+        "raw_log": {
+          "name": "host-23.log",
+          "sha256": "9f28a62040f4e41d0c4ac8ad732c8e933cf3e26fcbc51fd5a1d3b2bfa3412a4d",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          379,
+          392
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-24",
+        "subject": "tests/test_ethernet_session.py",
+        "purpose": "Ethernet session并发集成",
+        "command": "python tests/test_ethernet_session.py --output-dir \"$TMPDIR/adh-esp32-ethernet-session-tests\"",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "result": "PASS",
+        "raw_log": {
+          "name": "host-24.log",
+          "sha256": "4240d1971709151d02a510d3c5dbfe4154cb131721919063bda9faa7ff50945f",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          393,
+          408
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      },
+      {
+        "id": "HOST-25",
+        "subject": "tests/test_wifi_linearization.py",
+        "purpose": "Wi-Fi线性化并发集成",
+        "command": "python tests/test_wifi_linearization.py --output-dir \"$TMPDIR/adh-esp32-wifi-linearization-tests\"",
+        "expected_exit": 0,
+        "actual_exit": 1,
+        "result": "FAIL",
+        "raw_log": {
+          "name": "host-25.log",
+          "sha256": "7c3e1e076d468d94d547f2d07bac32bc89c16ec5ed6765d60e06ece563d25e7d",
+          "remote_uri": null,
+          "availability": "OWNER_LOCAL_ONLY"
+        },
+        "full_log_lines": [
+          409,
+          433
+        ],
+        "scope": "HOST_ONLY; failed compilation/linkage does not execute remaining internal cases"
+      }
+    ]
+  },
+  "field_build": {
+    "started_utc": "2026-12-05T22:15:46.163845+00:00",
+    "finished_utc": "2026-12-05T22:17:06.969299+00:00",
+    "exit_code": 0,
+    "result": "BUILD_PASS",
+    "input_sdkconfig_sha256": "280dfed0dd957652f4dac893337c847dac125854c33ebd819e6873ae2f0ac4a0",
+    "command": "python \"$IDF_PATH/tools/idf.py\" -B \"$RUN/field-build\" -D \"SDKCONFIG=$RUN/field-config/sdkconfig.huangpu\" -D \"SDKCONFIG_DEFAULTS=$APP/sdkconfig.defaults;$APP/sdkconfig.erp.defaults;$APP/sdkconfig.ota.defaults;$APP/release/huangpu-20261205/ethernet.defaults\" build",
+    "warning": "factory 0x100000 overflow 0x49bc0; no flashing authorized",
+    "artifacts": [
+      {
+        "file": "artifacts/esp32_002_local.bin",
+        "bytes": 1350592,
+        "sha256": "0b85445d3c44da7cb69acda2ad76746c6772fde94eb64aca92c1d5204a645996",
+        "remote_uri": null,
+        "availability": "OWNER_LOCAL_ONLY; NOT_A_RELEASE"
+      },
+      {
+        "file": "artifacts/esp32_002_local.elf",
+        "bytes": 12514336,
+        "sha256": "f2d153c0e1a0d942ca114650dab795effd52d894a2fef222b492271c29b4d6ef",
+        "remote_uri": null,
+        "availability": "OWNER_LOCAL_ONLY; NOT_A_RELEASE"
+      },
+      {
+        "file": "artifacts/bootloader/bootloader.bin",
+        "bytes": 20544,
+        "sha256": "aa689c3b6e7ec31fe02c5829adb5f86524a5daddecc573258fb760c2d00e9b30",
+        "remote_uri": null,
+        "availability": "OWNER_LOCAL_ONLY; NOT_A_RELEASE"
+      },
+      {
+        "file": "artifacts/partition_table/partition-table.bin",
+        "bytes": 3072,
+        "sha256": "df46353112f6b7c4b3fe26aa2212f5cf2682c775c362ad33f2fb610e9d95b6bb",
+        "remote_uri": null,
+        "availability": "OWNER_LOCAL_ONLY; NOT_A_RELEASE"
+      }
+    ]
+  },
+  "archived_field_image": {
+    "path": "release/huangpu-20261205/esp32_002_local.bin",
+    "uri": "https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/release/huangpu-20261205/esp32_002_local.bin",
+    "bytes": 1350592,
+    "sha256": "f3a1c62c766ab764c4d65dec2bf64dadd600b8bf5a3e11e9f033a35d407ba4bc",
+    "sha256_check": "PASS",
+    "meaning": "File identity only; not current running device identity"
+  },
+  "logs": {
+    "host": {
+      "name": "host.log",
+      "sha256": "6b197abfb00134ea3994a802fad8ceec40a0231aa04bd20615bf8d48110c1654",
+      "remote_uri": null,
+      "availability": "OWNER_LOCAL_ONLY"
+    },
+    "host-runner": {
+      "name": "host-runner.log",
+      "sha256": "644f8fb2623e9bdd0f44d833de355183fb1051708049351ada577577b3d23a5a",
+      "remote_uri": null,
+      "availability": "OWNER_LOCAL_ONLY"
+    },
+    "field": {
+      "name": "field.log",
+      "sha256": "111d9c00f465519ab476c746d73d5b11c8366e8c649c545f4af67d8bf6c1b826",
+      "remote_uri": null,
+      "availability": "OWNER_LOCAL_ONLY"
+    },
+    "setup": {
+      "name": "setup.log",
+      "sha256": "25a955c7f9796665491c7de3a98f2b817374b474e4e32c5db403c1203e8faaff",
+      "remote_uri": null,
+      "availability": "OWNER_LOCAL_ONLY"
+    }
+  },
+  "precheck": {
+    "result": "FAIL",
+    "actual_host_commands": 0,
+    "cause": "System Python missing cryptography before runner launch",
+    "later_environment": "Selected existing IDF Python; no dependency installation; first actual runner execution followed"
+  },
+  "deviations": [
+    "Host23 original script created unique temporary directory under its historical HTTPS_TEST_OUTPUT default, not TMPDIR; cleaned by original TemporaryDirectory, no retry/path rewrite",
+    "Mutation helper captures compiler stderr internally without printing; exact internal compiler diagnostic unavailable, no invented root cause",
+    "Raw evidence archive and newly built artifacts are owner-local, not published by this documentation commit"
+  ],
+  "archive": {
+    "name": "R0-evidence.zip",
+    "bytes": 5537342,
+    "sha256": "a5d9bfca3fffcccf8204e700c630283ab9d2369cee1fe3bf3f61560e5054f934",
+    "remote_uri": null,
+    "availability": "OWNER_LOCAL_ONLY",
+    "retention_owner": "Project Owner; retain immutable hash-addressed bundle; no public upload of unreviewed raw logs/credentials"
+  },
+  "conclusions": {
+    "ENGINEERING_DOCUMENTATION": "DOCUMENTED_PENDING_OWNER_ACCEPTANCE",
+    "ARCHITECTURE_BASELINE": "SOURCE_VERIFIED",
+    "IMPLEMENTATION_TRACEABILITY": "SOURCE_VERIFIED",
+    "CONTRACT_BASELINE": "SOURCE_VERIFIED_WITH_EXPLICIT_GAPS",
+    "HOST_REGRESSION": "FAIL",
+    "FIELD_PROFILE_BUILD": "PASS",
+    "ARTIFACT_INTEGRITY": "PASS_FOR_ARCHIVE_AND_LOCAL_BUILD_DIGESTS",
+    "HARDWARE_QUALIFICATION": "NOT_RUN",
+    "R0_DELIVERY_STATUS": "BLOCKED"
+  },
+  "missing": [
+    "All target-device qualification results",
+    "Five failed Host commands require authorized correction and exact-new-source regression",
+    "Qualified <=1MiB factory recovery artifact and safe migration package",
+    "Owner-approved remotely retrievable location for raw evidence/new build artifacts",
+    "Independent Owner acceptance and release authorization"
+  ],
+  "not_claimed": [
+    "GitHub Actions PASS",
+    "New documentation HEAD runtime qualification",
+    "WSS implemented",
+    "Autonomous enrollment implemented",
+    "Secure Boot/eFuse qualification",
+    "Current hardware/NVS/active slot readback"
+  ]
+}
