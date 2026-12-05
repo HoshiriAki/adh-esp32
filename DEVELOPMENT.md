@@ -6,6 +6,7 @@
 
 - [新开发分支](https://github.com/HoshiriAki/adh-esp32/tree/esp32-integrated-development)
 - [R0：PR #23 现场固件业务基线与回归资格](firmware/esp32/esp32_002_local/docs/FIELD_BASELINE_R0.md)
+- [R0 本地执行任务：Host 回归与现场 profile 构建](firmware/esp32/esp32_002_local/docs/R0_LOCAL_EXECUTION_TASK.md)
 - [ADH Full-Duplex-Only 通信架构约束](firmware/esp32/esp32_002_local/docs/ADH_FULL_DUPLEX_COMMUNICATION_CONTRACT.md)
 - [历史固件状态、设计与默认配置快照（基于 fd9459d）](firmware/esp32/esp32_002_local/docs/FIRMWARE_STATUS.md)
 - [固件架构](firmware/esp32/esp32_002_local/docs/ARCHITECTURE.md)
