@@ -94,4 +94,4 @@ HARDWARE_QUALIFICATION=NOT_RUN
 R0_DELIVERY_STATUS=BLOCKED
 ```
 
-本次完成的是**工程资料交付和真实结果持久化**，不是现场完整资格或发布批准。五项Host失败、硬件未验收、Recovery缺件、原始证据远端可用性和Owner验收各自独立阻塞，不能用文档齐全或build PASS抵销。下一责任/可复制交接见[迁移交接](R0_MIGRATION_HANDOFF.md)。
+本次完成的是**工程资料交付和真实结果持久化**，不是现场完整资格或发布批准。当前R0未关闭项是五项Host失败、适用硬件验收/证据可取得性及Owner验收；不能用文档齐全或build PASS抵销。Recovery缺件是明确的R4/发布缺口，阻止声称可安全迁移/发布，**不要求在R0提前实现R4**；其现状和风险须被记录、交接并由Owner按R0范围接受，不能形成R0→R4→R0的循环前置。下一责任/可复制交接见[迁移交接](R0_MIGRATION_HANDOFF.md)。

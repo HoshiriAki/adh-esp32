@@ -648,7 +648,7 @@
   "missing": [
     "All target-device qualification results",
     "Five failed Host commands require authorized correction and exact-new-source regression",
-    "Qualified <=1MiB factory recovery artifact and safe migration package",
+    "Release/R4 gap (not a demand to implement R4 during R0): qualified <=1MiB factory recovery artifact and safe migration package",
     "Owner-approved remotely retrievable location for raw evidence/new build artifacts",
     "Independent Owner acceptance and release authorization"
   ],

@@ -291,7 +291,7 @@ PR #23 的现场归档和一次单格 365 ms 记录可作为历史现场证据�
 | W5500 + ML307R 最新整机长稳 | **NOT_RUN** | 历史单项工作能力不替代本轮联合资格 |
 | 40 格全量物理映射/动作 | **NOT_RUN** | 现有记录不足以证明全部 40 格均已实测 |
 | OTA 断电/Recovery 实机资格 | **NOT_RUN** | 不能以 A/B 设计或 Host 测试代替 |
-| R0 完整业务回归资格 | **BLOCKED** | 五项Host失败待获准修复并重验；硬件/Recovery/证据可取得性/Owner验收未关闭，不能用build PASS抵销 |
+| R0 完整业务回归资格 | **BLOCKED** | 五项Host失败待获准修复重验；适用硬件/证据可取得性/Owner验收未关闭。Recovery缺件记R4/发布gap，不要求R0提前实现未来功能 |
 
 PR #23 当前没有可核实的 GitHub Actions workflow run 记录。本轮未触发 Actions，也未连接硬件、烧录、操作 COM/eFuse、部署或执行真实开柜动作。
 

@@ -13,7 +13,7 @@
 | 当前授权 | 仅Owner本次任务中的读取、本地授权验证、文档、指定分支docs-only提交及PR23回执；不是R1–R5生产改造授权 |
 | 写权协调 | 本轮所有写入限文档；下一执行者重读远端和工作区、协调不并发覆盖。仓库未实现Agent租约/机器fencing，不能假装交接文本已强制撤销其他写者 |
 | in-flight effects | 本次工程任务无设备/真实ERP副作用。未查询现场设备，不推断现场operation队列、NVS、运行槽或机械状态为空/确定 |
-| 当前阻塞 | Host五项FAIL；硬件NOT_RUN；小型factory Recovery/安全迁移bundle缺失；原始证据仅Owner本地；Owner验收未完成 |
+| 当前阻塞 | R0：Host五项FAIL、适用硬件NOT_RUN、原始证据仅Owner本地、Owner验收未完成。R4/发布另有小型factory Recovery/安全迁移bundle缺失；R0仅记录交接此gap，不提前实现它 |
 
 可以立即继续的是读取、独立审查、验证摘要和提出有界修复方案。不得把本文件当作默认同意修改生产代码、放宽警告、伪造PASS、开柜、擦写或发布的授权。
 
