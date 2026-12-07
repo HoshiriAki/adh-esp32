@@ -1,0 +1,354 @@
+{
+  "schema": "adh.r1.evidence-supplement.v1",
+  "workpackage_id": "ADH-R1-20261207",
+  "repository": "HoshiriAki/adh-esp32",
+  "branch": "esp32-integrated-development",
+  "r1_delivery_base": "17a14e36d74f6416e1601638069aac66e2bba370f4ff418ceb104efeeae0d44e",
+  "execution_subject": {
+    "commit": "e170667b5cfe4b57e9d821466b7f7caada6c4249a0bd6c67745357635f9411c2",
+    "tree": "9bcda728305f3345d5ae33badd9eccdd5a898c442f565ddf6d199bef880a6db5"
+  },
+  "changes_since_delivery": [
+    "firmware/esp32/esp32_002_local/tests/test_r1_sdk_cell.c",
+    "firmware/esp32/esp32_002_local/tests/test_r1_sdk_cell.py",
+    "sdk/server/test/r1-cell-e2e.mjs"
+  ],
+  "runtime_and_build_inputs_changed": false,
+  "runs": [
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "cell-sdk-build-3b53b1b851234f52aa32a80c086ac351",
+      "test_id": "cell-sdk-build",
+      "executor": "local engineering workbench",
+      "profile": "host-isolated-linux-cell-sdk",
+      "started_utc": "2026-12-07T16:15:54.725514+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "abf8bd37d909eb393eb9141e3911de045971921649c58aa7aecaab68712d6735",
+      "tree": "456fd4aaa018e2a4162429b331d40d1782d91659f762baf8cf58f9d2bea906cd",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1310,
+        "sha256": "207eb8ec6bfda39f79275050ba6a8b13477bea81df3570463d036c2bd576329d"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 120,
+          "sha256": "a995ae6cc90fc23294c1ef5646f16e0ff15c92bc4761bf95fa930ab72d74e1cf"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:15:59.430317+00:00",
+      "argv_template": [
+        "node",
+        "$PNPM_10_33_4",
+        "build"
+      ],
+      "record_file": {
+        "path": "r1-cell-e2e-IPGgYxmf/cell-sdk-build-3b53b1b851234f52aa32a80c086ac351/run.json",
+        "size_bytes": 1525,
+        "sha256": "768e1fb02e013af0a47be5369200a4110715d60db9b79a1913068d55b978f027"
+      }
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "cell-sdk-e2e-a02258ebeb66445683af4546175bc6b7",
+      "test_id": "cell-sdk-e2e",
+      "executor": "local engineering workbench",
+      "profile": "host-isolated-linux-cell-sdk",
+      "started_utc": "2026-12-07T16:15:59.525041+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 1,
+      "result": "FAIL",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "abf8bd37d909eb393eb9141e3911de045971921649c58aa7aecaab68712d6735",
+      "tree": "456fd4aaa018e2a4162429b331d40d1782d91659f762baf8cf58f9d2bea906cd",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1310,
+        "sha256": "207eb8ec6bfda39f79275050ba6a8b13477bea81df3570463d036c2bd576329d"
+      },
+      "configuration_inputs": [],
+      "first_error": "unexpected process exit: 1",
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 1353,
+          "sha256": "995b6a9b5f80097533c189ba6d675e9bada798ee7395a28beb2428698607c6b8"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 3178,
+          "sha256": "4d9c01150282d3b86b17cafe44ed94f4b10a205777887e695ec6592ad670d32a"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:16:01.328566+00:00",
+      "argv_template": [
+        "python",
+        "tests/test_r1_sdk_cell.py"
+      ],
+      "record_file": {
+        "path": "r1-cell-e2e-IPGgYxmf/cell-sdk-e2e-a02258ebeb66445683af4546175bc6b7/run.json",
+        "size_bytes": 1362,
+        "sha256": "d984b121ecca4c607e54bbaa78c0c4e844e47a08786449600d3ad5549c3f685c"
+      }
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "cell-sdk-install-ab82e9e71b344b76bb829c6f2d12058f",
+      "test_id": "cell-sdk-install",
+      "executor": "local engineering workbench",
+      "profile": "host-isolated-linux-cell-sdk",
+      "started_utc": "2026-12-07T16:15:35.451131+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "abf8bd37d909eb393eb9141e3911de045971921649c58aa7aecaab68712d6735",
+      "tree": "456fd4aaa018e2a4162429b331d40d1782d91659f762baf8cf58f9d2bea906cd",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1310,
+        "sha256": "207eb8ec6bfda39f79275050ba6a8b13477bea81df3570463d036c2bd576329d"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 600,
+          "sha256": "ae98469472a19087aabdc8ecd274ed83d18cf295cff5b70943e3b029ac10980a"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:15:54.632427+00:00",
+      "argv_template": [
+        "node",
+        "$PNPM_10_33_4",
+        "install",
+        "--frozen-lockfile",
+        "--ignore-scripts",
+        "--prefer-offline",
+        "--store-dir",
+        "$RUN/pnpm-store"
+      ],
+      "record_file": {
+        "path": "r1-cell-e2e-IPGgYxmf/cell-sdk-install-ab82e9e71b344b76bb829c6f2d12058f/run.json",
+        "size_bytes": 1685,
+        "sha256": "a655e6753e070f450fa2e2a24e4151cfbe855b7497166bdb17f7c763aad5eded"
+      }
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "cell-sdk-build-854d322aa9634139845c08f71b630450",
+      "test_id": "cell-sdk-build",
+      "executor": "local engineering workbench",
+      "profile": "host-isolated-linux-cell-sdk",
+      "started_utc": "2026-12-07T16:18:16.696370+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "e170667b5cfe4b57e9d821466b7f7caada6c4249a0bd6c67745357635f9411c2",
+      "tree": "9bcda728305f3345d5ae33badd9eccdd5a898c442f565ddf6d199bef880a6db5",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1310,
+        "sha256": "63a0f5af1432567207359c3558eba07fc4598d4c9641d8800413d4dcb9809c78"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 120,
+          "sha256": "f3d9a65e107a344b4b0a94f5c840b58669ecd537fe132e7509102d4ddf8b0915"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:18:18.761780+00:00",
+      "argv_template": [
+        "node",
+        "$PNPM_10_33_4",
+        "build"
+      ],
+      "record_file": {
+        "path": "r1-cell-e2e-qXh4ZbiM/cell-sdk-build-854d322aa9634139845c08f71b630450/run.json",
+        "size_bytes": 1525,
+        "sha256": "efe8ab9632e8d3a45fad069a57db59cd976f9433e543a6c5695dfd1f5e4bf82d"
+      }
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "cell-sdk-e2e-779d9344ab00413a915ed026741663cd",
+      "test_id": "cell-sdk-e2e",
+      "executor": "local engineering workbench",
+      "profile": "host-isolated-linux-cell-sdk",
+      "started_utc": "2026-12-07T16:18:18.843758+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "e170667b5cfe4b57e9d821466b7f7caada6c4249a0bd6c67745357635f9411c2",
+      "tree": "9bcda728305f3345d5ae33badd9eccdd5a898c442f565ddf6d199bef880a6db5",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1310,
+        "sha256": "63a0f5af1432567207359c3558eba07fc4598d4c9641d8800413d4dcb9809c78"
+      },
+      "configuration_inputs": [],
+      "previous": {
+        "run_id": "cell-sdk-e2e-a02258ebeb66445683af4546175bc6b7",
+        "sha256": "d984b121ecca4c607e54bbaa78c0c4e844e47a08786449600d3ad5549c3f685c"
+      },
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 1653,
+          "sha256": "7b9fd04a207c7e04304a344969ea39d745cb65dd962d49204008867469936b3e"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 526,
+          "sha256": "2e577c6e1e71583a74c9ec188f78fccd95e90a73cc19ff96758a2a04539c5768"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:18:21.771515+00:00",
+      "argv_template": [
+        "python",
+        "tests/test_r1_sdk_cell.py"
+      ],
+      "record_file": {
+        "path": "r1-cell-e2e-qXh4ZbiM/cell-sdk-e2e-779d9344ab00413a915ed026741663cd/run.json",
+        "size_bytes": 1498,
+        "sha256": "beca5172a3ba5c6d1cc01e3a57c8cafd31c79f19d570558c51e1791272849d6c"
+      }
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "cell-sdk-install-d01af73ea02b4d5db16e660070c0eb5c",
+      "test_id": "cell-sdk-install",
+      "executor": "local engineering workbench",
+      "profile": "host-isolated-linux-cell-sdk",
+      "started_utc": "2026-12-07T16:17:55.354783+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "e170667b5cfe4b57e9d821466b7f7caada6c4249a0bd6c67745357635f9411c2",
+      "tree": "9bcda728305f3345d5ae33badd9eccdd5a898c442f565ddf6d199bef880a6db5",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1310,
+        "sha256": "63a0f5af1432567207359c3558eba07fc4598d4c9641d8800413d4dcb9809c78"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 600,
+          "sha256": "5f6144ea98592f002eff5ff7d9534e89eb0522736e1af498048ec5b3ae0245f9"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:18:16.607354+00:00",
+      "argv_template": [
+        "node",
+        "$PNPM_10_33_4",
+        "install",
+        "--frozen-lockfile",
+        "--ignore-scripts",
+        "--prefer-offline",
+        "--store-dir",
+        "$RUN/pnpm-store"
+      ],
+      "record_file": {
+        "path": "r1-cell-e2e-qXh4ZbiM/cell-sdk-install-d01af73ea02b4d5db16e660070c0eb5c/run.json",
+        "size_bytes": 1685,
+        "sha256": "32f1e0f03e6e1c798e69b31b2f54d8bafde9e6b8abaa62960b072d174bfd7fb8"
+      }
+    }
+  ],
+  "raw_owner_zip": {
+    "path": "ADH-R1-cell-sdk-e2e-supplement.zip",
+    "size_bytes": 19582,
+    "sha256": "af613c5ebe6b603fcfcef7a6877e9e1f99354d3173d9abc0e1e651f3709c154e"
+  },
+  "evidence_scope": "Linux localhost only; actual r1_link/r1_wire/r1_wss/ml307_tls/ml307_socket + SQLite SDK TLS server; AT/UART and cabinet are emulated or not called",
+  "first_failure": "fixture helper send clashed with POSIX libc declaration; repair changed only the test helper name",
+  "combined_loopback": "PASS",
+  "official_candidate": "BLOCKED_APPROVED_RELEASE_POLICY_NOT_PROVIDED",
+  "hardware_qualification": "DEFERRED_NOT_RUN",
+  "assembled_utc": "2026-12-07T16:19:18.879233+00:00"
+}
