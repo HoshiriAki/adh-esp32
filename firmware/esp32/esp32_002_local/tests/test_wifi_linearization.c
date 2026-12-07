@@ -182,12 +182,29 @@ esp_err_t https_post_ethernet(const char *url, const char *json, const char *aut
     return result;
 }
 esp_err_t https_post_diagnosed(const char *u,const char *j,const char *a,char *r,size_t n,int *s,https_diagnostics_t *d) {(void)d;return https_post(u,j,a,r,n,s);}
+/* Test seam only: observe the request to release the idle native connection.
+ * HOST-23 owns tests of actual HTTPS connection cleanup. */
+static unsigned idle_release_calls;
+void https_release_idle_connection(void)
+{
+    test_assert_unlocked();
+    ++idle_release_calls;
+}
+
+static esp_err_t observed_cell_post(const char *url, const char *json, const char *auth,
+                                   char *response, size_t capacity, int *status)
+{
+    test_assert_unlocked();
+    assert(idle_release_calls == cell_calls + 1); /* once, before dispatch */
+    return cell_post(url, json, auth, response, capacity, status);
+}
+
 static void ready_cell(void)
 {
     schedule=0;restore_fail=false;native_pointer=(esp_netif_t *)&native_eth;
     test_wifi_event(0); /* real LOST_IP */
     set_cell_up(true);protocol=1;lease_ms=120000;
-    network_manager_set_cell_transport(cell_post);network_manager_refresh();
+    network_manager_set_cell_transport(observed_cell_post);network_manager_refresh();
     assert(server_session_init()==ESP_OK);handshake();
     assert(network_manager_transport()==NETWORK_CELLULAR && network_manager_server_online());
     test_wifi_event(3); /* real GOT_IP */
@@ -205,7 +222,9 @@ static uint32_t ready_wifi(erp_gateway_command_t *command)
     handshake();
     assert(network_manager_transport() == NETWORK_WIFI && network_manager_server_online());
     bool present;
+    unsigned releases = idle_release_calls, cells = cell_calls;
     assert(erp_gateway_poll(command, &present) == ESP_OK && present && authorized(command));
+    assert(idle_release_calls == releases && cell_calls == cells); /* Wi-Fi stays native */
     /* Native default ownership can differ from the logical route. */
     native_pointer = (esp_netif_t *)&native_previous;
     return network_manager_generation();
@@ -242,7 +261,9 @@ static void ethernet_promotion(enum promotion_schedule mode, unsigned kind, bool
         assert(native_pointer == (esp_netif_t *)&native_eth && restores == prior_restores);
         erp_gateway_command_t new_command;
         bool present;
+        unsigned releases = idle_release_calls, cells = cell_calls;
         assert(erp_gateway_poll(&new_command, &present) == ESP_OK && present && authorized(&new_command));
+        assert(idle_release_calls == releases && cell_calls == cells); /* Ethernet stays native */
         assert(new_command.generation == candidate_epoch);
         assert(server_session_tick(false, false, false) == ESP_OK);
         assert(eth_hello == hello + 1 && eth_report == report + 1);
@@ -449,7 +470,9 @@ int main(int argc,char **argv)
     unsigned last=argc>1?first+1:3;
     for(unsigned kind=first;kind<last;++kind) {
         ready_cell();erp_gateway_command_t command;bool present;
+        unsigned releases = idle_release_calls, cells = cell_calls;
         assert(erp_gateway_poll(&command,&present)==ESP_OK && present && authorized(&command));
+        assert(idle_release_calls == releases + 1 && cell_calls == cells + 1);
         uint32_t g=network_manager_generation(),w=wifi_link_session();
         char id[65];strcpy(id,server_session_id());unsigned before=restores;
         event_kind=kind;schedule=1;
@@ -501,6 +524,8 @@ int main(int argc,char **argv)
         cellular_refresh_and_expiry();
         cellular_ack_loss();
         refresh_default_transactions();
+        assert(cell_calls > 0 && idle_release_calls == cell_calls);
+        puts("PASS idle HTTPS release seam: once before Cellular dispatch; zero for Wi-Fi/Ethernet polls");
     }
     return 0;
 }

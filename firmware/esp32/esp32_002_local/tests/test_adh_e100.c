@@ -112,8 +112,14 @@ static void test_ack_rejections(void)
     puts("ACK: truncated, corrupt, wrong address/function/register/count, and exception cases passed");
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc == 2 && strcmp(argv[1], "--mutation-crc") == 0) {
+        /* Observe the corrupt ACK being accepted, not a valid ACK being rejected. */
+        test_ack_rejections();
+        return 0;
+    }
+    assert(argc == 1);
     test_all_field_vectors();
     test_invalid_coordinates();
     test_identity();

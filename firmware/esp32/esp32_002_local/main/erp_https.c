@@ -361,7 +361,7 @@ static void close_post_connection(post_connection_t *connection)
 
 static esp_err_t post_native(const char *url, const char *json, const char *authorization,
                      char *response, size_t capacity, int *status, https_diagnostics_t *diagnostics,
-                     int selected_route, post_connection_t *connection, bool retain)
+                     network_transport_t selected_route, post_connection_t *connection, bool retain)
 {
     if (diagnostics) memset(diagnostics, 0, sizeof *diagnostics);
 #if !CONFIG_ESP_HTTP_CLIENT_ENABLE_CUSTOM_TRANSPORT
@@ -413,7 +413,7 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
         connection->hostname[name_len] = 0;
         char *hostname = connection->hostname;
 #if CONFIG_CAB_ETHERNET_W5500
-        error = native_capture((network_transport_t)selected_route, &bounded->binding);
+        error = native_capture(selected_route, &bounded->binding);
         if (error != ESP_OK) return error;
         bounded->bound = true;
         bounded->track_route = retain;

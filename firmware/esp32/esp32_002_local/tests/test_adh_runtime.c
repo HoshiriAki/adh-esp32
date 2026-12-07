@@ -129,6 +129,13 @@ BaseType_t xTaskCreate(void (*entry)(void *), const char *name, uint32_t stack,
     return fail_task_create ? pdFALSE : pdPASS;
 }
 void vTaskDelay(TickType_t ticks) { (void)ticks; assert(!"background task not scheduled by host"); }
+UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task)
+{
+    (void)task;
+    /* The fixture never schedules the identity task or measures a FreeRTOS stack. */
+    assert(!"stack watermark unavailable in the unscheduled host fixture");
+    return 0;
+}
 void led_status_post(led_status_event_t event) { (void)event; }
 /* Wi-Fi is deliberately always offline. Any restored Wi-Fi dependency is also
  * detected by the zero-call assertion at program end. */
@@ -590,10 +597,16 @@ static void test_unknown_counter_saturation(void)
 }
 #endif
 
-int main(void)
+int main(int argc, char **argv)
 {
     alarm(20); /* fail rather than hang on a broken synchronization contract */
     test_startup();
+    if (argc == 2 && strcmp(argv[1], "--mutation-unknown") == 0) {
+        /* Start with the existing lost-ACK-after-send case, before NOT_SENT cases. */
+        test_unknown_no_retry_and_cooldown();
+        return 0;
+    }
+    assert(argc == 1);
     test_guard_and_wifi_independence();
     test_transport_final_guard();
     test_fresh_identity();

@@ -47,7 +47,8 @@ def main():
         out = Path(tmp)
         for name, text in STUBS.items():
             (out / name).write_text(text, encoding="utf-8")
-        (out / "worker_execute.h").write_text(logic, encoding="utf-8")
+        # The extracted span excludes the worker's standard-library includes.
+        (out / "worker_execute.h").write_text("#include <time.h>\n" + logic, encoding="utf-8")
         exe = out / ("test.exe" if os.name == "nt" else "test")
         subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                         "-I", str(out), "-I", str(ROOT / "main"),
