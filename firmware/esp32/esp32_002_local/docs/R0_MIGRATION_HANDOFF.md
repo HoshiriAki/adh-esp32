@@ -1,6 +1,6 @@
 # R0 兼容、恢复与工程交接
 
-> WorkPackage：ADH-R0-20261206。实现/实测冻结于`62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921`，Tree `c1dfe4008c75f3e4aa9cdd8a1ab02fb250c91d08941d87016655bcb5791fa81f`。入口[工程交付](R0_WORKPACKAGE.md)，实际结果/原包hash以[证据索引](R0_EVIDENCE.json)为准。本文是计划和受限交接，不是执行迁移、修改生产链路或实机操作许可。
+> **G0.1 Host Regression = PASS；R0 仍 BLOCKED，R1 未获授权。** 2026-12-06 的 `62c86ac`（20/25）见[历史索引](R0_EVIDENCE.json)；2026-12-07 的 `28c0726`（25/25，Mutation 5/5，负控及黄浦现场构建 PASS）见 [G0.1 机器索引](G0_1_HOST_REGRESSION_EVIDENCE.json)。[R0 工程包](R0_WORKPACKAGE.md)统一精确源码/Tree 与当前资格。本次只同步文档，未运行 Host、Mutation 或 Build；不授予迁移、修改生产链路或实机操作权限。
 
 ## 1. 当前就绪性、责任与执行权限
 
@@ -10,12 +10,12 @@
 | 文档复核 | 架构/契约并行核源码，集成者检查diff、链接、引用、脱敏、证据hash和远端回读；不冒称独立安全审计 |
 | Receiver | 下一工程Agent：先接受精确范围及取得证据，再开始新授权任务；无接收回执不声称已转交责任 |
 | Owner | HoshiriAki项目Owner：接受/拒绝本包范围、批准后续修复及硬件/迁移/发布权限；当前验收PENDING |
-| 当前授权 | 仅Owner本次任务中的读取、本地授权验证、文档、指定分支docs-only提交及PR23回执；不是R1–R5生产改造授权 |
-| 写权协调 | 本轮所有写入限文档；下一执行者重读远端和工作区、协调不并发覆盖。仓库未实现Agent租约/机器fencing，不能假装交接文本已强制撤销其他写者 |
-| in-flight effects | 本次工程任务无设备/真实ERP副作用。未查询现场设备，不推断现场operation队列、NVS、运行槽或机械状态为空/确定 |
-| 当前阻塞 | R0：Host五项FAIL、适用硬件NOT_RUN、原始证据仅Owner本地、Owner验收未完成。R4/发布另有小型factory Recovery/安全迁移bundle缺失；R0仅记录交接此gap，不提前实现它 |
+| 当前授权 | 仅本次证据只读核验、指定五份文档同步及向集成分支追加 docs-only 提交；无需且不重新执行 G0.1，不修改 PR23 来源、Head、Base 或状态 |
+| 写权协调 | 本轮所有写入限文档；下一执行者重读远端和工作区，协调不并发覆盖。仓库未实现 Agent 租约/机器 fencing，交接文本不能强制撤销其他写者 |
+| in-flight effects | 本轮无设备/真实 ERP 副作用。未查询现场设备，不推断现场 operation 队列、NVS、运行槽或机械状态为空/确定 |
+| 当前阻塞 | G0.1 Host Regression = PASS。R0 等待 G0.2 硬件资格（NOT_RUN）、G0.3 证据保管/独立取得、G0.4 Owner 正式验收，后三者均 PENDING。小型 factory Recovery/安全迁移包另属 R4/发布缺口，不要求 R0 提前实现 |
 
-可以立即继续的是读取、独立审查、验证摘要和提出有界修复方案。不得把本文件当作默认同意修改生产代码、放宽警告、伪造PASS、开柜、擦写或发布的授权。
+可以立即继续的是只读审查、核验证据摘要、准备下一工作包及其授权申请。不得把本文件当成重跑 G0.1、修改生产代码、开柜、擦写或发布的许可。
 
 ## 2. 兼容性与恢复基线
 
@@ -48,7 +48,7 @@
 
 | 阶段/前提 | 设计与实现交付 | 测试/构建/证据 | 资格与结束报告 |
 |---|---|---|---|
-| R0当前 | 现场、架构、接口、实现/配置映射、gap、兼容/恢复、权限/责任文档；不改业务链路 | 已有62精确25项20/5、IDF556 build PASS、archive/hash与完整性；补缺口不得篡改旧证据 | 本包BLOCKED；Owner接受文档不等于现场资格PASS |
+| R0 当前 | 现场、架构、接口、实现/配置映射、gap、兼容/恢复、权限/责任文档；不改业务链路 | 历史 `62c86ac` 20/25；最新 [G0.1](G0_1_HOST_REGRESSION_REPAIR.md) 精确 `28c0726` 上 Host 25/25、Mutation 5/5、负控及 IDF v5.5.6 build PASS；完整保留旧证据 | 整体 BLOCKED：G0.2/G0.3/G0.4 待完成；软件资格不等于实机资格或 Owner 接受 |
 | R1，仅R0闭合后另授权 | C模块/接口/状态owner/依赖/锁顺序/任务启动退出设计，最小行为保持重组 | 真实模块单测/消费者编译/并发故障/负例、完整Host及现场profile，新SHA/Tree/源码与制品hash | 行为无回归、资源/生命周期明确；报告哪些职责已迁移/旧入口何时退役 |
 | R2，R1交付后 | 设备实例生成/enrollment/key所有权与生命周期、旧NVS迁移、配置入口和服务端接口 | 首次/重试/轮换/撤销/未注册/断电负例，兼容旧配置，构建与独立密钥证据（不提交私钥） | Owner批准身份/信任策略，服务器/设备配对实测；不借现有Bearer冒称自主身份完成 |
 | R3，R2交付后 | WSS协议/单owner、上下行完整生命周期、timeout/cancel/幂等/UNKNOWN/背压与旧路径退役 | 固件+server SDK+模拟服务+真实TLS/网络切换，重复/乱序/ACK丢失/断网/重启，新制品与协议版本 | 无生产poll fallback；真实承载和物理不重放验收；未完成不得删除已支持消费者 |
@@ -62,26 +62,48 @@ R0自身必要硬件验收不能因计划还有R5而被自动豁免；R5是后�
 ### 5.1 接收前检查（只读）
 
 1. 从远端指定分支和PR23读回本包版本、精确HEAD/Tree、PR状态；确认PR23 source仍为原d8702c84…且OPEN/Draft。核对本地status/diff，无他人未提交修改或未授权源漂移。
-2. 读[当前入口](R0_WORKPACKAGE.md)、[九维架构](ARCHITECTURE.md)、[通信](R0_COMMUNICATION_BASELINE.md)、[配置矩阵](R0_CONFIGURATION_MATRIX.md)、[差距](R0_IMPLEMENTATION_GAPS.md)、[验证](R0_VERIFICATION.md)及[证据JSON](R0_EVIDENCE.json)。不得将历史fd状态报告当现场现状。
-3. 对需要复核的原始证据，取得Owner保管的R0-evidence.zip并校验索引中的完整hash；当前remote_uri为null，若拿不到则记录UNAVAILABLE，不能假装已审阅。索引给出了25个对象/方法/期望/实际/exit/hash，不要求从聊天反推。
+2. 读[当前入口](R0_WORKPACKAGE.md)、[九维架构](ARCHITECTURE.md)、[通信](R0_COMMUNICATION_BASELINE.md)、[配置矩阵](R0_CONFIGURATION_MATRIX.md)、[差距](R0_IMPLEMENTATION_GAPS.md)与[验证总账](R0_VERIFICATION.md)。先分清 [62c86ac 历史索引](R0_EVIDENCE.json)及 [28c0726 最新 G0.1 索引](G0_1_HOST_REGRESSION_EVIDENCE.json)；不要把历史 fd 或 `62c86ac` 快照当当前资格。
+3. 按来源识别两个 Owner 保管的原包：历史 R0 原包和 G0.1 原包互不覆盖。两套索引列出对象、方法、预期、实际、exit 和哈希；原始内容必须由获准管道取得并核验，`remote_uri: null` 不能作为可下载链接。拿不到就记录 `UNAVAILABLE`，不得假装取得或已复核。
 4. 确认下一任务授权路径、允许操作/禁止动作、Owner/执行者/审查者与接收回执。没有Owner新任务，不把本路线当生产修改许可。
 
-### 5.2 有界待处理集合（当前只提出，不执行）
+### 5.2 Historical Pre-G0.1 Work Queue — CLOSED
 
-| 对象 | 已知失败/缺件 | 建议责任/下一授权 |
+这五项是历史修复队列，不再是待办；仍可追溯到[历史失败与 G0.1 关闭映射](R0_VERIFICATION.md#31-五项失败首错与复现入口)。
+
+| 对象 | 历史已知失败 | 当时的修复边界 |
 |---|---|---|
 | HOST-02 | 新stack API未被Host声明覆盖 | 固件/测试负责人先核真实API及stub，提出不改变业务断言的最小修复 |
 | HOST-05 | 提取worker后time声明缺失 | 测试负责人修正fixture依赖闭包，不能删除新逻辑或断言 |
 | HOST-15 | 未变异基线编译失败、内部stderr未暴露 | 测试负责人先取得真实诊断；不能视为mutation成功；输出诊断改动须真实保留 |
 | HOST-23 | enum/int sign-compare | 固件/接口负责人核类型所有权；涉及生产源码必须另有许可，禁止全局关闭-Werror |
 | HOST-25 | 新HTTPS释放接口未纳入测试链接闭包 | 网络/测试负责人核真实caller与依赖，不注入无条件成功掩盖行为 |
-| 原始证据可取得性 | 当前仅Owner本地 | 工程证据保管者选择获准、脱敏、可长期检索的独立证据存储；不塞进源码包、不借Release绕过禁令 |
-| 硬件/Recovery | 资格及关键制品缺失 | Owner另发目标板/隔离/窗口/凭据保管与不可逆操作范围；当前Agent不自行连接 |
 
-修复授权后必须对**新**Source/Tree先留失败依据、真实修复、正负例/行为覆盖、完整25 runner与现场profile构建，保存新证据（不能覆盖62原记录）；只有Owner接受且R0各门禁满足才进入R1。若唯一安全方案要更改协议/物理动作/持久化语义，应先停止提交设计决定，而非以“修测试”带入R3。
+**G0.1 完成记录（2026-12-07）：** 五项均经独立复现与专项复验；在精确 `28c0726` 上全量 Host 25/25、Mutation 5/5、负控和黄浦现场构建均 PASS。见[修复报告](G0_1_HOST_REGRESSION_REPAIR.md)及[机器证据](G0_1_HOST_REGRESSION_EVIDENCE.json)。后续获准变更仍须对其**新**源码/Tree 保存失败依据、修复、正负例、完整 25 项 runner 和现场构建，不能覆盖 `62c86ac` 原记录或借用 G0.1 PASS；涉及协议、物理动作或持久化语义须先提交设计决策，不以测试修复名义提前进入 R3。
+
+### G0.2–G0.4 当前交接
+
+以下工作包均未由本次同步启动；**G0.1 已关闭，G0.2 / G0.3 / G0.4 均 PENDING，R0 BLOCKED，R1 NOT_AUTHORIZED**。
+
+#### G0.2 — Hardware Qualification
+
+- **对象与范围：** 指定黄浦目标硬件、精确固件与当前可用能力；按 [HW-01 至 HW-17](R0_VERIFICATION.md#5-真实硬件验收矩阵)覆盖 HX118/E100 身份、10×4 坐标、实际开柜与 Modbus ACK 分别观测、UNKNOWN/掉电恢复、W5500 和 ML307R 蜂窝承载、有线到蜂窝故障切换与恢复、适用 OTA/故障恢复、长稳与持续业务。
+- **交付：** 逐项绑定设备身份、板卡/接线、镜像 SHA、实测活动槽、网络环境、步骤、预期、实际、日志/摘要和责任人；未执行标 `NOT_RUN`，区分硬件实测与软件构建。不可把历史单项记录转为新固件资格。
+- **权限/停止：** 硬件 `NOT_RUN`。Owner 另行明确板卡、隔离环境、窗口、动作风险及恢复方案前，不接柜机或真实服务器，不动 COM、Flash、NVS 或 eFuse；未确认布局/镜像/活动槽即停止相关动作。仍保留 factory 容量警告；R4 小型 Recovery 缺件是发布缺口，G0.2 不授权提前实现 R4。
+
+#### G0.3 — Evidence Custody & Independent Retrieval
+
+- **当前证据：** [G0.1 `availability`](G0_1_HOST_REGRESSION_EVIDENCE.json#L1211) 记录 Owner 本地 `G0_1_raw_evidence.zip`，5,480,201 bytes，SHA-256 `4069039ef78f9c06d5ab35ad33310b9ded009cf599a7e6338f08a42dc6cb011f`。公开仓库仅提供摘要、哈希及结构化索引，未提供原件远端 URI；历史原包亦不被该 ZIP 替代。
+- **交付：** 经 Owner 批准存放位置、访问权限、长期保管责任与脱敏边界；将原始日志、构建制品与各自 JSON 路径/大小/哈希关联。记录下一 Agent 获准取得方式、对包及成员的完整性验证、独立下载/访问验收，以及保留与撤销安排。
+- **权限/停止：** 不预设 GitHub Release 或公共远端。不得擅自上传完整 ZIP、生产凭据、NVS、密钥或敏感设备信息；如原件不适合远端共享，应记录受控保管、可执行访问程序及对 R0 验收的影响，交 Owner 裁决；不可假称可独立取得。
+
+#### G0.4 — Owner Acceptance
+
+- **前置：** G0.1 PASS；G0.2 已形成真实硬件资格结论；G0.3 已形成证据保管与可取得性结论。
+- **交付：** 供 Owner 检查现场业务兼容性、软件回归、硬件资格、证据完整性与取得方式、工程文档、剩余风险、迁移/恢复界限及 R1 进入条件。Owner 正式接受或退回，记录对象/精确版本、依据、限制与理由；若证据不足，保持 PENDING 或退回，不由 Agent 签收。
+- **后续：** 只有正式接受后才讨论 R1；需要另行授权，不能由同步文档、构建 PASS 或 R0 资格自动授予。
 
 ## 6. 返回回执及责任接收
 
 回执至少填：package_id、executor/reviewer角色、授权来源与scope、输入commit/tree、结果commit/tree、changed_paths、实际测试/构建对象/命令/exit/环境/UTC、原始证据URI/hash和可用性、9项交付判定、未覆盖/阻塞/风险、下一负责人、Owner验收状态、PR链接、远端回读结果、禁止操作是否发生。无实际执行就NOT_RUN，未知就UNKNOWN，不自行签Owner接受。
 
-工程文本不构成机器权限转移。接收者在PR/批准的工作项明确接受范围后才记录责任接收；旧执行者停止该范围写入并协调并发，保留全部历史证据。本包最终远端提交和PR23回执形成这一次docs-only交付，不改变PR23源历史，不合并、不部署、不发布、不触发Actions。
+工程文本不构成机器权限转移。接收者在PR/批准的工作项明确接受范围后才记录责任接收；旧执行者停止该范围写入并协调并发，保留全部历史证据。[G0.1 原 PR23 回执](https://github.com/HoshiriAki/adh-esp32/pull/23#issuecomment-7474088814)仍是既有执行交付记录；本次同步只向目标分支追加 docs-only 提交，不新增 PR 写入，不改变 PR23 Head/Base 或状态，不合并、不部署、不发布、不触发 Actions。

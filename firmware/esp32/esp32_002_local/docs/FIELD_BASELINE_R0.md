@@ -1,11 +1,13 @@
 # R0 — PR #23 现场固件业务基线与回归资格
 
-**状态：** SOURCE_IMPORTED / HOST_REGRESSION_FAIL / FIELD_BUILD_PASS / HARDWARE_NOT_RUN / R0_BLOCKED
+**状态：** SOURCE_IMPORTED / HOST_REGRESSION_PASS / FIELD_BUILD_PASS / HARDWARE_NOT_RUN / R0_BLOCKED
 **用途：** 为 `esp32-integrated-development` 建立后续模块化、身份注册和全双工通信重构必须保持的现场业务基线。
 **基线来源：** [PR #23](https://github.com/HoshiriAki/adh-esp32/pull/23)
 **现场制品：** `release/huangpu-20261205/`
 
-> 本文区分归档、源码静态核对、Host、构建与真实柜机验收，不能相互替代。2026-12-06已在精确62c86ac源码执行Host/构建并记录§8；没有连接设备。完整现状与后续接手入口见[R0工程WorkPackage](R0_WORKPACKAGE.md)，命令/环境/退出码/hash见[验证矩阵](R0_VERIFICATION.md)及[证据索引](R0_EVIDENCE.json)。文档新提交不是新的运行时实测SHA。
+> **最新资格：** 2026-12-07 G0.1 在 `28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc` 重新执行全部 25 项 Host（25/25）、Mutation（5/5，负控 PASS）及 ESP-IDF v5.5.6 黄浦现场构建（PASS）。见 [G0.1 报告](G0_1_HOST_REGRESSION_REPAIR.md)与[机器索引](G0_1_HOST_REGRESSION_EVIDENCE.json)。这些是既有软件实测结果，不是硬件 PASS；本次归档同步未重跑 Host、Mutation 或构建。
+>
+> **历史执行：** 2026-12-06 `62c86ac` 的 20 PASS / 5 FAIL 和现场构建 PASS 原样保留，见下文 §8、[历史验证矩阵](R0_VERIFICATION.md#historical-execution--2026-12-06)及[原始证据索引](R0_EVIDENCE.json)。归档、静态核对、Host、构建、实机验收不可互相替代；新文档提交不是运行时实测 SHA。R0 当前资格与授权以 [工程 WorkPackage](R0_WORKPACKAGE.md)为入口。
 
 ## 1. 基线身份与来源
 
@@ -284,14 +286,16 @@ PR #23 的现场归档和一次单格 365 ms 记录可作为历史现场证据�
 | 全双工架构约束保留 | **PASS** | `ADH_FULL_DUPLEX_COMMUNICATION_CONTRACT.md` 仍在分支 |
 | 旧开发入口/状态报告保留 | **PASS** | `DEVELOPMENT.md`、`FIRMWARE_STATUS.md` 已恢复 |
 | PR #23 对象文件匹配记录 | **INHERITED_EVIDENCE** | 来源 PR 描述记录 28 个 main C 对象剥离调试信息后匹配；本轮未重做 |
-| PR #23业务基线在62c86ac的Host suite | **FAIL** | 2026-12-06完整25顶层命令：20 PASS / 5 FAIL，exit1，见[逐项矩阵](R0_VERIFICATION.md)；不声称在d870或文档新SHA重跑 |
-| 62c86ac黄浦现场IDF build | **PASS** | 实际ESP-IDF v5.5.6、归档sdkconfig/overlay、独立外部构建exit0；factory容量警告保留 |
-| 现场BIN/hash与前后完整性 | **PASS** | SHA匹配；358个受控文件源副本前后一致；新构建不是bit-for-bit声明 |
-| 完整工程资料 | **DOCUMENTED / OWNER_ACCEPTANCE_PENDING** | 架构/契约/实现gap/配置/证据/迁移见[工程包](R0_WORKPACKAGE.md)；原始日志仅Owner本地，可用性缺口未消除 |
+| 历史 Host：PR23 业务基线在 `62c86ac` | **历史 FAIL** | 2026-12-06 完整 25 顶层命令：20 PASS / 5 FAIL，exit 1，见[历史逐项矩阵及根因](R0_VERIFICATION.md#31-五项失败首错与复现入口)；不声称在 `d870` 或文档 SHA 重跑 |
+| 历史 Build：`62c86ac` 黄浦现场 IDF | **历史 PASS** | 2026-12-06 ESP-IDF v5.5.6、归档 sdkconfig/overlay、独立外部构建 exit 0；factory 容量警告保留 |
+| 最新 Host：G0.1 `28c0726` | **PASS** | 2026-12-07 全量 25/25、0 FAIL；原五项独立复现并专项复验，Mutation 5/5、负控 PASS；见 [G0.1 执行索引](G0_1_HOST_REGRESSION_EVIDENCE.json#L342) |
+| 最新 Build：G0.1 `28c0726` 黄浦现场 IDF | **PASS** | ESP-IDF v5.5.6、原 defaults 顺序、外部构建 exit 0；[现场构建证据](G0_1_HOST_REGRESSION_EVIDENCE.json#L827)保留 factory 告警，不是硬件资格 |
+| 历史现场 BIN/hash 与前后完整性 | **PASS** | 历史 SHA 匹配；358 个受控文件源副本前后一致；新构建不是 bit-for-bit 声明 |
+| 完整工程资料 | **DOCUMENTED / OWNER_ACCEPTANCE_PENDING** | [工程包](R0_WORKPACKAGE.md)汇总架构、契约、实现、配置和证据；G0.3 原始证据仍仅 Owner 本地 |
 | W5500 + ML307R 最新整机长稳 | **NOT_RUN** | 历史单项工作能力不替代本轮联合资格 |
 | 40 格全量物理映射/动作 | **NOT_RUN** | 现有记录不足以证明全部 40 格均已实测 |
 | OTA 断电/Recovery 实机资格 | **NOT_RUN** | 不能以 A/B 设计或 Host 测试代替 |
-| R0 完整业务回归资格 | **BLOCKED** | 五项Host失败待获准修复重验；适用硬件/证据可取得性/Owner验收未关闭。Recovery缺件记R4/发布gap，不要求R0提前实现未来功能 |
+| R0 完整业务回归资格 | **BLOCKED** | G0.1 已关闭；G0.2 硬件资格、G0.3 证据保管与取得、G0.4 Owner 正式验收均 PENDING。[交接](R0_MIGRATION_HANDOFF.md#g02g04-当前交接)列出边界；Recovery 缺件属 R4/发布，不要求在 R0 提前实现，R1 未获授权 |
 
 PR #23 当前没有可核实的 GitHub Actions workflow run 记录。本轮未触发 Actions，也未连接硬件、烧录、操作 COM/eFuse、部署或执行真实开柜动作。
 
@@ -301,13 +305,14 @@ PR #23 当前没有可核实的 GitHub Actions workflow run 记录。本轮未�
 
 1. 精确 PR #23 源码和现场制品完整保留。
 2. 现场构建配置可在 ESP-IDF v5.5.6 下复现。
-3. 25 项 Host runner 在精确提交上全部完成；每项记录命令、退出码和日志。
+3. 25 项 Host runner 在精确提交上全部通过；每项记录命令、退出码和日志。当前满足软件部分的是 [G0.1 `28c0726` 机器证据](G0_1_HOST_REGRESSION_EVIDENCE.json)，包括五项专项、完整 25/25、Mutation 与现场构建；不覆盖 `62c86ac` 的历史记录。
 4. ADH/HX118/E100、ERP 持久化回执、网络路由和 ML307R 的回归结果分别记录。
-5. 目标硬件矩阵中所有宣称 PASS 的项目都有实机证据。
+5. G0.2 形成 [HW-01 至 HW-17](R0_VERIFICATION.md#5-真实硬件验收矩阵)的真实硬件资格结论；宣称 PASS 的项目有目标设备实测证据。
 6. 对未执行项目明确保留 `NOT_RUN`，不得用模拟测试或旧提交结果填补。
-7. 记录精确最终 commit、tree、构建产物和证据哈希。
+7. G0.3 记录精确 commit、Tree、构建产物和证据哈希，并形成经授权的保管、访问和独立可取得性结论。
+8. G0.4 由 Owner 在 G0.1、G0.2 和 G0.3 证据齐备后正式接受或退回；Agent 不代签。
 
-R0 只证明现场业务基线已被可重复地描述和验证，不授权改动生产通信协议或部署新固件。
+R0 仍 `BLOCKED`。即使将来通过，也不自动授权改动生产通信协议或部署新固件；只有 G0.4 正式接受后才讨论另行授权的 R1。
 
 ## 10. 后续阶段边界
 

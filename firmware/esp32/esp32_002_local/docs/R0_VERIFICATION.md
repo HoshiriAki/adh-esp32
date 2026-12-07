@@ -1,6 +1,8 @@
 # R0 测试、构建与资格矩阵
 
-> 执行对象：`62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921`，Tree `c1dfe4008c75f3e4aa9cdd8a1ab02fb250c91d08941d87016655bcb5791fa81f`。这是2026-12-06 06:15–06:18 +08已经真实执行的同源证据，本次文档交付核验并持久化其摘要；**没有把文档新提交冒充另一次实测**。原始方法见[原任务](R0_LOCAL_EXECUTION_TASK.md)，机器索引以[R0_EVIDENCE.json](R0_EVIDENCE.json)为准。
+> **当前资格：** [Latest Qualification](#latest-qualification--2026-12-07)记录 G0.1 在 `28c0726` 上的 Host 25/25、Mutation 5/5、负控 PASS 和黄浦构建 PASS。硬件仍 `NOT_RUN`、Owner 验收 `PENDING`、R0 整体 `BLOCKED`。本次文档同步不重跑 Host、Mutation 或构建，也不开启 R1。
+>
+> **历史证据：** [Historical Execution](#historical-execution--2026-12-06)保留 `62c86ac` 当日 20 PASS / 5 FAIL 的逐项事实与诊断。两套记录各有独立的机器索引；文档提交不是任一运行时实测 SHA。
 
 ## 1. 资格层级和证据范围
 
@@ -12,9 +14,30 @@
 | HARDWARE_PASS | 具体板/接线/用例实际测量 | 全矩阵或其他板/其他SHA |
 | FIELD_QUALIFIED | 经Owner接受的精确镜像/环境整套资格 | 自动授权Release/部署 |
 
-记录生产者为本地工程Agent，证据复核为同一执行环境的哈希/源码核验及文档交叉审查；没有独立第三方审核或Owner签收。Owner接受、发布、部署均PENDING/禁止。Host20PASS5FAIL，总exit1；硬件NOT_RUN，因此R0 BLOCKED。
+执行证据由本地工程 Agent 产出，哈希、源码及文档核验不等于独立第三方审核或 Owner 签收。当前软件资格仅绑定 G0.1 实测源码；硬件 `NOT_RUN`，Owner 接受 `PENDING`，R0 `BLOCKED`，发布与部署未授权。
 
-## 2. 执行输入、环境与预期集合
+## Latest Qualification — 2026-12-07
+
+**ADH-G0-1-20261207** 的实际执行对象是 `28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc`，Tree `33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a`。交付 HEAD `db74c59af705a265446be5ee6ac378bdfdb6e3be416796e2c84e163f4a7f6e44` 及本次档案同步提交均只承载证据或文档，不是新的运行时执行对象。
+
+[原修复报告](G0_1_HOST_REGRESSION_REPAIR.md)记录独立复现、根因及修复。下表只是[原机器证据](G0_1_HOST_REGRESSION_EVIDENCE.json)的导航和摘要，不另建日志、退出码或执行清单；如需逐项核验，以所链接字段为准。
+
+| 证据字段 | 本轮采用的最新资格摘要 |
+|---|---|
+| [`host_full`](G0_1_HOST_REGRESSION_EVIDENCE.json#L342) | 完整 25 项重新执行；预期 25、实际 25、25 PASS / 0 FAIL |
+| [`targeted_retest`](G0_1_HOST_REGRESSION_EVIDENCE.json#L218) | 五项原失败均有独立专项复验，全部 PASS |
+| [`mutation`](G0_1_HOST_REGRESSION_EVIDENCE.json#L751) / [`mutation.negative_controls`](G0_1_HOST_REGRESSION_EVIDENCE.json#L802) | 两个未变异基线通过；对应断言检出 5/5；编译失败与无关 abort 两类负控 PASS |
+| [`field_build`](G0_1_HOST_REGRESSION_EVIDENCE.json#L827) | ESP-IDF v5.5.6 黄浦现场 profile PASS；保留 factory 超限警告，构建不授予刷写许可 |
+| [`availability`](G0_1_HOST_REGRESSION_EVIDENCE.json#L1211) | GitHub 可读结构化索引与哈希；原始日志/新制品仅 Owner 本地，`remote_uri: null` |
+| [`status`](G0_1_HOST_REGRESSION_EVIDENCE.json#L1221) | G0.1 Host PASS；Hardware NOT_RUN；Owner PENDING；R0 BLOCKED |
+
+G0.2 硬件资格、G0.3 证据保管/独立取得与 G0.4 Owner 正式验收均 `PENDING`，见[交接边界](R0_MIGRATION_HANDOFF.md#g02g04-当前交接)。R1 未获授权。
+
+## Historical Execution — 2026-12-06
+
+历史执行对象：`62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921`，Tree `c1dfe4008c75f3e4aa9cdd8a1ab02fb250c91d08941d87016655bcb5791fa81f`。当日 06:15–06:18 +08 的已记录执行中，Host 预期/实际均为 25 项，20 PASS / 5 FAIL，总 exit 1；现场构建 PASS。原始方法见[原任务](R0_LOCAL_EXECUTION_TASK.md)，执行明细以[原始 R0 机器索引](R0_EVIDENCE.json)为准。原历史退出码及日志范围保持不变，不代表当前资格。
+
+## 2. 历史执行输入、环境与预期集合
 
 - 源码、PR23祖先及358 tracked files在Windows与WSL独立副本逐项核验；执行前后clean，HEAD/Tree不变。输入现场归档位于[release](../release/huangpu-20261205/README.md)，sha256sum -c为OK。
 - Ubuntu24.04/WSL2、Python3.12.3(IDF已有venv)、GCC13.3.0、glibc2.39、OpenSSL3.0.13、cryptography44.0.3。IDF v5.5.6 / Xtensa GCC14.2.0 / CMake3.30.2 / Ninja1.13.2.git.kitware.jobserver-pipe-1。
@@ -23,9 +46,9 @@
 - 预期集合来自[任务](R0_LOCAL_EXECUTION_TASK.md)与[runner](../tests/run_all.py)，预先固定25顶层命令，非从成功项反推。每项输入为该精确源码/其原fixture及上列环境，预期exit0；下表目的限定覆盖范围。
 - 系统Python前置检查缺cryptography、exit1，runner为0项；保留host.log和其hash，改选**已有**IDF venv后第一次实际执行25项，没有安装依赖或重跑失败测试。
 
-## 3. 全部25项结果与方法
+## 3. 历史全部 25 项结果与方法
 
-实际入口`python tests/run_all.py`。每项对应原脚本，未改期望、stub、警告或超时。原runner顺序执行并继续累计失败，最后HOST RESULT: FAIL，5个FAILED均exit1；确认25标记和最终终态完整，才按其逻辑将未列FAILED项记exit0。逐项日志来自同一次完整日志分段，非分开重跑。
+2026-12-06 实际入口 `python tests/run_all.py`。下表只记录该次执行，每项对应当时源码的原脚本，未改期望、stub、警告或超时。原runner顺序执行并继续累计失败，最后HOST RESULT: FAIL，5个FAILED均exit1；确认25标记和最终终态完整，才按其逻辑将未列FAILED项记exit0。逐项日志来自同一次完整日志分段，非分开重跑。
 
 | ID | 对象/命令脚本 | 目的 | 预期exit | 实际exit/结果 | 原始日志定位 |
 |---|---|---|---:|---|---|
@@ -59,19 +82,23 @@
 
 ### 3.1 五项失败：首错与复现入口
 
-| ID | 实际首错/边界 | 不能得出的结论 |
-|---|---|---|
-| HOST-02 | [adh_local.c:136](../main/adh_local.c#L136) 调用uxTaskGetStackHighWaterMark，Host [task.h](../tests/adh_runtime_stubs/freertos/task.h)未声明，-Werror隐式声明 | 内部运行时断言已通过 |
-| HOST-05 | 提取worker_execute.h调用time(NULL)无声明；编译器提示time.h，见[提取器](../tests/test_erp_journal.py) | 目标固件也必然编译失败 |
-| HOST-15 | [mutation基线](../tests/test_mutations.py#L43-L45)未变异ADH编译exit1，尚未进入5个mutation循环；第29行capture_output未输出内部stderr | 编译失败是成功检测mutation；或臆造未输出的内部诊断 |
-| HOST-23 | [erp_https.c:392](../main/erp_https.c#L392) route enum与int比较，-Werror=sign-compare | sanitizer二进制已运行 |
-| HOST-25 | network_manager_post链接找不到https_release_idle_connection | Wi-Fi并发行为通过；helper默认DIRTY iteration标签也不等于Git工作区变脏 |
+下表左侧是 2026-12-06 的历史诊断，右侧是 G0.1 的关闭记录。历史执行未修复这些问题，且未借用 G0.1 的诊断来改写当时可见的输出。
 
-复现使用同环境的表中脚本/索引command；完整runner是首选，先锁源码和输出目录。当前交付不修复。HOST-23脚本HTTPS_TEST_OUTPUT默认指向历史外部目录，未遵循TMPDIR，但使用唯一TemporaryDirectory且自动清理；无覆盖旧产物，完整输出已归档本次证据。此偏离原样披露；后续新run须显式指定专用变量，不覆盖旧日志。
+| ID | 历史失败：实际首错/边界 | 当次不能得出的结论 | 当前状态 |
+|---|---|---|---|
+| HOST-02 | [历史 adh_local.c:136](https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/main/adh_local.c#L136) 调用 `uxTaskGetStackHighWaterMark`，历史 Host SDK stub 未声明，`-Werror` 隐式声明 | 内部运行时断言已通过 | [CLOSED / G0.1](G0_1_HOST_REGRESSION_REPAIR.md?plain=1#L19) |
+| HOST-05 | 提取的 `worker_execute.h` 调用 `time(NULL)` 无声明；编译器提示 `<time.h>` | 目标固件也必然编译失败 | [CLOSED / G0.1](G0_1_HOST_REGRESSION_REPAIR.md?plain=1#L20) |
+| HOST-15 | [历史 mutation 基线](https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/tests/test_mutations.py#L43-L45) 未变异 ADH 编译 exit 1，尚未进入五个 mutation 循环；第 29 行 `capture_output` 未输出内部 stderr | 编译失败是成功检出 mutation；或臆造当次未输出的内部诊断 | [CLOSED / G0.1](G0_1_HOST_REGRESSION_REPAIR.md?plain=1#L21) |
+| HOST-23 | [历史 erp_https.c:392](https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/main/erp_https.c#L392) route enum 与 `int` 比较，`-Werror=sign-compare` | sanitizer 二进制已运行 | [CLOSED / G0.1](G0_1_HOST_REGRESSION_REPAIR.md?plain=1#L22) |
+| HOST-25 | `network_manager_post` 链接找不到 `https_release_idle_connection` | Wi-Fi 并发行为通过；helper 默认 `DIRTY iteration` 标签也不等于 Git 工作区变脏 | [CLOSED / G0.1](G0_1_HOST_REGRESSION_REPAIR.md?plain=1#L23) |
 
-## 4. 构建说明与制品
+**HOST-05 是历史 Host 提取器的依赖诊断，不是生产固件编译缺陷。** 生产 worker 的标准库头未被提取进测试片段；原始现场构建和 [G0.1 精确源码的现场复建](G0_1_HOST_REGRESSION_EVIDENCE.json#L827)均通过，不应推断目标固件也缺 `<time.h>`。HOST-15 的独立根因确认另见 G0.1 修复报告，而非当次捕获缺失的 stderr。
 
-现成环境由执行端已有IDF导出脚本激活，版本实际检查为ESP-IDF v5.5.6；依赖不就绪即记BLOCKED，不能删除用例/关闭TLS或-Werror。下列为**复现模板而非本次新执行声明**；RUN须在仓库外且不存在，先确定可信IDF/Host依赖，记录版本/日志。源码副本必须精确checkout执行SHA且clean；不要在有文档WIP的共享目录运行要求clean的recorder。
+历史复现使用同环境的表中脚本/索引 command；先锁源码和输出目录。原 HOST-23 脚本的 `HTTPS_TEST_OUTPUT` 默认指向历史外部目录，未遵循 `TMPDIR`，但使用唯一 `TemporaryDirectory` 且自动清理；没有覆盖旧产物，完整输出保留于历史证据。此偏离原样披露；后续获准的新 run 须显式指定专用变量，不覆盖旧日志。
+
+### 4. 历史构建说明与制品
+
+以下构建过程、警告和产物摘要属于 2026-12-06 的 `62c86ac`；G0.1 产物另见[机器记录](G0_1_HOST_REGRESSION_EVIDENCE.json#L827)。现成环境由执行端已有IDF导出脚本激活，版本实际检查为ESP-IDF v5.5.6；依赖不就绪即记BLOCKED，不能删除用例/关闭TLS或-Werror。下列为**复现模板而非本次新执行声明**；RUN须在仓库外且不存在，先确定可信IDF/Host依赖，记录版本/日志。源码副本必须精确checkout执行SHA且clean；不要在有文档WIP的共享目录运行要求clean的recorder。
 
 ```sh
 # 在精确执行源码的app目录；RUN为新建的外部run目录，APP为当前app绝对路径。
@@ -126,6 +153,6 @@ HW-02的软件BUILD_PASS单独成立，不把整机矩阵改为HARDWARE_PASS。�
 
 ## 6. 证据保管、失效与验收
 
-完整原始日志/ZIP及本次新构建产物目前**仅Owner本地**；公开仓库持久化了可核验的来源、方法、结果、预期集合、摘要及hash，不伪造不存在的远端原始证据链接。下一执行者若需独立审计，应先取得与索引hash一致的原包，或在新授权/新输出目录重新执行并保留新结果；不得把“可重跑”写成“原始证据已远端可取”。
+历史 R0 与 G0.1 各自的完整日志、ZIP 和构建产物仍**仅 Owner 本地**；GitHub 持久化的是两份独立索引及对应来源、方法、结果、摘要和哈希。G0.3 需要确定获准保管与独立取得方式，不能把可读索引、已核对哈希或可重跑说成原始证据已远端可取；本次未上传原件。
 
-摘要/哈希不是事实真实性签名，也不是Owner验收。源码、测试、依赖、工具链或profile变化须按受影响闭包重验，新SHA不能继承旧PASS；docs-only新提交只记录未改变生产内容，不冒称该SHA已Host/构建实测。R0完整资格仍BLOCKED；路线/下一权限见[交接](R0_MIGRATION_HANDOFF.md)。
+摘要/哈希不是真实性签名或 Owner 签收。源码、测试、依赖、工具链或 profile 变化须按受影响范围重新资格验证，新 SHA 不能继承旧 PASS；本轮文档提交仅引用既有证据，Host/Mutation/Build 均 `NOT_RUN`。R0 仍 `BLOCKED`；G0.2–G0.4 的责任及权限见[交接](R0_MIGRATION_HANDOFF.md#g02g04-当前交接)，R1 未获授权。

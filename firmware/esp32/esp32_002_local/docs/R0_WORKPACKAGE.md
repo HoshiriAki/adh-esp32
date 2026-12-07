@@ -1,21 +1,38 @@
 # ADH-R0-20261206 — 现场基线工程交付 WorkPackage
 
-**状态：DOCUMENTED / OWNER_ACCEPTANCE_PENDING；R0 资格 BLOCKED。** 本包是现状、契约、实现、配置、验证、恢复和下一执行者的工程入口，不以执行日志、编译成功或单一Markdown代替完整工程交付。
+**当前状态：G0.1 Host 25/25 PASS、Mutation 5/5、现场构建 PASS；硬件 NOT_RUN、Owner 验收 PENDING、R0 整体 BLOCKED。** 本包是 R0 当前资格、契约、实现、恢复和工程交接的权威入口；软件结果不等于现场资格或发布授权。
 
 ## 1. 身份、边界和恢复入口
 
 | 项目 | 冻结值/权威 |
 |---|---|
 | Repository / 分支 | HoshiriAki/adh-esp32 / esp32-integrated-development |
-| 现场来源 | [PR #23](https://github.com/HoshiriAki/adh-esp32/pull/23)，2026-12-05黄浦；保持OPEN / Draft，不修改其head/history |
+| 现场来源 | [PR #23](https://github.com/HoshiriAki/adh-esp32/pull/23)，2026-12-05 黄浦；保持 OPEN / Draft，不修改其 Head、Base 或历史 |
 | PR23 source SHA | `d8702c84f9bea24498f418735869d737e5cb89770b50b7e244e157cefa54affc` |
-| 本包实现/实际测试基线 | `62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921` |
-| 实测Tree | `c1dfe4008c75f3e4aa9cdd8a1ab02fb250c91d08941d87016655bcb5791fa81f` |
-| 文档版本 | 以包含本文件的Git提交为准；最终docs-only SHA、Tree、推送及回读结果在PR23工程回执，避免自引用递归提交 |
-| 历史报告 | [FIRMWARE_STATUS](FIRMWARE_STATUS.md)仅是fd9459d快照；不覆盖本包或PR23实际源码 |
-| 事实裁决 | 精确源码/配置 → 对应执行证据 → 归档现场记录；目标设计单独列gap，不冒称实现 |
+| 历史 R0 实测源码 / Tree | `62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921` / `c1dfe4008c75f3e4aa9cdd8a1ab02fb250c91d08941d87016655bcb5791fa81f` |
+| G0.1 实际复验源码 / Tree | `28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc` / `33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a` |
+| 归档同步任务输入 HEAD / Tree | `db74c59af705a265446be5ee6ac378bdfdb6e3be416796e2c84e163f4a7f6e44` / `6b84e2f28aceee8c75ac11d290f47ec7494a0bffabc0aaa8cbbd6bfec7052bc8`；是 G0.1 docs-only 交付提交，不是执行对象 |
+| 归档同步版本 | 以包含本文件的 Git 提交为准；本次只同步既有结果，Host、Mutation、Build 均 `NOT_RUN` |
+| 历史报告 | [FIRMWARE_STATUS](FIRMWARE_STATUS.md)仅是 fd9459d 快照；架构、契约、配置及实现差距材料对 `62c86ac` 的测试描述亦为历史快照，不覆盖最新资格 |
+| 事实裁决 | 精确源码/配置 → 对应执行证据 → 归档现场记录；目标设计单独列 gap，不冒称实现 |
 
-新接手Agent先读本文件→[架构](ARCHITECTURE.md)→[通信/控制/存储契约](R0_COMMUNICATION_BASELINE.md)→[配置矩阵](R0_CONFIGURATION_MATRIX.md)→[实现差距](R0_IMPLEMENTATION_GAPS.md)→[测试资格](R0_VERIFICATION.md)和[证据索引](R0_EVIDENCE.json)→[迁移与交接](R0_MIGRATION_HANDOFF.md)，再按每节定位具体源码。不要从聊天记录恢复设计或从旧PASS推导新提交资格。
+新接手 Agent 从[开发入口](../../../../DEVELOPMENT.md)进入本文件，先区分下方两套资格证据及[下一工作包交接](R0_MIGRATION_HANDOFF.md#g02g04-当前交接)，再阅读[架构](ARCHITECTURE.md)、[通信/控制/存储契约](R0_COMMUNICATION_BASELINE.md)、[配置矩阵](R0_CONFIGURATION_MATRIX.md)、[实现差距](R0_IMPLEMENTATION_GAPS.md)与[验证](R0_VERIFICATION.md)。不要将历史失败当作当前阻塞，也不要从旧 PASS 推导另一个源码提交的资格。
+
+## Latest Qualification Update — ADH-G0-1-20261207
+
+| 项目 | 当前结果 |
+|---|---|
+| 原始 R0 Host（2026-12-06，`62c86ac`） | **历史 20/25**；20 PASS / 5 FAIL，exit 1，[原始机器证据](R0_EVIDENCE.json)原样保留 |
+| G0.1 Host（2026-12-07，`28c0726`） | **25/25 PASS**，0 FAIL；五项原失败独立复现后分别复验通过 |
+| Mutation | **5/5** 由对应断言检出；未变异基线通过 |
+| Negative Controls | **PASS**；编译失败和无关 abort 均未被计为检出 |
+| Field Build | **PASS**；ESP-IDF v5.5.6，黄浦现场 profile，exit 0；factory 容量警告保留 |
+| Hardware | **NOT_RUN**；G0.2 PENDING |
+| Evidence Custody | **G0.3 PENDING**；公开结构化证据与哈希可取，原包仅 Owner 本地 |
+| Owner Acceptance | **PENDING**；G0.4 尚未正式验收 |
+| R0 Overall | **BLOCKED**；R1 不获授权 |
+
+[修复报告](G0_1_HOST_REGRESSION_REPAIR.md)解释根因和变化，[G0.1 机器索引](G0_1_HOST_REGRESSION_EVIDENCE.json)是新执行事实的权威，[验证总账](R0_VERIFICATION.md)分开呈现历史和最新资格。G0.1 追加证据而不覆盖原有执行、日志、镜像身份或硬件记录。
 
 ## 2. 需求与现场边界
 
@@ -46,7 +63,7 @@
 | Contracts | [通信基线](R0_COMMUNICATION_BASELINE.md)、[配置矩阵](R0_CONFIGURATION_MATRIX.md) | 身份/接口/协议/物理控制/回执、默认与现场配置、未来WSS差距 |
 | Implementation | [实现差距映射](R0_IMPLEMENTATION_GAPS.md)及各节精确源码链接 | 当前代码事实、目标差异、兼容和技术债 |
 | Tests | [R0_VERIFICATION](R0_VERIFICATION.md)、[原执行任务](R0_LOCAL_EXECUTION_TASK.md) | 25命令逐项对象/目的/输入/预期/实际/exit及17项硬件验收 |
-| Evidence | [机器索引](R0_EVIDENCE.json) | commit/tree/UTC/环境/方法/结果/hash/缺失；原始日志独立保管 |
+| Evidence | [历史机器索引](R0_EVIDENCE.json)、[G0.1 机器索引](G0_1_HOST_REGRESSION_EVIDENCE.json) | 按执行源码区分 commit/Tree、UTC、环境、方法、逐项结果、哈希与缺口；原件独立保管 |
 | Delivery | 本文件、PR23工程回执 | 完成判定、来源、权限、未完成项、远端readback |
 | Migration | [迁移/恢复/交接](R0_MIGRATION_HANDOFF.md) | R1–R5整包路线、数据兼容、唯一写权威、恢复、停止与接收条件 |
 
@@ -61,7 +78,7 @@
 
 ## 4. 权限、责任与停止条件
 
-本包授权来源为Owner的2026-12-06 R0完整工程交付任务：可读源码/历史/归档、使用已授权本地验证、完善工程文档、在指定分支追加docs-only提交并在PR23发布回执。当前执行者为本地工程Agent；文档交叉检查不等于独立安全审计，Owner验收PENDING。
+历史 R0 交付与 G0.1 实测分别按各自工作包授权执行。本次 `ADH-G0.1-R-20261207` 仅核对证据、同步指定五份文档，并向 `esp32-integrated-development` 追加普通 docs-only 提交；不新增对 PR23 的写入，不新增测试、构建、设备或证据上传权限。文档交叉核对不是独立安全审计，Owner 验收仍 PENDING。
 
 禁止改生产源码、改测试期望制造PASS、改PR23原历史、Merge/Deploy/Release/Actions、烧录/擦除/eFuse/COM/真实柜机/生产服务器业务；不得公开凭据或内部参考。正文对未来工作的描述不签发其执行权限。
 
@@ -77,7 +94,7 @@
 | 职责是否清晰 | 现有owner与耦合如实记录，不假装已模块化 | DOCUMENTED_WITH_GAPS |
 | 协议接口是否明确 | 当前wire/API/副作用语义可定位；WSS/enrollment未实现，不虚构schema | BASELINED_WITH_GAPS |
 | 实现差距是否完整 | 本次核查范围内全部已知差距入册；不宣称不存在未知缺陷 | REGISTERED |
-| 构建测试是否真实完成 | 62c86ac完整25命令20PASS5FAIL；IDF5.5.6现场build exit0 | ACTUAL_RESULTS_RECORDED |
+| 构建测试是否真实完成 | 历史实测：`62c86ac` 25 项，20 PASS / 5 FAIL，黄浦构建 exit 0；最新资格：`28c0726` 全量 25/25、Mutation 5/5、负控及黄浦构建 PASS，见 [G0.1 报告](G0_1_HOST_REGRESSION_REPAIR.md) | HOST_REGRESSION_PASS / FIELD_BUILD_PASS |
 | 制品是否完整可追溯 | 现场归档与本地新应用/ELF摘要完整；独立factory recovery和远端原始证据仍缺 | PARTIAL / BLOCKED_FOR_RELEASE |
 | 迁移恢复是否明确 | 已记录边界、禁止项、前提与待交付物，不声称已实机演练 | PLAN_DOCUMENTED / HARDWARE_NOT_RUN |
 | 能否进入下一阶段 | 可接手阅读、复核和提出有界修复；不可在R0资格未关闭时自行进入R1–R5生产改造 | IMPLEMENTATION_HOLD |
@@ -87,11 +104,25 @@ ENGINEERING_DOCUMENTATION=DOCUMENTED_PENDING_OWNER_ACCEPTANCE
 ARCHITECTURE_BASELINE=SOURCE_VERIFIED
 IMPLEMENTATION_TRACEABILITY=SOURCE_VERIFIED
 CONTRACT_BASELINE=SOURCE_VERIFIED_WITH_EXPLICIT_GAPS
-HOST_REGRESSION=FAIL
+G0_1_HOST_REGRESSION=PASS
+HOST_REGRESSION=PASS
+HOST_TESTS=25/25
+MUTATION_DETECTION=5/5
 FIELD_PROFILE_BUILD=PASS
 ARTIFACT_INTEGRITY=PASS_FOR_ARCHIVE_AND_LOCAL_BUILD_DIGESTS
+G0_2_HARDWARE_QUALIFICATION=PENDING
+G0_3_EVIDENCE_CUSTODY=PENDING
+G0_4_OWNER_ACCEPTANCE=PENDING
 HARDWARE_QUALIFICATION=NOT_RUN
+OWNER_ACCEPTANCE=PENDING
 R0_DELIVERY_STATUS=BLOCKED
+R1_STATUS=NOT_AUTHORIZED
 ```
 
-本次完成的是**工程资料交付和真实结果持久化**，不是现场完整资格或发布批准。当前R0未关闭项是五项Host失败、适用硬件验收/证据可取得性及Owner验收；不能用文档齐全或build PASS抵销。Recovery缺件是明确的R4/发布缺口，阻止声称可安全迁移/发布，**不要求在R0提前实现R4**；其现状和风险须被记录、交接并由Owner按R0范围接受，不能形成R0→R4→R0的循环前置。下一责任/可复制交接见[迁移交接](R0_MIGRATION_HANDOFF.md)。
+**仍未关闭的 R0 项**（分包范围、产出和单独授权见[当前交接](R0_MIGRATION_HANDOFF.md#g02g04-当前交接)）：
+
+1. **G0.2 硬件资格：** 按 [HW-01 至 HW-17](R0_VERIFICATION.md#5-真实硬件验收矩阵)取得指定柜机、镜像与环境的实测结论；未授权不接设备。
+2. **G0.3 证据保管与独立取得：** 确定获准存放位置、读取权限、长期责任和下载后验证；公开仓库提供索引与哈希，不等于原件公开可取。
+3. **G0.4 Owner 正式验收：** 基于 G0.1 PASS、G0.2 真实硬件结论及 G0.3 保管/可取得性结论，由 Owner 正式接受或退回。Agent 不代签；只有正式接受后才讨论 R1，仍需另行授权。
+
+本次归档同步没有增加运行时证据，不是现场完整资格或发布批准。Factory Recovery 容量/缺件是 R4/发布缺口，禁止据此声称已可安全迁移或发布，也**不要求在 R0 提前实现 R4**；风险须如实记录、交接，由 Owner 按 R0 范围裁决，不能形成 R0→R4→R0 的循环前置。

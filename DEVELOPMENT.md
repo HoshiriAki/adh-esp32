@@ -39,13 +39,30 @@
 
 **R0 — Field Baseline Import / Regression Qualification**
 
-- 精确 PR #23 head 和现场镜像归档已导入。
-- 全双工唯一通信架构约束已保留。
-- 精确 `62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921` 已于2026-12-06实际执行25项Host：20 PASS / 5 FAIL；IDF v5.5.6黄浦现场profile构建、镜像校验、前后完整性PASS；硬件NOT_RUN。
-- [完整工程包](firmware/esp32/esp32_002_local/docs/R0_WORKPACKAGE.md)已建立架构、契约、实现/配置映射、证据索引及迁移交接。文档提交不冒充该新SHA重跑的资格；原始日志/新构建产物目前Owner本地，公开索引如实记录可用性缺口。
-- 当前状态：`DOCUMENTED / HOST_REGRESSION_FAIL / FIELD_BUILD_PASS / HARDWARE_NOT_RUN`，Owner验收PENDING，完整R0仍为BLOCKED。
+- **G0.1 软件资格已通过，R0 整体仍 BLOCKED。** 2026-12-07 在精确源码 `28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc` 重新执行全部 25 项 Host，25 PASS / 0 FAIL；Mutation 5/5、负控通过，ESP-IDF v5.5.6 黄浦现场 profile 构建通过。见 [G0.1 正式修复报告](firmware/esp32/esp32_002_local/docs/G0_1_HOST_REGRESSION_REPAIR.md)与[机器证据 JSON](firmware/esp32/esp32_002_local/docs/G0_1_HOST_REGRESSION_EVIDENCE.json)。
+- **历史实测保留：** 2026-12-06 在精确 `62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921` 的原始执行为 20 PASS / 5 FAIL（25 项），当日黄浦构建、镜像校验及工作区完整性检查通过；新资格没有覆盖这份[历史证据](firmware/esp32/esp32_002_local/docs/R0_VERIFICATION.md#historical-execution--2026-12-06)。
+- [R0 工程包](firmware/esp32/esp32_002_local/docs/R0_WORKPACKAGE.md)是现态权威入口；架构、契约、配置及实现差距材料中的 `62c86ac` 结果是该次执行的快照。G0.1 的交付 HEAD `db74c59af705a265446be5ee6ac378bdfdb6e3be416796e2c84e163f4a7f6e44` 与本次 docs-only 同步均不是运行时复验源码；此次 Host、Mutation、构建均 `NOT_RUN`。原始日志/制品仍由 Owner 本地保管。
 
-R0 目标是建立可重复的现场业务回归基线。R0 完成前不开始改变业务执行语义；R1 模块化、R2 自主身份与首次注册、R3 WSS 全双工、R4 OTA/Recovery、R5 整机资格依次推进。
+```ini
+G0_1_HOST_REGRESSION=PASS
+HOST_REGRESSION=PASS
+HOST_TESTS=25/25
+HOST_TESTS_EXPECTED=25
+HOST_TESTS_ACTUAL=25
+HOST_TESTS_PASS=25
+HOST_TESTS_FAIL=0
+MUTATION_DETECTION=5/5
+FIELD_PROFILE_BUILD=PASS
+G0_2_HARDWARE_QUALIFICATION=PENDING
+G0_3_EVIDENCE_CUSTODY=PENDING
+G0_4_OWNER_ACCEPTANCE=PENDING
+HARDWARE_QUALIFICATION=NOT_RUN
+OWNER_ACCEPTANCE=PENDING
+R0_DELIVERY_STATUS=BLOCKED
+R1_STATUS=NOT_AUTHORIZED
+```
+
+下一步从 [G0.2–G0.4 交接](firmware/esp32/esp32_002_local/docs/R0_MIGRATION_HANDOFF.md#g02g04-当前交接)开始：另行授权硬件资格，形成证据保管与可取得性结论，再交 Owner 正式验收。只有 G0.4 正式接受后才讨论 R1，且仍须独立授权。原有 R1 模块化、R2 自主身份、R3 WSS、R4 OTA/Recovery、R5 整机资格顺序不变。精确 PR23 head、现场镜像归档及全双工唯一通信约束继续保留。
 
 ## 后续开发约定
 
