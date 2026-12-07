@@ -7,6 +7,7 @@
 - [新开发分支](https://github.com/HoshiriAki/adh-esp32/tree/esp32-integrated-development)
 - **[R0 完整工程 WorkPackage / 下一 Agent 接手入口](firmware/esp32/esp32_002_local/docs/R0_WORKPACKAGE.md)**
 - **[R1 统一工程 WorkPackage：全双工通信、网络、OTA 与远程调试](firmware/esp32/esp32_002_local/docs/R1_WORKPACKAGE.md)**
+- **[R1 实施和资格报告](firmware/esp32/esp32_002_local/docs/R1_IMPLEMENTATION_REPORT.md)**：精确源码的 Host/SDK 验证与测试镜像；正式签名策略缺失、硬件延期，不是现场候选。
 - **[ADH-R0-CLOSEOUT-20261207：唯一交付报告、公开原件与硬件门禁](firmware/esp32/esp32_002_local/docs/R0_CLOSEOUT.md)**
 - [R0：PR #23 现场固件业务基线与回归资格](firmware/esp32/esp32_002_local/docs/FIELD_BASELINE_R0.md)
 - [R0 本地执行任务：Host 回归与现场 profile 构建](firmware/esp32/esp32_002_local/docs/R0_LOCAL_EXECUTION_TASK.md)
