@@ -5,18 +5,19 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createHash, generateKeyPairSync } from 'node:crypto';
-import { DeviceServer, MemoryDemoStore, nodeHandler, staticBearerAuth, createSignedManifest } from '../src/index.js';
+import { createHash } from 'node:crypto';
+import { DeviceServer, MemoryDemoStore, nodeHandler, staticBearerAuth, createManifest } from '../src/index.js';
 import { principal, hello, report, event, transports } from './fixtures.js';
 test('HTTPS fixture: four transports and failed higher-generation candidate preserve old session/events/ERP/OTA, verified TLS same Bearer no redirects',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'adh-sdk-tls-'));const key=join(dir,'key.pem'),cert=join(dir,'cert.pem');
  try{
   execFileSync(process.env.OPENSSL??'openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost'],{stdio:'ignore'});
-  const token='ephemeral-https-test-credential';const image=Buffer.from('temporary-image-fixture');const signing=generateKeyPairSync('rsa',{modulusLength:2048});let origin='';
+  const token='ephemeral-https-test-credential';const image=Buffer.from('temporary-image-fixture');const origin='https://localhost';
   const store=new MemoryDemoStore();
-   const sdk=new DeviceServer({origin:'https://localhost',store,authenticate:staticBearerAuth([{token,principal}]),ota:{manifest:async()=>createSignedManifest({release_counter:2,model:0,target:'esp32s3',version:'2.0.0',url:origin+'/firmware/image.bin'},image,signing.privateKey),image:async(_p,path)=>path==='/firmware/image.bin'?{bytes:image,manifest:createSignedManifest({release_counter:2,model:0,target:'esp32s3',version:'2.0.0',url:origin+'/firmware/image.bin'},image,signing.privateKey)}:null}});
+  const manifest=createManifest({release_counter:2,model:9,target:'esp32s3',version:'2.0.0',url:origin+'/firmware/image.bin'},image);
+  const sdk=new DeviceServer({origin,store,authenticate:staticBearerAuth([{token,principal}]),ota:{manifest:async()=>manifest,image:async(_p,path)=>path==='/firmware/image.bin'?{bytes:image,manifest}:null}});
   const server=createServer({key:readFileSync(key),cert:readFileSync(cert)},nodeHandler(sdk));
-  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const address=server.address();assert.ok(address&&typeof address!=='string');origin='https://localhost';
+  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const address=server.address();assert.ok(address&&typeof address!=='string');
   // The wire origin is DNS HTTPS without a port, as provisioned by firmware.
   // Only this in-process fixture's TCP connection uses an ephemeral local port.
   type Reply={status:number;body:Buffer;headers:Record<string,unknown>};

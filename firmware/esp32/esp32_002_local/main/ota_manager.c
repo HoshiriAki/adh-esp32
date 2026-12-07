@@ -1,10 +1,10 @@
 #include "ota_manager.h"
+#include "erp_https.h"
 #include <string.h>
 #include "esp_app_desc.h"
 #include "esp_flash.h"
 #include "esp_ota_ops.h"
 #include "sdkconfig.h"
-#include "mbedtls/pk.h"
 #include "mbedtls/sha256.h"
 #include "mbedtls/version.h"
 #if MBEDTLS_VERSION_MAJOR >= 3
@@ -20,16 +20,40 @@
 #error "OTA manager does not authorize eFuse anti-rollback operations"
 #endif
 
-static bool canonical_string(const char *s, size_t capacity)
+static size_t bounded_text_length(const char *s, size_t capacity)
 {
+    if (!s) return 0;
     size_t n = 0;
     while (n < capacity && s[n]) {
-        if ((unsigned char)s[n] < 0x21 || (unsigned char)s[n] > 0x7e) return false;
+        if ((unsigned char)s[n] < 0x21 || (unsigned char)s[n] > 0x7e) return 0;
         ++n;
     }
-    if (!n || n == capacity) return false;
+    return n == capacity ? 0 : n;
+}
+
+static bool canonical_string(const char *s, size_t capacity)
+{
+    size_t n = bounded_text_length(s, capacity);
+    if (!n) return false;
     while (++n < capacity) if (s[n]) return false;
     return true;
+}
+
+esp_err_t ota_manifest_check_fields(const ota_manifest_t *m)
+{
+    if (!m || m->kind != OTA_IMAGE_ESP32 || !m->release_counter || !m->model ||
+        !m->image_size || !canonical_string(m->target, sizeof m->target) ||
+        !canonical_string(m->version, sizeof m->version) ||
+        !canonical_string(m->url, sizeof m->url) || strncmp(m->url, "https://", 8))
+        return ESP_ERR_INVALID_ARG;
+    if (m->image_size > OTA_MAX_IMAGE_BYTES) return ESP_ERR_INVALID_SIZE;
+    const char *path = strchr(m->url + 8, '/');
+    char origin[128];
+    if (!path || (size_t)(path - m->url) >= sizeof origin) return ESP_ERR_INVALID_ARG;
+    size_t n = (size_t)(path - m->url);
+    memcpy(origin, m->url, n);
+    origin[n] = '\0';
+    return https_ota_origin_matches(origin, m->url) ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
 static void put32(uint8_t **p, uint32_t n)
 {
@@ -38,14 +62,9 @@ static void put32(uint8_t **p, uint32_t n)
 }
 esp_err_t ota_manifest_encode(const ota_manifest_t *m, uint8_t out[OTA_MANIFEST_WIRE_SIZE])
 {
-    if (!m || !out || (m->kind != OTA_IMAGE_ESP32 && m->kind != OTA_IMAGE_ADH) ||
-        !canonical_string(m->target, sizeof m->target) ||
-        !canonical_string(m->version, sizeof m->version) ||
-        !canonical_string(m->url, sizeof m->url) || strncmp(m->url, "https://", 8) ||
-        !m->url[8] || !m->image_size || !m->release_counter) return ESP_ERR_INVALID_ARG;
-    /* Userinfo/fragment/backslash URLs are intentionally not supported. */
-    if (strchr(m->url + 8, '@') || strchr(m->url, '#') || strchr(m->url, '\\'))
-        return ESP_ERR_INVALID_ARG;
+    if (!out) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = ota_manifest_check_fields(m);
+    if (err != ESP_OK) return err;
     uint8_t *p = out;
     memcpy(p, "ADHUPD1\0", 8); p += 8;
     put32(&p, (uint32_t)m->kind); put32(&p, m->release_counter);
@@ -56,30 +75,19 @@ esp_err_t ota_manifest_encode(const ota_manifest_t *m, uint8_t out[OTA_MANIFEST_
     memcpy(p, m->sha256, sizeof m->sha256);
     return ESP_OK;
 }
-esp_err_t ota_manifest_verify(const ota_manifest_t *m, const ota_policy_t *policy,
-                              ota_image_kind_t expected_kind)
+esp_err_t ota_manifest_validate(const ota_manifest_t *m, const ota_policy_t *policy)
 {
-    uint8_t canonical[OTA_MANIFEST_WIRE_SIZE], digest[32];
-    if (!policy || !policy->target || !policy->public_key_pem || !m ||
-        m->kind != expected_kind || !m->signature_size || m->signature_size > OTA_SIGNATURE_MAX)
-        return ESP_ERR_INVALID_ARG;
-    esp_err_t err = ota_manifest_encode(m, canonical);
+    if (!policy || !policy->model || !policy->running_release ||
+        !bounded_text_length(policy->target, OTA_TARGET_MAX) ||
+        !bounded_text_length(policy->running_version, OTA_VERSION_MAX)) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = ota_manifest_check_fields(m);
     if (err != ESP_OK) return err;
+    /* Versions are opaque native image labels, never semver-ordered. Only
+     * the compiled release counter orders distinct releases. */
     if (strcmp(m->target, policy->target) || m->model != policy->model ||
-        m->release_counter <= policy->running_release || m->image_size > policy->max_image_size)
+        m->release_counter <= policy->running_release || !strcmp(m->version, policy->running_version))
         return ESP_ERR_INVALID_VERSION;
-    if (mbedtls_sha256_ret(canonical, sizeof canonical, digest, 0)) return ESP_FAIL;
-    mbedtls_pk_context key;
-    mbedtls_pk_init(&key);
-    int rc = mbedtls_pk_parse_public_key(&key, (const unsigned char *)policy->public_key_pem,
-                                       strlen(policy->public_key_pem) + 1);
-    /* Only RSA public keys; EC or a hash passed as a signature must fail. */
-    if (!rc && mbedtls_pk_get_type(&key) == MBEDTLS_PK_RSA && mbedtls_pk_get_bitlen(&key) >= 2048)
-        rc = mbedtls_pk_verify(&key, MBEDTLS_MD_SHA256, digest, sizeof digest,
-                               m->signature, m->signature_size);
-    else rc = -1;
-    mbedtls_pk_free(&key);
-    return rc ? ESP_ERR_INVALID_CRC : ESP_OK;
+    return ESP_OK;
 }
 esp_err_t ota_digest_verify(const void *image, size_t size, const uint8_t expected[32])
 {
@@ -161,7 +169,7 @@ static esp_err_t ota_install(const ota_manifest_t *m, const ota_policy_t *policy
 #else
     if (!t || !t->open || !t->read || !t->valid || !t->close ||
         !lock || !lock->acquire || !lock->release) return ESP_ERR_INVALID_ARG;
-    esp_err_t err = ota_manifest_verify(m, policy, OTA_IMAGE_ESP32);
+    esp_err_t err = ota_manifest_validate(m, policy);
     if (err != ESP_OK) {
         if (manifest_rejected) *manifest_rejected = true;
         return err;
@@ -183,13 +191,21 @@ static esp_err_t ota_install(const ota_manifest_t *m, const ota_policy_t *policy
     if (!running || !dest || !slot0 || !slot1 || dest->address == running->address ||
         dest->size < m->image_size || dest->address > flash_size ||
         dest->size > flash_size - dest->address) return ESP_ERR_INVALID_SIZE;
-#if CONFIG_CAB_R1_WSS
-    /* The approved R1 A/B table is app-only OTA; do not install against an
-     * unknown migration layout or a surprise third OTA slot. */
-    if (observer && (slot0->address != 0x120000 || slot0->size != 0x200000 ||
-                     slot1->address != 0x320000 || slot1->size != 0x200000 ||
-                     (dest->address != slot0->address && dest->address != slot1->address)))
+    const esp_partition_t *approved_dest = dest->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ? slot0 :
+                                           dest->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1 ? slot1 : NULL;
+    if (!approved_dest || dest->address != approved_dest->address || dest->size != approved_dest->size)
         return ESP_ERR_INVALID_SIZE;
+#if CONFIG_CAB_R1_WSS
+    if (observer) {
+        /* The approved R1 layout is app-only OTA and preserves the exact
+         * factory bounds. This does not validate the factory recovery image. */
+        const esp_partition_t *factory = esp_partition_find_first(ESP_PARTITION_TYPE_APP,
+                                                ESP_PARTITION_SUBTYPE_APP_FACTORY, NULL);
+        if (!factory || factory->address != 0x10000 || factory->size != 0x100000 ||
+            slot0->address != 0x120000 || slot0->size != OTA_MAX_IMAGE_BYTES ||
+            slot1->address != 0x320000 || slot1->size != OTA_MAX_IMAGE_BYTES)
+            return ESP_ERR_INVALID_SIZE;
+    }
 #endif
     err = lock->acquire(lock->ctx);
     if (err != ESP_OK) return err;
@@ -248,7 +264,7 @@ static esp_err_t ota_install(const ota_manifest_t *m, const ota_policy_t *policy
             dest->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1) { err = ESP_ERR_INVALID_STATE; goto cleanup; }
         ota_boot_image_t image = {.slot_subtype = dest->subtype};
         memcpy(image.elf_sha256, desc.app_elf_sha256, sizeof image.elf_sha256);
-        err = observer->verified(observer->ctx, &image);
+        err = observer->integrity_checked(observer->ctx, &image);
         if (err != ESP_OK) goto cleanup;
     }
 #endif
@@ -279,7 +295,7 @@ esp_err_t ota_manager_install_observed(const ota_manifest_t *m, const ota_policy
                                        const ota_transport_t *t, const ota_maintenance_t *lock,
                                        const ota_install_observer_t *observer)
 {
-    if (!observer || !observer->downloaded || !observer->verified) return ESP_ERR_INVALID_ARG;
+    if (!observer || !observer->downloaded || !observer->integrity_checked) return ESP_ERR_INVALID_ARG;
     return ota_install(m, policy, t, lock, observer, NULL);
 }
 #endif

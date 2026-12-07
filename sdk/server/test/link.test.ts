@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import {
  DeviceLinkV2, MemoryDemoStore, staticDeviceAccessKeys, encodeDeviceLink, decodeDeviceLink, deviceLinkTranscript,
- createSignedManifest, DeviceImageServer, DeviceServer, staticBearerAuth,
+ createManifest, DeviceImageServer, DeviceOtaCatalog, DeviceServer, staticBearerAuth,
  type DeviceLinkEnvelope, type DeviceStore, type Command, type JsonObject,
 } from '../src/index.js';
 
@@ -170,12 +170,25 @@ test('cutover can reconcile a synchronized legacy issued UUID, never deliver it 
  }finally{for(const peer of [active,unknown,queued,migrated])peer.end();}
 });
 
-test('signed OTA and config notify, diagnostic authorization/correlation, durable deduplicated log ACK',async()=>{
- const s=new MemoryDemoStore(), sdk=create(s), peer=new Peer(sdk);const pair=generateKeyPairSync('rsa',{modulusLength:2048});
- const manifest=createSignedManifest({target:'esp32s3',url:'https://localhost/fw.bin',model:9,release_counter:2,version:'r2'},Buffer.from('fixture-image'),pair.privateKey);
+test('unsigned OTA only announces a cataloged matching release over current READY; host diagnostic authorization still applies',async()=>{
+ const origin='https://localhost';const board={target:'YN038-V1.1',model:9};const other={...p,hwRev:'different'};
+ const catalog=new DeviceOtaCatalog(origin,[{principal:p,...board},{principal:other,...board}]);
+ const bytes=Buffer.from('fixture-image');const fields={...board,url:origin+'/fw.bin',release_counter:2,version:'r2'};
+ const manifest=catalog.register(p,fields,bytes);
+ const s=new MemoryDemoStore(), sdk=new DeviceLinkV2({origin,store:s,ota:catalog,clock:()=>now,resolveAccessKey:staticDeviceAccessKeys([{principal:p,key}])});
+ const peer=new Peer(sdk),candidate=new Peer(sdk,2);
  try{
-  assert.equal(await sdk.announceOta(p,manifest),false);await peer.ready();
+  assert.equal(await sdk.announceOta(p,manifest),false);
+  await peer.authenticate();await peer.sync();assert.equal(await sdk.announceOta(p,manifest),false);assert.deepEqual(peer.messages,[]);
+  await peer.send('READY');
+  assert.equal(await sdk.announceOta(other,manifest),false);
+  assert.equal(await sdk.announceOta(p,{...manifest,model:10}),false);
+  assert.equal(await sdk.announceOta(p,{...manifest,target:'other-board'}),false);
+  assert.equal(await sdk.announceOta(p,createManifest({...fields,url:origin+'/unregistered.bin'},bytes)),false);
+  assert.deepEqual(peer.messages,[]);
+  await candidate.authenticate();await candidate.sync();
   assert.equal(await sdk.announceOta(p,manifest),true);const ota=peer.take('OTA_AVAILABLE');assert.deepEqual(JSON.parse(JSON.stringify(ota.payload)),{schema:1,available:true,manifest});
+  assert.equal(ota.sessionId,peer.session);assert.equal(ota.generation,peer.generation);assert.deepEqual(candidate.messages,[]);
   await peer.send('OTA_STATUS',{phase:'boot_committed',version:'r2',counter:2,error:0},ota.id);
   await sdk.announceConfig(p,3);const cfg=peer.take('CONFIG_UPDATE');assert.deepEqual({...cfg.payload},{revision:3});
   await peer.send('DEVICE_STATUS',{configRevision:2},cfg.id);
@@ -190,7 +203,10 @@ test('signed OTA and config notify, diagnostic authorization/correlation, durabl
   }
   const record=await s.transaction(p,tx=>tx.getLinkAudit!('log',chunk.chunkId));assert.equal(record?.kind,'log');
   await peer.send('DIAG_RESPONSE',diagnostic,id());assert.equal(peer.closeCode,1008);
- }finally{peer.end();}
+  assert.equal(await sdk.announceOta(p,manifest),false);
+  await candidate.send('READY');assert.equal(await sdk.announceOta(p,manifest),true);
+  assert.equal(candidate.take('OTA_AVAILABLE').sessionId,candidate.session);assert.deepEqual(peer.messages,[]);
+ }finally{peer.end();candidate.end();}
 });
 
 test('wire exact bounds, UTF-8, duplicate keys, numeric/schema and transcript',()=>{

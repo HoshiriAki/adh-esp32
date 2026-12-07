@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the real R1 OTA service/manager with RSA and host-only ESP-IDF mocks."""
+"""Exercise the real R1 OTA service/manager with unsigned fixtures and host-only ESP-IDF mocks."""
 import hashlib
 import io
 import json
@@ -11,9 +11,6 @@ import subprocess
 import tarfile
 import tempfile
 import urllib.request
-
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY = runpy.run_path(str(ROOT / 'tests/test_ota_isp.py'))
@@ -65,33 +62,41 @@ def fixtures(build):
     for name, content in stubs.items():
         (build / name).write_text(content, encoding='ascii')
 
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    pub = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
     image = bytes(range(128))
     fixture = LEGACY['arr']('test_image', image)
-    for counter in [1, 2]:
-        (build / f'fixture_policy_{counter}.h').write_text(
-            '#define OTA_RELEASE_TARGET "board-rev-a"\n'
-            '#define OTA_RELEASE_MODEL 100U\n'
-            f'#define OTA_RELEASE_COUNTER {counter}U\n'
-            f'#define OTA_RELEASE_PUBLIC_KEY_PEM {json.dumps(pub.decode("ascii"))}\n', encoding='ascii')
+    fields = dict(kind=1, release_counter=2, image_size=len(image), model=100,
+                  target='board-rev-a', version='2.0', url='https://updates.example/image.bin',
+                  sha256=hashlib.sha256(image).hexdigest())
 
-    def announcement(counter, tamper=False):
-        fields = dict(kind=1, release_counter=counter, image_size=len(image), model=100,
-                      target='board-rev-a', version='2.0', url='https://updates.example/image.bin')
-        digest = hashlib.sha256(image).digest()
-        canonical = b'ADHUPD1\0' + b''.join(fields[k].to_bytes(4, 'big') for k in
-            ['kind', 'release_counter', 'image_size', 'model']) + b''.join(fields[k].encode().ljust(n, b'\0')
-            for k, n in [('target', 48), ('version', 32), ('url', 256)]) + digest
-        signature = key.sign(canonical, padding.PKCS1v15(), hashes.SHA256())
-        if tamper:
-            signature = bytes([signature[0] ^ 1]) + signature[1:]
-        fields.update(sha256=digest.hex(), signature=signature.hex())
-        return json.dumps(dict(schema=1, available=True, manifest=fields), separators=(',', ':'))
+    def announcement(manifest):
+        return json.dumps(dict(schema=1, available=True, manifest=manifest), separators=(',', ':'))
 
-    for name, payload in [('announcement', announcement(2)), ('bad_signature', announcement(2, True)),
-                          ('old_release', announcement(1))]:
+    good = announcement(fields)
+    for name, payload in [('announcement', good), ('old_release', announcement(dict(fields, release_counter=1))),
+                          ('same_version', announcement(dict(fields, version='1.0'))),
+                          ('wrong_target', announcement(dict(fields, target='board-rev-b'))),
+                          ('wrong_model', announcement(dict(fields, model=101))),
+                          ('oversized', announcement(dict(fields, image_size=0x200001))),
+                          ('wrong_origin_path', announcement(dict(fields, url='https://updates.example.evil/image.bin')))]:
         fixture += f'static const char {name}[] = {json.dumps(payload)};\n'
+
+    malformed = [announcement(dict(fields, signature='obsolete')), announcement(dict(fields, unexpected=True)),
+                 announcement({k: v for k, v in fields.items() if k != 'sha256'}),
+                 announcement(dict(fields, kind=2)), announcement(dict(fields, model=0)),
+                 announcement(dict(fields, release_counter=0)), announcement(dict(fields, image_size=0)),
+                 announcement(dict(fields, model=4294967296)), announcement(dict(fields, model=-1)),
+                 announcement(dict(fields, model=1.5)), announcement(dict(fields, sha256='F' * 64)),
+                 announcement(dict(fields, version='bad label')), announcement(dict(fields, version='x' * 32)),
+                 announcement(dict(fields, target='board-rev-a\0suffix')),
+                 good.replace('"model":100', '"model":100,"m\\u006fdel":100'),
+                 good.replace('"model":100', '"model":0100'), good.replace('"model":100', '"model":100.'),
+                 good.replace('"version":"2.0"', '"version":"2.0\\uZZZZsuffix"'),
+                 good.replace('"version":"2.0"', '"version":"2.0\nsuffix"'),
+                 good.replace('"model":100', '"model":' + '1e400'),
+                 good.replace('"model":100', '"model":' + '[' * 10 + '1' + ']' * 10),
+                 good[:-1], good + 'trailing']
+    fixture += 'static const char *const malformed[] = {\n' + ''.join(
+        f'    {json.dumps(payload)},\n' for payload in malformed) + '};\n'
     (build / 'r1_ota_fixture.h').write_text(fixture, encoding='ascii')
 
 
@@ -111,29 +116,37 @@ def main():
                 '-I' + str(build), '-I' + str(ROOT / 'main'), '-I' + str(mbed / 'include')]
         service = str(ROOT / 'main/ota_service.c')
         current, next_image = build / 'ota_current.o', build / 'ota_next.o'
-        missing = subprocess.run([*base, '-c', service, '-o', str(build/'missing.o')], env=env,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        assert missing.returncode != 0 and 'Official R1 OTA requires an approved external' in missing.stderr
-        subprocess.run([*base, '-DCONFIG_CAB_R1_OTA_TEST_BUILD=1', '-c', service,
-                        '-o', str(build/'unqualified.o')], env=env, check=True)
-        print('PASS official policy gate rejects missing inputs; explicit unqualified build compiles', flush=True)
-        subprocess.run([*base, '-DOTA_RELEASE_POLICY_HEADER="fixture_policy_1.h"', '-c', service,
+        unqualified = build / 'ota_unqualified.o'
+        subprocess.run([*base, '-c', service, '-o', str(unqualified)], env=env, check=True)
+        policy = ['-DOTA_RELEASE_TARGET="board-rev-a"', '-DOTA_RELEASE_MODEL=100U']
+        subprocess.run([*base, *policy, '-DOTA_RELEASE_COUNTER=1U', '-c', service,
                         '-o', str(current)], env=env, check=True)
         renames = [f'-Dota_service_{name}=next_{name}' for name in
                    ['status', 'parse_manifest', 'install_announced', 'persist_boot_commit',
                     'report_boot', 'confirm_boot_health']]
-        subprocess.run([*base, '-DOTA_RELEASE_POLICY_HEADER="fixture_policy_2.h"', *renames,
+        subprocess.run([*base, *policy, '-DOTA_RELEASE_COUNTER=2U', *renames,
                         '-c', service, '-o', str(next_image)], env=env, check=True)
         nm = Path(gcc).with_name('nm.exe' if os.name == 'nt' else 'nm')
         symbols = subprocess.check_output([str(nm), str(current)], env=env, text=True)
         assert all(word not in symbols for word in ('ota_service_tick', 'server_session_', 'esp_restart'))
         assert b'firmware/manifest' not in current.read_bytes()
         print('PASS R1 service object has no polling, legacy session or implicit restart entry', flush=True)
+        inactive = build / 'ota_legacy_inactive.o'
+        non_r1 = [arg for arg in base if arg != '-DCONFIG_CAB_R1_WSS=1']
+        subprocess.run([*non_r1, *policy, '-DOTA_RELEASE_COUNTER=1U', '-c', service,
+                        '-o', str(inactive)], env=env, check=True)
+        symbols = subprocess.check_output([str(nm), str(inactive)], env=env, text=True)
+        assert 'ota_service_tick' in symbols and 'server_session_' not in symbols
+        assert b'firmware/manifest' not in inactive.read_bytes()
+        print('PASS default non-R1 object has only an inactive poll stub', flush=True)
         exe = build / ('r1_ota.exe' if os.name == 'nt' else 'r1_ota')
         sources = [current, next_image, ROOT/'main/ota_manager.c', build/'cJSON.c', ROOT/'tests/test_r1_ota.c']
-        sources += list((mbed / 'library').glob('*.c'))
+        sources += [mbed/'library/sha256.c', mbed/'library/platform_util.c']
         subprocess.run([*base, *map(str, sources), '-o', str(exe), *(['-lws2_32'] if os.name == 'nt' else [])],
                        env=env, check=True)
+        symbols = subprocess.check_output([str(nm), str(exe)], env=env, text=True)
+        assert all(word not in symbols for word in ('mbedtls_pk_', 'mbedtls_rsa_'))
+        print('PASS linked kind=1 OTA manager/service use SHA-256 without release crypto', flush=True)
         for case in ('healthy', 'rollback', 'counter'):
             subprocess.run([str(exe), case], env=env, check=True)
 

@@ -1,40 +1,21 @@
 #pragma once
 #include "sdkconfig.h"
-#include "ota_manager.h"
-/* RELEASE ENGINEERING INPUT, never remotely writable configuration.
- * R1 official builds require an approved external header. Pass its quoted
- * absolute path as OTA_RELEASE_POLICY_HEADER. That header must define the four
- * OTA_RELEASE_* constants below; never put signing private keys on a device.
- * Counter must strictly increase for EVERY signed application release and
- * equal the counter in that application's signed manifest. The target is the
- * exact hardware target/revision approved by release engineering, not just S3.
- * Legacy host fixtures may still provide the individual compiler definitions.
- * This module does not replace secure boot against physical reflashing.
- */
-#ifdef OTA_RELEASE_POLICY_HEADER
-#include OTA_RELEASE_POLICY_HEADER
-#endif
 
-#if CONFIG_CAB_R1_WSS && !CONFIG_CAB_R1_OTA_TEST_BUILD
-#if !defined(OTA_RELEASE_POLICY_HEADER) || !defined(OTA_RELEASE_TARGET) || \
-    !defined(OTA_RELEASE_MODEL) || !defined(OTA_RELEASE_COUNTER) || \
-    !defined(OTA_RELEASE_PUBLIC_KEY_PEM)
-#error "Official R1 OTA requires an approved external target, RSA public key, model and release counter"
-#else
-_Static_assert(sizeof(OTA_RELEASE_TARGET "") > 1 && sizeof(OTA_RELEASE_TARGET "") <= OTA_TARGET_MAX,
-               "Official R1 OTA requires a nonempty, bounded literal target");
-_Static_assert(sizeof(OTA_RELEASE_PUBLIC_KEY_PEM "") > sizeof("-----BEGIN PUBLIC KEY-----"),
-               "Official R1 OTA requires a nonempty RSA public key PEM literal");
-_Static_assert(OTA_RELEASE_MODEL > 0 && OTA_RELEASE_MODEL <= UINT32_MAX,
-               "Official R1 OTA model must be a positive uint32");
-_Static_assert(OTA_RELEASE_COUNTER > 0 && OTA_RELEASE_COUNTER <= UINT32_MAX,
-               "Official R1 OTA release counter must be a positive uint32");
-#endif
+/* Ordinary application metadata: no release key, publisher authentication or
+ * hardware anti-rollback input. YN038 V1.1 / ESP32-S3 is the actual PR #23
+ * Huangpu target; the model is the native ESP-IDF image chip discriminator. */
+#if defined(ESP_PLATFORM) && CONFIG_CAB_R1_OTA_YN038_V11
+#include "esp_app_format.h"
+#define OTA_RELEASE_TARGET "YN038-V1.1"
+#define OTA_RELEASE_MODEL ESP_CHIP_ID_ESP32S3
+#define OTA_RELEASE_COUNTER CONFIG_CAB_R1_OTA_RELEASE_COUNTER
 #if !CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
-#error "Official R1 OTA requires native ESP-IDF rollback support"
+#error "YN038 application OTA requires native ESP-IDF rollback support"
 #endif
 #endif
 
+/* Unknown board profiles never get guessed identity; host OTA fixtures can
+ * inject nonsensitive metadata for their simulated target. */
 #ifndef OTA_RELEASE_TARGET
 #define OTA_RELEASE_TARGET ""
 #endif
@@ -43,7 +24,4 @@ _Static_assert(OTA_RELEASE_COUNTER > 0 && OTA_RELEASE_COUNTER <= UINT32_MAX,
 #endif
 #ifndef OTA_RELEASE_COUNTER
 #define OTA_RELEASE_COUNTER 0U
-#endif
-#ifndef OTA_RELEASE_PUBLIC_KEY_PEM
-#define OTA_RELEASE_PUBLIC_KEY_PEM ""
 #endif

@@ -14,13 +14,13 @@ typedef struct {
 /* Same network-worker owner as installation; boot owner may use this before
  * activation. No cross-task snapshot synchronization or download percentage. */
 void ota_service_status(ota_service_status_t *out);
-/* Bounded strict parser: schema=1, available bool, optional signed manifest.
- * Caller must still verify its signature against trusted release policy. */
+/* Bounded strict parser: schema=1, available bool, exact unsigned kind=1
+ * manifest when available. Device policy validation happens before install. */
 esp_err_t ota_service_parse_manifest(const char *json, size_t size,
                                      bool *available, ota_manifest_t *manifest);
 #if CONFIG_CAB_R1_WSS
 /* Sole worker, only after WSS session/target/expiry/generation authorization.
- * json is the strict signed-manifest response envelope with available=true.
+ * json is the strict unsigned-manifest response envelope with available=true.
  * origin and authorization come from authenticated local configuration, NOT
  * the frame. They must remain immutable for the call. No manifest polling.
  * The caller quiesces new business admission through the attempt and reboot.
@@ -41,6 +41,6 @@ esp_err_t ota_service_persist_boot_commit(void);
 esp_err_t ota_service_report_boot(void);
 esp_err_t ota_service_confirm_boot_health(bool healthy);
 #else
-/* Legacy regression/alternate profile only. No symbol in R1 production. */
+/* Legacy regression fixture only; inactive on non-R1 firmware and not linked in R1. */
 esp_err_t ota_service_tick(void);
 #endif

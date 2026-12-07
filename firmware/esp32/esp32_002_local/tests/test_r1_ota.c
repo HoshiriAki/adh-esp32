@@ -19,16 +19,17 @@ static uint32_t generation = 17;
 static int lease, acquisitions, releases, opens, closes, begins, writes, aborts, commits;
 static int safety_calls, unsafe_at, drop_generation, damage, truncate_image, fail_native_commit;
 static int confirmations, rollbacks, selected, active;
-static bool fail_committed_event;
+static bool fail_committed_event, wrong_native_version, wrong_native_project, no_native_description;
+static esp_partition_t factory = {0x10000, 0x100000, ESP_PARTITION_SUBTYPE_APP_FACTORY};
 static esp_partition_t slots[] = {{0x120000, 0x200000, 16}, {0x320000, 0x200000, 17}};
 static esp_ota_img_states_t slot_state[] = {ESP_OTA_IMG_VALID, ESP_OTA_IMG_VALID};
 static const esp_app_desc_t old_app = {.project_name="gateway", .version="1.0", .app_elf_sha256={1}};
 static const esp_app_desc_t new_app = {.project_name="gateway", .version="2.0", .app_elf_sha256={2}};
 static unsigned char status_blob[128], staged_blob[128];
 static size_t status_len, staged_len, position;
-static const char *phases[] = {"announced", "downloaded", "verified", "boot_committed",
+static const char *phases[] = {"announced", "downloaded", "integrity_checked", "boot_committed",
                               "pending_verify", "healthy", "rolled_back", "deferred", "failed"};
-enum {ANNOUNCED, DOWNLOADED, VERIFIED, COMMITTED, PENDING, HEALTHY, ROLLED_BACK, DEFERRED, FAILED};
+enum {ANNOUNCED, DOWNLOADED, INTEGRITY_CHECKED, COMMITTED, PENDING, HEALTHY, ROLLED_BACK, DEFERRED, FAILED};
 static int phase_count[sizeof phases / sizeof *phases];
 static size_t pretend_journal_count;
 
@@ -109,7 +110,7 @@ ota_transport_t https_ota_transport_announced(const https_ota_binding_t *binding
 const esp_partition_t *esp_ota_get_running_partition(void) { return &slots[active]; }
 const esp_partition_t *esp_ota_get_next_update_partition(const esp_partition_t *p) { assert(!p); return &slots[1-active]; }
 const esp_partition_t *esp_partition_find_first(int type,int subtype,const char *label)
-{ assert(type==ESP_PARTITION_TYPE_APP && !label); return subtype==16 ? &slots[0] : subtype==17 ? &slots[1] : NULL; }
+{ assert(type==ESP_PARTITION_TYPE_APP && !label); return subtype==16 ? &slots[0] : subtype==17 ? &slots[1] : subtype==0 ? &factory : NULL; }
 esp_err_t esp_flash_get_size(void *p,uint32_t *size) { assert(!p); *size=8u*1024*1024; return ESP_OK; }
 esp_err_t esp_ota_get_state_partition(const esp_partition_t *p,esp_ota_img_states_t *out)
 { assert(p==&slots[0] || p==&slots[1]); *out=slot_state[p==&slots[1]]; return ESP_OK; }
@@ -124,8 +125,13 @@ esp_err_t esp_ota_write(esp_ota_handle_t h,const void *p,size_t n)
 esp_err_t esp_ota_end(esp_ota_handle_t h) { assert(lease && h==3); return ESP_OK; }
 esp_err_t esp_ota_abort(esp_ota_handle_t h) { assert(lease && h==3); ++aborts; return ESP_OK; }
 esp_err_t esp_ota_get_partition_description(const esp_partition_t *p,esp_app_desc_t *out)
-{ assert(p==&slots[0] || p==&slots[1]); *out=p==&slots[1]?new_app:old_app; return ESP_OK; }
-const esp_app_desc_t *esp_app_get_description(void) { return active ? &new_app : &old_app; }
+{
+    assert(p==&slots[0] || p==&slots[1]); *out=p==&slots[1]?new_app:old_app;
+    if (wrong_native_version) strcpy(out->version,"unexpected-native-version");
+    if (wrong_native_project) strcpy(out->project_name,"unexpected-native-project");
+    return ESP_OK;
+}
+const esp_app_desc_t *esp_app_get_description(void) { return no_native_description ? NULL : active ? &new_app : &old_app; }
 esp_err_t esp_ota_set_boot_partition(const esp_partition_t *p)
 {
     assert(lease && !active && p==&slots[1] && status_len>0);
@@ -163,7 +169,16 @@ int main(int argc, char **argv)
     assert(install("{\"schema\":1,\"available\":false}",origin,grant)==ESP_ERR_INVALID_ARG);
     assert(install(announcement,"https://wrong.example",grant)==ESP_ERR_INVALID_ARG);
     assert(install(announcement,origin,grant+1)==ESP_ERR_INVALID_STATE);
-    assert(install(bad_signature,origin,grant)==ESP_ERR_INVALID_CRC);
+    for (size_t i = 0; i < sizeof malformed / sizeof *malformed; ++i)
+        assert(install(malformed[i],origin,grant)==ESP_ERR_INVALID_ARG);
+    assert(install(oversized,origin,grant)==ESP_ERR_INVALID_SIZE);
+    assert(install(wrong_origin_path,origin,grant)==ESP_ERR_INVALID_ARG);
+    assert(install(wrong_target,origin,grant)==ESP_ERR_INVALID_VERSION);
+    assert(install(wrong_model,origin,grant)==ESP_ERR_INVALID_VERSION);
+    assert(install(same_version,origin,grant)==ESP_ERR_INVALID_VERSION);
+    no_native_description=true;
+    assert(install(announcement,origin,grant)==ESP_ERR_NOT_SUPPORTED);
+    no_native_description=false;
     assert(install(old_release,origin,grant)==ESP_ERR_INVALID_VERSION);
     assert(!acquisitions && !opens && !begins && !commits);
     pretend_journal_count=EVENT_JOURNAL_CAPACITY-3;
@@ -180,10 +195,23 @@ int main(int argc, char **argv)
     assert(install(announcement,origin,grant)==ESP_ERR_INVALID_SIZE); truncate_image=0;
     damage=1;
     assert(install(announcement,origin,grant)==ESP_ERR_INVALID_CRC); damage=0;
-    assert(phase_count[DOWNLOADED]==1 && !phase_count[VERIFIED]);
+    assert(phase_count[DOWNLOADED]==1 && !phase_count[INTEGRITY_CHECKED]);
     slots[1].address+=0x1000;
     assert(install(announcement,origin,grant)==ESP_ERR_INVALID_SIZE);
     slots[1].address-=0x1000;
+    int before_layout_opens=opens;
+    factory.size+=0x1000;
+    assert(install(announcement,origin,grant)==ESP_ERR_INVALID_SIZE);
+    factory.size-=0x1000;
+    slots[1].subtype=ESP_PARTITION_SUBTYPE_APP_FACTORY;
+    assert(install(announcement,origin,grant)==ESP_ERR_INVALID_SIZE);
+    slots[1].subtype=ESP_PARTITION_SUBTYPE_APP_OTA_1;
+    assert(opens==before_layout_opens && !commits);
+    wrong_native_version=true;
+    assert(install(announcement,origin,grant)==ESP_ERR_INVALID_VERSION); wrong_native_version=false;
+    wrong_native_project=true;
+    assert(install(announcement,origin,grant)==ESP_ERR_INVALID_VERSION); wrong_native_project=false;
+    assert(!phase_count[INTEGRITY_CHECKED] && !status_len && !commits);
     fail_native_commit=1;
     assert(install(announcement,origin,grant)==ESP_FAIL && status_len && !commits);
     assert(ota_service_report_boot()==ESP_OK && !status_len && !phase_count[ROLLED_BACK]);
@@ -196,7 +224,7 @@ int main(int argc, char **argv)
     fail_committed_event=false;
     assert(ota_service_persist_boot_commit()==ESP_OK);
     assert(ota_service_persist_boot_commit()==ESP_OK && phase_count[COMMITTED]==1);
-    assert(phase_count[VERIFIED]==2 && phase_count[DOWNLOADED]==3);
+    assert(phase_count[INTEGRITY_CHECKED]==2 && phase_count[DOWNLOADED]==5);
     assert(!phase_count[HEALTHY] && !lease && opens==closes && acquisitions==releases && writes);
     active=selected; slot_state[1]=ESP_OTA_IMG_PENDING_VERIFY;
     assert(next_report_boot()==ESP_OK && phase_count[PENDING]==1 && !phase_count[HEALTHY]);
@@ -214,6 +242,6 @@ int main(int argc, char **argv)
         assert(!confirmations && rollbacks==1 && !phase_count[HEALTHY]);
         assert(next_report_boot()==ESP_OK && phase_count[ROLLED_BACK]==1 && !status_len);
     }
-    printf("PASS WSS OTA signature/lease/generation/durability and native %s\n",argv[1]);
+    printf("PASS WSS OTA unsigned policy/SHA/lease/generation/durability and native %s\n",argv[1]);
     return 0;
 }

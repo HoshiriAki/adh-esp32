@@ -1,16 +1,18 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { type EspOtaManifest, parseEspOtaManifest, assertSameOriginImageUrl } from './ota.js';
+import { isDeviceImagePath, type DeviceOtaCatalog } from './ota-catalog.js';
 import { command, common, decodeJson, event, hello, integer, keys, manifestRequest, ProtocolError, report, requireThat, text, UUID, validatePrincipal, type Command, type DeviceEvent, type ManifestRequest, type Outcome, type Principal } from './protocol.js';
 import { type DeviceStore, type DeviceTransaction, type SessionRecord } from './store.js';
-import { DEVICE_LINK_PATH, linkPrincipal } from './link-wire.js';
+import { linkPrincipal } from './link-wire.js';
 export interface SdkRequest {method:string;path:string;authorization:string|undefined;body:Uint8Array;contentType?:string}
 export interface SdkResponse {status:number;headers:Record<string,string>;body:Uint8Array}
 export type Authenticate=(bearer:string)=>Promise<Principal|null>;
-export interface OtaProvider {
+interface OtaImageLookup {
+ image(principal:Principal,path:string):{bytes:Uint8Array;manifest:EspOtaManifest}|null|Promise<{bytes:Uint8Array;manifest:EspOtaManifest}|null>;
+}
+/** Legacy HTTP provider; R1 uses DeviceOtaCatalog, not manifest polling. */
+export interface OtaProvider extends OtaImageLookup {
  manifest(principal:Principal,request:ManifestRequest):Promise<EspOtaManifest|null>;
- /** Return exact preverified image bytes, never a URL/redirect. Pin each release
-  * path immutably to the manifest size/hash. Same Authenticate applies to GET. */
- image(principal:Principal,path:string):Promise<{bytes:Uint8Array;manifest:EspOtaManifest}|null>;
 }
 export interface SdkOptions {store:DeviceStore;authenticate:Authenticate;origin:string;ota?:OtaProvider;leaseMs?:number;clock?:()=>number;onError?:(error:unknown)=>void}
 export function staticBearerAuth(entries:ReadonlyArray<{token:string;principal:Principal}>):Authenticate {
@@ -18,12 +20,14 @@ export function staticBearerAuth(entries:ReadonlyArray<{token:string;principal:P
  return async token=>{const digest=createHash('sha256').update(token).digest();let found:Principal|null=null;for(const e of configured)if(timingSafeEqual(digest,e.digest)){requireThat(!found,500,'ambiguous_credential');found=e.principal;}return found?structuredClone(found):null;};
 }
 const json=(status:number,body:unknown):SdkResponse=>({status,headers:{'content-type':'application/json','cache-control':'no-store'},body:Buffer.from(JSON.stringify(body))});
-async function firmwareImage(origin:string,ota:Pick<OtaProvider,'image'>|undefined,p:Principal,path:string,body:Uint8Array):Promise<SdkResponse>{
- requireThat(body.length===0);assertSameOriginImageUrl(origin+path,origin);
+async function firmwareImage(origin:string,ota:OtaImageLookup|undefined,p:Principal,path:string,body:Uint8Array):Promise<SdkResponse>{
+ requireThat(body.length===0);
  const image=await ota?.image(p,path);requireThat(image,404,'not_found');
  const manifest=parseEspOtaManifest(image.manifest);assertSameOriginImageUrl(manifest.url,origin);
- requireThat(manifest.url===origin+path&&image.bytes.byteLength===manifest.image_size&&createHash('sha256').update(image.bytes).digest('hex')===manifest.sha256,500,'image_integrity');
- return {status:200,headers:{'content-type':'application/octet-stream','content-length':String(image.bytes.byteLength),'cache-control':'no-store'},body:image.bytes};
+ requireThat(manifest.url===origin+path&&image.bytes instanceof Uint8Array&&image.bytes.byteLength===manifest.image_size,500,'image_integrity');
+ const bytes=Buffer.from(image.bytes);
+ requireThat(createHash('sha256').update(bytes).digest('hex')===manifest.sha256,500,'image_integrity');
+ return {status:200,headers:{'content-type':'application/octet-stream','content-length':String(bytes.length),'cache-control':'no-store'},body:bytes};
 }
 function requestPath(path:string):void {
  requireThat(path.startsWith('/')&&!/[?#\\\x00-\x20]/.test(path)&&path.length<=256,404,'not_found');
@@ -32,14 +36,19 @@ async function authenticateBearer(auth:Authenticate,header:string|undefined):Pro
  requireThat(/^Bearer [\x21-\x7e]{1,192}$/.test(header??''),401,'unauthorized');
  const p=await auth(header!.slice(7));requireThat(p,401,'unauthorized');return p;
 }
-export interface DeviceImageServerOptions extends Pick<SdkOptions,'origin'|'authenticate'|'onError'> {ota?:Pick<OtaProvider,'image'>}
+export interface DeviceImageServerOptions extends Pick<SdkOptions,'origin'|'authenticate'|'onError'> {ota?:DeviceOtaCatalog}
 /** GET-only HTTPS data plane for R1. It never handles command/session/manifest POSTs. */
 export class DeviceImageServer {
- constructor(private readonly options:DeviceImageServerOptions){assertSameOriginImageUrl(options.origin+'/firmware.bin',options.origin);}
+ private readonly options:Readonly<DeviceImageServerOptions>;
+ constructor(options:DeviceImageServerOptions){
+  assertSameOriginImageUrl(options.origin+'/firmware.bin',options.origin);
+  requireThat(!options.ota||options.ota.origin===options.origin,500,'ota_origin_mismatch');
+  this.options={...options};
+ }
  async handle(request:SdkRequest):Promise<SdkResponse>{
   try{
    requireThat(request.method==='GET',405,'get_required');requestPath(request.path);
-   requireThat(request.path!==DEVICE_LINK_PATH&&!request.path.startsWith('/api/device/v1/')&&!request.path.startsWith('/api/lockers/gateway/'),404,'not_found');
+   requireThat(isDeviceImagePath(request.path)&&this.options.origin.length+request.path.length<256,404,'not_found');
    const p=await authenticateBearer(this.options.authenticate,request.authorization);
    linkPrincipal(p);return await firmwareImage(this.options.origin,this.options.ota,p,request.path,request.body);
   }catch(error){

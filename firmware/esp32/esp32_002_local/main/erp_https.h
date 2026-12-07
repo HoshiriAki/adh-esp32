@@ -24,12 +24,6 @@ esp_err_t https_post_diagnosed(const char *url, const char *json, const char *au
 // A bounded, certificate-validated HTTPS POST. The caller interprets the HTTP status.
 esp_err_t https_post(const char *url, const char *json, const char *authorization,
                      char *response, size_t capacity, int *status);
-#if CONFIG_CAB_R1_WSS
-typedef struct {
-    const char *origin;        /* authenticated configured HTTPS DNS origin */
-    const char *authorization; /* credential for that origin, never manifest input */
-    uint32_t generation;      /* accepted WSS announcement's immutable generation */
-} https_ota_binding_t;
 /* Pure validation, no connection or credential access. Keep it identical at
  * manifest admission and when constructing the actual authenticated GET. */
 #include <string.h>
@@ -58,6 +52,12 @@ static inline bool https_ota_origin_matches(const char *origin, const char *url)
         if (*p < 0x21 || *p > 0x7e || *p == '#' || *p == '\\' || *p == '@') return false;
     return true;
 }
+#if CONFIG_CAB_R1_WSS
+typedef struct {
+    const char *origin;        /* authenticated configured HTTPS DNS origin */
+    const char *authorization; /* credential for that origin, never manifest input */
+    uint32_t generation;      /* accepted WSS announcement's immutable generation */
+} https_ota_binding_t;
 /* Binding and strings must remain alive during the synchronous attempt. No
  * poll, redirect, new generation or control-session permission is acquired. */
 ota_transport_t https_ota_transport_announced(const https_ota_binding_t *binding);

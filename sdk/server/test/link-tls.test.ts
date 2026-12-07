@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer as httpsServer } from 'node:https';
+import { createServer as httpsServer, request as httpsRequest } from 'node:https';
 import { createServer as httpServer, type Server } from 'node:http';
 import { connect as tlsConnect, type TLSSocket } from 'node:tls';
 import { connect as tcpConnect } from 'node:net';
@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { DeviceLinkV2, DEVICE_LINK_PATH, MemoryDemoStore, staticDeviceAccessKeys, nodeDeviceLinkV2Upgrade, decodeDeviceLink, type DeviceLinkEnvelope } from '../src/index.js';
+import { DeviceImageServer, DeviceOtaCatalog, DeviceLinkV2, DEVICE_LINK_PATH, MemoryDemoStore,
+  staticBearerAuth, staticDeviceAccessKeys, nodeDeviceLinkV2Upgrade, nodeHandler, decodeDeviceLink, type DeviceLinkEnvelope } from '../src/index.js';
 
 const id=()=>randomBytes(16).toString('hex');
 const access=Buffer.from('local fixture only');
@@ -64,10 +65,22 @@ test('real TLS + raw RFC6455 client: subprotocol only, fragmented handshake, mas
  const sockets:TLSSocket[]=[];let secure:Server|undefined;let plaintext:Server|undefined;
  try{
   execFileSync(process.env.OPENSSL??'openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost'],{stdio:'ignore'});
-  const ca=readFileSync(cert);const issuer=new MemoryDemoStore();const sdk=new DeviceLinkV2({store:issuer,origin:'https://localhost',resolveAccessKey:staticDeviceAccessKeys([{principal,key:access}])});
+  const ca=readFileSync(cert);const issuer=new MemoryDemoStore();const origin='https://localhost';
+  const wrongBoard={...principal,hwRev:'unprovisioned'};const board={target:'YN038-V1.1',model:9};
+  const ota=new DeviceOtaCatalog(origin,[{principal,...board}]);const image=Buffer.from('temporary-unsigned-r1-fixture');
+  const path='/artifacts/r1/fixture.bin';const manifest=ota.register(principal,{...board,release_counter:1,version:'fixture.1',url:origin+path},image);
+  const sdk=new DeviceLinkV2({store:issuer,origin,ota,resolveAccessKey:staticDeviceAccessKeys([{principal,key:access}])});
   const upgrade=nodeDeviceLinkV2Upgrade(sdk);
-  secure=httpsServer({key:readFileSync(key),cert:ca},(_req,res)=>{res.writeHead(404);res.end();});secure.on('upgrade',upgrade);
+  const authenticate=staticBearerAuth([{token:'ready-device-bearer',principal},{token:'other-device-bearer',principal:wrongBoard}]);
+  secure=httpsServer({key:readFileSync(key),cert:ca},nodeHandler(new DeviceImageServer({origin,ota,authenticate})));secure.on('upgrade',upgrade);
   const securePort=await port(secure);
+  const get=(route:string,token='ready-device-bearer',method='GET')=>new Promise<{status:number;body:Buffer;length:string|undefined;location:string|undefined}>((resolve,reject)=>{
+   const req=httpsRequest({host:'127.0.0.1',servername:'localhost',port:securePort,path:route,method,ca,
+    headers:{authorization:'Bearer '+token,...(method==='POST'?{'content-length':'2'}:{})}},res=>{
+    const bytes:Buffer[]=[];res.on('data',(part:Buffer)=>bytes.push(part));
+    res.on('end',()=>resolve({status:res.statusCode!,body:Buffer.concat(bytes),length:res.headers['content-length'],location:res.headers.location}));
+   });req.on('error',reject);req.end(method==='POST'?'{}':undefined);
+  });
   const connect=(trusted=true,servername='localhost')=>new Promise<Client>((resolve,reject)=>{
    const socket=tlsConnect({host:'127.0.0.1',port:securePort,servername,...(trusted?{ca}:{})});sockets.push(socket);
    socket.once('secureConnect',()=>resolve(new Client(socket)));socket.once('error',reject);
@@ -101,6 +114,17 @@ test('real TLS + raw RFC6455 client: subprotocol only, fragmented handshake, mas
   c.socket.write(clientFrame(data(request('READY'))));
   const cmd={id:'00000000-0000-0000-0000-000000000001',siteId:principal.siteId,mappingVersion:'E100' as const,holdMs:200 as const,row:1,column:1,expiresAt:new Date(Date.now()+12000).toISOString()};
   await sdk.issueCommand(principal,cmd);const delivered=await c.message();assert.equal(delivered.type,'COMMAND_DELIVERY');assert.equal(delivered.payload.commandId,cmd.id);
+  assert.equal(await sdk.announceOta(principal,manifest),true);
+  const announced=await c.message();assert.equal(announced.type,'OTA_AVAILABLE');assert.equal(announced.sessionId,sessionId);
+  assert.deepEqual(JSON.parse(JSON.stringify(announced.payload)),{schema:1,available:true,manifest});
+  assert.equal((await get(path,'invalid-bearer')).status,401);
+  assert.equal((await get(path,'other-device-bearer')).status,404);
+  assert.equal((await get('/api/device/v1/firmware/manifest','ready-device-bearer','POST')).status,405);
+  for(const invalid of [path+'?different','/artifacts/r1/%66ixture.bin','/artifacts/../artifacts/r1/fixture.bin',path+'/'])
+   assert.equal((await get(invalid)).status,404);
+  const got=await get(path);assert.equal(got.status,200);assert.equal(got.location,undefined);
+  assert.equal(Number(got.length),manifest.image_size);assert.equal(createHash('sha256').update(got.body).digest('hex'),manifest.sha256);
+  assert.deepEqual(got.body,image);
   const event=request('EVENT',{eventId:`${bootId}-0000000000000001`,sequence:'1',type:7,uptimeMs:'12',payloadHex:'7b7d'});
   const result=request('COMMAND_RESULT',{commandId:cmd.id,outcome:'not_sent',mechanicalConfirmed:false});
   c.socket.write(Buffer.concat([clientFrame(data(event)),clientFrame(data(result))]));

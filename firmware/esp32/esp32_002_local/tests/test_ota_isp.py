@@ -5,7 +5,6 @@ build directory (or use MBEDTLS_SOURCE); never accesses serial/device/eFuse.
 """
 import hashlib
 import io
-import json
 import os
 import runpy
 from pathlib import Path
@@ -14,8 +13,6 @@ import subprocess
 import tarfile
 import tempfile
 import urllib.request
-from cryptography.hazmat.primitives.asymmetric import rsa, padding
-from cryptography.hazmat.primitives import hashes, serialization
 
 ROOT = Path(__file__).resolve().parents[1]
 STUBS = {
@@ -132,10 +129,17 @@ def main():
                 tf.extractall(build)
             mbed = build / 'mbedtls-2.28.9'
         for name in ['cJSON.h', 'cJSON.c']:
-            data = urllib.request.urlopen('https://raw.githubusercontent.com/DaveGamble/cJSON/v1.7.19/' + name, timeout=60).read()
+            if 'CJSON_SOURCE' in os.environ:
+                data = (Path(os.environ['CJSON_SOURCE']) / name).read_bytes()
+            else:
+                data = urllib.request.urlopen('https://raw.githubusercontent.com/DaveGamble/cJSON/v1.7.19/' + name, timeout=60).read()
             (build / name).write_bytes(data)
         for name, text in STUBS.items():
             (build / name).write_text(text, encoding='utf-8')
+        # RSA fixture is for the separate host-only kind=2 simulator, never ESP32 OTA.
+        from cryptography.hazmat.primitives.asymmetric import rsa, padding
+        from cryptography.hazmat.primitives import hashes, serialization
+
         image = bytes(range(256)) * 3
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         pub = key.public_key().public_bytes(serialization.Encoding.PEM,
@@ -148,19 +152,17 @@ def main():
                     len(image).to_bytes(4, 'big') + (100).to_bytes(4, 'big') +
                     field('board-rev-a', 48) + field('2.0', 32) +
                     field('https://updates.example/image.bin', 256) + hashlib.sha256(image).digest())
-            signature = key.sign(data, padding.PKCS1v15(), hashes.SHA256())
-            fixtures += arr(name + '_signature', signature) + arr(name + '_canonical', data)
+            fixtures += arr(name + '_canonical', data)
+            if kind == 2:
+                fixtures += arr('adh_signature', key.sign(data, padding.PKCS1v15(), hashes.SHA256()))
         (build / 'ota_fixtures.h').write_text(fixtures, encoding='ascii')
         exe = build / ('ota_isp.exe' if os.name == 'nt' else 'ota_isp')
-        (build / 'ota_test_policy.h').write_text(
-            '#define OTA_RELEASE_TARGET "board-rev-a"\n#define OTA_RELEASE_COUNTER 1U\n'
-            '#define OTA_RELEASE_MODEL 100U\n#define OTA_RELEASE_PUBLIC_KEY_PEM ' +
-            json.dumps(pub.decode('ascii')) + '\n', encoding='ascii')
         sources = [ROOT / 'main/ota_manager.c', ROOT / 'main/adh_isp.c',
                    ROOT / 'main/ota_service.c', build / 'cJSON.c',
                    ROOT / 'tests/test_ota_isp.c'] + list((mbed / 'library').glob('*.c'))
         cmd = [gcc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-DADH_ISP_HOST_SIM',
-               '-include', str(build / 'ota_test_policy.h'),
+               '-DOTA_LEGACY_HOST_FIXTURE', '-DOTA_RELEASE_TARGET="board-rev-a"',
+               '-DOTA_RELEASE_MODEL=100U', '-DOTA_RELEASE_COUNTER=1U',
                '-I' + str(build), '-I' + str(ROOT / 'main'), '-I' + str(mbed / 'include'),
                *map(str, sources), '-Wl,--wrap=mbedtls_pk_verify', '-o', str(exe)]
         if os.name == 'nt':
@@ -174,8 +176,8 @@ def main():
                         str(ROOT / 'main/adh_isp.c'), '-o', str(obj)], env=env, check=True)
         nm = Path(gcc).with_name('nm.exe' if os.name == 'nt' else 'nm')
         symbols = subprocess.check_output([str(nm), str(obj)], env=env, text=True)
-        assert 'adh_isp_simulate' not in symbols
-        print('PASS production ISP has no simulator entry point', flush=True)
+        assert all(word not in symbols for word in ('adh_isp_simulate', 'mbedtls_', 'ota_digest_verify'))
+        print('PASS production ISP has no simulator or crypto dependency', flush=True)
 
 if __name__ == '__main__':
     main()

@@ -43,7 +43,7 @@ The manifest is an unsigned JSON object with exactly these fields:
 }
 ```
 
-The values above are structural examples only. Production target/model must come from the actual YN038 profile and existing device identity; do not copy the example values. The first R1 candidate starts at release counter 1, with each subsequent application release incrementing the sequence. Counter is ordinary release metadata and a downgrade guard against stale/accidental delivery, not a security boundary.
+The values above are structural examples only. The production [YN038 overlay](../sdkconfig.r1.yn038.defaults) selects `CAB_R1_OTA_YN038_V11`; [compiled metadata](../main/ota_release_policy.h) maps the board revision confirmed by [PR #23 archive](../release/huangpu-20261205/README.md) to `YN038-V1.1` and uses ESP-IDF's actual `ESP_CHIP_ID_ESP32S3` (`0x0009`) as the native image discriminator. This numeric OTA model is distinct from an authenticated principal's provisioned model/revision strings; the SDK binds that actual principal explicitly to the target/model pair. `version` is the real `esp_app_desc_t.version`; the local compiled release counter starts at 1 and advances for each subsequent application release. Counter is ordinary release metadata and a downgrade guard against stale/accidental delivery, not a security boundary.
 
 `ota_manifest_encode` may retain the existing **392-byte** canonical `ADHUPD1\0` encoding for deterministic C/Node field equality:
 
@@ -86,9 +86,9 @@ Power loss before commit leaves the old boot selection; interrupted inactive slo
 
 ## ADH package/state machine: honest fail-closed
 
-[ADH ISP](../main/adh_isp.c) validates the same signature envelope with kind=2, exact board/model/release counter, a **raw binary** <=48 KiB, exact package length and SHA-256; callers must explicitly convert sparse Intel HEX using a trusted release tool before signing (a `.hex` text file is NOT flashed as binary). Preflight additionally requires safe supply, verified target identity, and physically inhibited outputs.
+[ADH ISP](../main/adh_isp.c) has no production package consumer. The host-only kind=2 simulator retains a distinct package and policy boundary, including fixture authentication, exact board/model/release counter, a **raw binary** ≤48 KiB and exact length/SHA-256. Its preflight models safe supply, verified target identity and physically inhibited outputs. ESP32 kind=1 manifests cannot enter that interface.
 
-Production `adh_isp_run` **always returns ESP_ERR_NOT_SUPPORTED** after successful validation: it never acquires hardware, resets/power-cycles the STC, sends Modbus ISP fiction, erases or writes a target. Missing protocol cannot be enabled by a server flag. Successful firmware package validation is not a claim of successful programming. Caller-owned status tracks VALIDATING/READY/REJECTED and result. Reinitialization is explicit; no blind resume/retry after failed programming.
+Production `adh_isp_run` **always returns ESP_ERR_NOT_SUPPORTED**; it never acquires hardware, resets/power-cycles the STC, sends ISP, erases or writes a target. Missing protocol cannot be enabled by a server flag. The host-only successful simulation is not successful physical programming, and no current production signing key is required for this disabled path.
 
 The host-only semantic simulator covers ENTERING -> IDENTIFYING -> ERASING -> PROGRAMMING (128-byte chunks) -> VERIFYING -> REBOOTING -> COMPLETE, with explicit FAILED/CANCELLED terminal states, maintenance exclusion and accurate programmed byte count. It operates against an in-memory fake flash, not fabricated STC frames. It is only compiled with `ADH_ISP_HOST_SIM`; defining that on `ESP_PLATFORM` is a compile error. Production object exports no simulator entry point. These are simulated state-machine results, **not a hardware ISP claim**.
 

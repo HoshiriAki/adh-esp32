@@ -19,13 +19,21 @@ menu "ESP32-002 cabinet maintenance"
         help
             WSS is the only production business transport. The R0 worker is
             compiled separately by compatibility tests, not by the firmware.
-    config CAB_R1_OTA_TEST_BUILD
-        bool "Build an explicitly unqualified R1 OTA test image"
-        depends on CAB_ERP_GATEWAY
+    config CAB_R1_OTA_YN038_V11
+        bool "Enable app-only OTA for the YN038 V1.1 ESP32-S3 profile"
+        depends on CAB_ERP_GATEWAY && IDF_TARGET_ESP32S3
         default n
         help
-            Allows synthetic, local signing-test input. This does not qualify
-            a firmware release and must never authorize a deployed update.
+            Select the known YN038 V1.1 board identity and keep native A/B
+            rollback. Does not authorize partition migration or factory flashing.
+    config CAB_R1_OTA_RELEASE_COUNTER
+        int "This application's OTA release sequence"
+        depends on CAB_R1_OTA_YN038_V11
+        range 1 2147483647
+        default 1
+        help
+            Increase for each subsequent published image. This is a local
+            compatibility floor, not an eFuse value or an authentication check.
     config CAB_SETUP_BUTTON_YN038
         bool "Enable YN038 Rev1.0 SW2 GPIO0 runtime setup button (confirm physical board first)"
         depends on IDF_TARGET_ESP32S3

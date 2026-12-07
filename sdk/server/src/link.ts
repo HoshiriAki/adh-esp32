@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { assertSameOriginImageUrl, parseEspOtaManifest, type EspOtaManifest } from './ota.js';
+import { assertSameOriginImageUrl, type EspOtaManifest } from './ota.js';
+import type { DeviceOtaCatalog } from './ota-catalog.js';
 import { event, integer, keys, object, ProtocolError, requireThat, text, type Command, type JsonObject, type Outcome, type Principal } from './protocol.js';
 import type { CommandRecord, DeviceStore, DeviceTransaction, SessionRecord } from './store.js';
 import { canonicalLinkContent, commandId, decodeDeviceLink, deviceLinkTranscript, encodeDeviceLink, hex32, HEX_64, linkId, linkPrincipal, unixMs, type DeviceLinkEnvelope, type DeviceLinkIdentity } from './link-wire.js';
@@ -7,6 +8,8 @@ import { canonicalLinkContent, commandId, decodeDeviceLink, deviceLinkTranscript
 export type ResolveDeviceAccessKey = (identity:Readonly<DeviceLinkIdentity>)=>Promise<Uint8Array|null>;
 export interface DeviceLinkV2Options {
  store:DeviceStore;origin:string;resolveAccessKey:ResolveDeviceAccessKey;
+ /** Same host-local catalog used by DeviceImageServer. No catalog means no OTA announcements. */
+ ota?:DeviceOtaCatalog;
  clock?:()=>number;readyLeaseMs?:number;retryMs?:number;maxConnections?:number;maxPendingCommands?:number;
  /** Fixed error category only; input and credentials are never forwarded. */
  onError?:(code:'link_internal_failure')=>void;
@@ -53,10 +56,11 @@ export class DeviceLinkV2 {
  readonly #maxConnections:number;readonly #maxPending:number;
  #open=new Set<Connection>();#ready=new Map<string,Connection>();#lanes=new Map<string,Lane>();
  constructor(options:DeviceLinkV2Options){
-  this.#options=options;this.#clock=options.clock??Date.now;this.#lease=options.readyLeaseMs??60000;
+  this.#options={...options};this.#clock=options.clock??Date.now;this.#lease=options.readyLeaseMs??60000;
   this.#retryMs=options.retryMs??1000;this.#maxConnections=options.maxConnections??256;this.#maxPending=options.maxPendingCommands??64;
   integer(this.#lease,5000,120000);integer(this.#retryMs,250,5000);integer(this.#maxConnections,1,4096);integer(this.#maxPending,1,512);
   assertSameOriginImageUrl(options.origin+'/firmware.bin',options.origin);
+  requireThat(!options.ota||options.ota.origin===options.origin,500,'ota_origin_mismatch');
  }
  #now():number{const t=this.#clock();unixMs(t);requireThat(t<=Number.MAX_SAFE_INTEGER-120000,500,'link_clock');return t;}
  #fault():void{try{this.#options.onError?.('link_internal_failure');}catch{/* observer cannot change commit/ACK */}}
@@ -359,15 +363,18 @@ export class DeviceLinkV2 {
   linkPrincipal(principal);const p=structuredClone(principal);
   return this.#serialized(p,async()=>{
    const c=this.#ready.get(keyOf(p));if(!c)return false;
-   await this.#options.store.transaction(p,async tx=>{await this.#bound(tx,c,true);});
+   const session=await this.#options.store.transaction(p,tx=>this.#bound(tx,c,true));
+    if(c.closed||c.phase!=='ready'||this.#ready.get(keyOf(p))!==c||session.expiresAt<=this.#now())return false;
    return this.#send(c,this.#message(c,type,payload));
   });
  }
  /** Health only; not a receipt, readiness indication or command scheduler. */
  async heartbeat(principal:Principal):Promise<boolean>{return this.#notify(principal,'HEARTBEAT',{});}
- /** Trusted host only: publisher has already authorized this signed release for this principal. */
+ /** Trusted host only: only a cataloged release for this exact READY principal can be sent. */
  async announceOta(principal:Principal,value:EspOtaManifest):Promise<boolean>{
-  const manifest=parseEspOtaManifest(value);assertSameOriginImageUrl(manifest.url,this.#options.origin);
+  linkPrincipal(principal);
+  const manifest=this.#options.ota?.forAnnouncement(principal,value);
+  if(!manifest)return false;
   return this.#notify(principal,'OTA_AVAILABLE',{schema:1,available:true,manifest});
  }
  /** Notification only; does not write device config or transmit trust material. */

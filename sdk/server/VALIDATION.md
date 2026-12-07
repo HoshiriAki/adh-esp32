@@ -6,9 +6,13 @@ Copy the SDK sources/tests and manifests to a **new** run directory outside
 this checkout. Run the pinned install and full Node suite there. The R1 TLS
 fixture generates ephemeral localhost certs and tests TLS trust/hostname,
 plaintext rejection, `adh.v2`, masked and fragmented frames, READY gating,
-bidirectional messages and backpressure. Controlled transactions test ACK
-ordering, failing commits, session fencing, expired commands, cancellation,
-push retry, and replay/deduplication. The restart test recreates the SDK over
+bidirectional messages and backpressure. The same TLS fixture checks a current
+READY `OTA_AVAILABLE` announcement and exact HTTPS artifact download with the
+shared explicit principal catalog; denied Bearers, alternate paths and HTTP
+manifest polling are also tested. Catalog unit tests cover immutable local
+snapshots, binding mismatches and independent length/SHA-256 failure handling.
+Controlled transactions test ACK ordering, failing commits, session fencing,
+expired commands, cancellation, push retry, and replay/deduplication. The restart test recreates the SDK over
 one retained test store; it is not proof of actual machine/DB durability.
 
 To test actual C parity after `pnpm build`, set `MAIN` to the ESP32 `main/`
@@ -29,7 +33,14 @@ negative fixtures. Capture command output, exit codes, compiler versions, input
 hashes and binary hashes in a new evidence run. No real device, deployed server,
 full network transport, or production storage adapter is covered by this check.
 
-## Historical v1 validation
+For the unsigned OTA contract, set `SDK_OTA_DIST` to that isolated SDK's `dist/`
+path, `CJSON_DIR` as above, and `MBEDTLS_SOURCE` to an existing mbedTLS 2.28 source
+tree. Run `python3 firmware/esp32/esp32_002_local/tests/test_sdk_ota_contract.py`
+from the repository root. It generates key-free unsigned fixtures with the SDK,
+feeds them into the actual firmware parser and compares the 392-byte encoder
+output; it also exercises independent C SHA-256 and malformed JSON rejection.
+
+## Historical v1 validation (not the R1 contract)
 
 This is the initial development check, not the final delivery commit evidence.
 The integration lead's final clean-commit records additionally cover subsequent
@@ -60,7 +71,7 @@ lockfile (exit 0); subsequent reproducibility uses `--frozen-lockfile`.
 All four validation commands above returned **exit 0**. Test result: **18 passed,
 0 failed, 0 skipped** (unit + temporary localhost HTTPS fixture + OTA canonical
 and real RSA signing tests). Typecheck/build include the minimal HTTPS example.
-Temporary TLS and release signing keys are generated during tests, never shipped.
+That historical run generated disposable TLS and OTA release keys; those OTA signing fixtures are not part of the R1 SDK. TLS fixture keys remain in temporary test directories only.
 
 Captured local log: `sdk-validation.log` (ignored build/test artifact).
 SHA-256:

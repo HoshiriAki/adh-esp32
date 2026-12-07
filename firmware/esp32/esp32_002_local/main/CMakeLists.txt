@@ -18,20 +18,6 @@ if(CONFIG_CAB_LOCAL_CONTROL_LAB)
 endif()
 idf_component_register(SRCS ${sources} PRIV_REQUIRES ${requires} EMBED_TXTFILES ${embedded})
 
-# Approved release trust is an audited public-key header stored outside the checkout.
-# Never pass or embed a signing private key. A test-only image is not a field candidate.
-set(ADH_OTA_RELEASE_HEADER "" CACHE FILEPATH "Approved OTA release policy header (public inputs only)")
-if(CONFIG_CAB_ERP_GATEWAY AND NOT CONFIG_CAB_R1_OTA_TEST_BUILD AND
-   "${ADH_OTA_RELEASE_HEADER}" STREQUAL "")
-    message(FATAL_ERROR "R1 release build requires approved ADH_OTA_RELEASE_HEADER")
-endif()
-if(NOT "${ADH_OTA_RELEASE_HEADER}" STREQUAL "")
-    if(NOT IS_ABSOLUTE "${ADH_OTA_RELEASE_HEADER}" OR NOT EXISTS "${ADH_OTA_RELEASE_HEADER}")
-        message(FATAL_ERROR "OTA public policy must be an existing absolute header path")
-    endif()
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE OTA_RELEASE_POLICY_HEADER="${ADH_OTA_RELEASE_HEADER}")
-endif()
-
 # Optional device-local provisioning input. Pass a PRIVATE source path, never a
 # password value on the command line or in tracked configuration. The resulting
 # firmware, objects, archives and build directory are password-equivalent secrets.

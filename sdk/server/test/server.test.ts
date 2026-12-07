@@ -74,9 +74,13 @@ test('same durable event survives new session envelope, changed content conflict
  assert.equal((await post(sdk,'/api/device/v1/events',{...e,sessionId:sid2,generation:8})).status,200);assert.equal((await post(sdk,'/api/device/v1/events',{...e,sessionId:sid2,generation:8,payload:'00'})).status,409);
 });
 test('image GET rejects a provider length/hash mismatch, off-origin URL and cannot redirect',async()=>{
- const {generateKeyPairSync}=await import('node:crypto');const {createSignedManifest}=await import('../src/index.js');const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});const bytes=Buffer.from('image');let url='https://device.example/image.bin';let corrupt=true;
- const sdk=new DeviceServer({origin:'https://device.example',store:new MemoryDemoStore(),authenticate:staticBearerAuth([{token,principal}]),ota:{manifest:async()=>null,image:async()=>({bytes:corrupt?Buffer.from('corrupt'):bytes,manifest:createSignedManifest({release_counter:2,model:0,target:'esp32s3',version:'2',url},bytes,privateKey)})}});
- const get=()=>sdk.handle({method:'GET',path:'/image.bin',authorization:'Bearer '+token,body:Buffer.alloc(0)});assert.equal((await get()).status,500);corrupt=false;url='https://other.example/image.bin';assert.equal((await get()).status,500);url='https://device.example/image.bin';const r=await get();assert.equal(r.status,200);assert.equal(r.headers.location,undefined);assert.deepEqual(r.body,bytes);
+ const {createManifest}=await import('../src/index.js');const bytes=Buffer.from('image');let url='https://device.example/image.bin';let returned=bytes;
+ const sdk=new DeviceServer({origin:'https://device.example',store:new MemoryDemoStore(),authenticate:staticBearerAuth([{token,principal}]),ota:{manifest:async()=>null,image:async()=>({bytes:returned,manifest:createManifest({release_counter:2,model:9,target:'esp32s3',version:'2',url},bytes)})}});
+ const get=()=>sdk.handle({method:'GET',path:'/image.bin',authorization:'Bearer '+token,body:Buffer.alloc(0)});
+ for(const invalid of ['imag','image+','Image']){returned=Buffer.from(invalid);assert.equal((await get()).status,500);}
+ returned=bytes;url='https://other.example/image.bin';assert.equal((await get()).status,500);
+ url='https://device.example/other.bin';assert.equal((await get()).status,500);
+ url='https://device.example/image.bin';const r=await get();assert.equal(r.status,200);assert.equal(r.headers.location,undefined);assert.deepEqual(r.body,bytes);
 });
 test('explicit legacy only, no v1 downgrade; OTA snake_case contract',async()=>{
  const legacy=setup(undefined,0);assert.equal((await post(legacy,poll,{})).status,200);assert.equal((await post(legacy,'/api/device/v1/session/bootstrap',hello)).status,403);

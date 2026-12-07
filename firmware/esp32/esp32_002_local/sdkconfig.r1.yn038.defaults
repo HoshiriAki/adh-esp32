@@ -1,6 +1,8 @@
 # R1 YN038 V1.1 candidate profile. Use a fresh SDKCONFIG, not the frozen R0 archive.
 # Electrical values copied only from the confirmed Huangpu PR23 overlay.
 CONFIG_CAB_ERP_GATEWAY=y
+CONFIG_CAB_R1_OTA_YN038_V11=y
+CONFIG_CAB_R1_OTA_RELEASE_COUNTER=1
 # CONFIG_CAB_LOCAL_CONTROL_LAB is not set
 # CONFIG_CAB_SETUP_SERIAL_CREDENTIALS is not set
 CONFIG_CAB_ETHERNET_W5500=y

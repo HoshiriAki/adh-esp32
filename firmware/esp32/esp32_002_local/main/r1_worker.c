@@ -296,6 +296,18 @@ static bool push_ota_status(const char *corr,const char *override,esp_err_t erro
 
 static void lost(bool fault);
 
+typedef struct {
+    uint32_t generation;
+    const r1_link_t *session; /* NULL only after a deliberate single-socket handoff. */
+} ota_grant_t;
+
+static bool ota_grant_current(void *ctx)
+{
+    const ota_grant_t *grant=ctx;
+    return ota_safe(NULL) && network_manager_is_current(grant->generation) && network_manager_server_online() &&
+        active==grant->session && (!active || r1_link_generation(active)==grant->generation);
+}
+
 static bool ota_announcement(const r1_wire_t *m)
 {
     if (!ota_safe(NULL)) return push_ota_status(m->id,"deferred",ESP_ERR_INVALID_STATE);
@@ -314,7 +326,8 @@ static bool ota_announcement(const r1_wire_t *m)
         }
         lost(false);
     }
-    esp_err_t e=ota_service_install_announced(json,strlen(json),creds.origin,authorization,generation,ota_safe,NULL);
+    ota_grant_t grant={.generation=generation,.session=active};
+    esp_err_t e=ota_service_install_announced(json,strlen(json),creds.origin,authorization,generation,ota_grant_current,&grant);
     free(json);
     if (e==ESP_OK) ota_committed=true;
     else atomic_store(&maintenance_busy,false);

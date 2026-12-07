@@ -568,7 +568,7 @@ typedef struct {
 static bool stream_valid(void *opaque)
 {
     ota_stream_t *s = opaque;
-    /* The signed, prevalidated manifest grants this bounded download, not a
+    /* The prevalidated manifest permits this bounded download, not a
      * physical-operation lease. A long transfer must not extend command rights. */
 #if CONFIG_CAB_ETHERNET_W5500
     if (s && s->route != NETWORK_CELLULAR && (s->bounded.expired || !native_valid(&s->bounded.binding))) return false;
