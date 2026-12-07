@@ -6,6 +6,15 @@
 
 **不拆成 R1.0、R1.1、R1.2 或多个相互等待的子工作包。** 下文的工作顺序只是同一工作包内部的工程依赖，不形成独立交付、独立审批或阶段性 PASS。目标是减少重复交接和上下文损耗，同时保留原分包计划预期的最终功能与验收结果。
 
+## 0. Owner 决策 — ESP32 OTA 不实施固件发布者认证（2026-12-08）
+
+Owner 明确决定：本项目不建设固件发布者身份认证体系。**ESP32 应用 OTA（manifest kind=1）不使用 RSA、公钥/私钥、数字签名、PKI 或外部发布策略 Header。** 不生成、索取、保存或配置正式 OTA 签名密钥；不得继续把发布密钥作为正式构建门禁。
+
+本决定是有意识的项目范围取舍：设备通过现有已认证 WSS 会话接收 OTA_AVAILABLE，通过现有 TLS/HTTPS 下载镜像；设备检查 manifest 字段、目标型号、版本/计数器、精确长度和 SHA-256。SHA-256 只检测镜像相对于 manifest 的传输/存储不一致，**不证明发布者身份，也不能抵御同时替换 manifest 与镜像的服务器侧篡改**。本项目接受这一限制，不得将其描述为签名认证、可信发布证明或供应链安全。
+
+本决定只适用于 ESP32 应用 OTA 的 kind=1。STC ISP 的 kind=2 路径仍保持 `NOT_SUPPORTED`，不得借此启用实际 STC 写入，也不得把 kind=1 的简化 Manifest 用于 STC ISP。现有设备身份认证、WSS 会话、TLS/HTTPS、物理动作约束、A/B 更新和启动回滚继续保留；不另行扩张安全架构。
+
+
 ## 1. 精确基线与决策依据
 
 | 项目 | 固定事实 |
@@ -23,7 +32,7 @@ PR #23 保持 OPEN / Draft，不修改其 Head、Base 或历史。PR #23 的 pol
 
 ## 2. R1 唯一目标
 
-交付一版以 **WSS 全双工为唯一生产业务通信通道**、具备完整网络自动切换能力、ESP32 安全 OTA、远程诊断调试能力，并将正式产品功能默认启用的 C / ESP-IDF 固件；同步完成必要的 Server SDK / 服务端协议适配、测试、构建、证据和现场交接材料。
+交付一版以 **WSS 全双工为唯一生产业务通信通道**、具备完整网络自动切换能力、ESP32 OTA 更新与恢复、远程诊断调试能力，并将正式产品功能默认启用的 C / ESP-IDF 固件；同步完成必要的 Server SDK / 服务端协议适配、测试、构建、证据和现场交接材料。
 
 R1 不再承担与目标无关的全面代码重组。只有为实现单一 owner、全双工通信、网络状态机、OTA 和远程调试所必需的模块边界调整才属于本包。不得为了“模块化完成度”大规模改写稳定业务代码。
 
@@ -108,30 +117,43 @@ Ethernet 恢复后须先完成新承载认证和同步，再提升为 active；�
 - Wi-Fi STA 默认参与网络优先级；维护 AP 是独立本地配置接口。服务器验证、WSS 重连、网络切换不得关闭 AP 或重置配置向导。
 - 不擅自写入 CGDCONT、APN、SIM 或 PDP 配置；只有在有明确模组文档和必要需求时才扩展。现有不支持的配置必须清楚报告，不得忽略后宣称联网成功。
 
-## 6. OTA：默认启用的 ESP32 安全更新闭环
+## 6. OTA：默认启用的 ESP32 更新与恢复闭环（无发布者认证）
 
-### 6.1 默认行为
+### 6.1 明确的 Owner 决策
 
-- 正式固件默认启用 OTA service、更新通知接收、版本检查、签名验证、状态上报和 A/B 安装流程；不得再依靠烧录时手工打开一个隐藏开关。
-- OTA_AVAILABLE 通过 WSS 控制通道到达；镜像可通过经过认证的 HTTPS 数据流下载。
-- OTA 自动执行仅限服务端发布策略明确授权的签名版本，并且设备处于安全维护窗口：无正在执行的物理动作、无未解决 UNKNOWN、无未提交关键结果、维护 lease 已取得、目标槽和布局已确认。条件不满足时延后并上报原因，不强行重启。
-- Release policy 必须由受信任的发布配置提供 target、model、可信公钥和 release counter。缺少这些输入时构建/发布资格失败，不得让设备运行后静默显示 OTA disabled。签名私钥只留在受控发布端。
+ESP32 应用 OTA（kind=1）不进行固件发布者认证。删除 RSA/PKI/数字签名/公钥 pinning/私钥签名和外部 Release Policy Header 的要求。正式构建不得要求 `ADH_OTA_RELEASE_HEADER`、`OTA_RELEASE_PUBLIC_KEY_PEM` 或任何发布密钥输入。
 
-### 6.2 必须实现的安全闭环
+这是本项目明确接受的范围取舍：已认证 WSS 会话负责设备与业务服务器之间的会话；TLS/HTTPS 负责连接到配置的服务器并保护传输；SHA-256 负责检测下载字节是否与 manifest 声明一致。SHA-256 **不是发布者认证**。若服务器或镜像存储被控制，攻击者能够同时替换 manifest 与镜像并重算 SHA-256；本项目不针对该场景建设额外认证体系。不得把无签名 OTA 描述为防篡改或发布来源可信。
 
-- 保留现有 OTA_DESIGN 的 canonical signed manifest、RSA/SHA-256 验签、target/model/version/counter/size/hash 校验和 HTTPS 同源/证书校验边界；如修改协议，必须同步更新设备、服务端和交叉测试。
-- 下载只写非活动 OTA slot；严格验证长度、摘要、原生镜像格式和项目/版本信息后才提交 boot partition。
-- 保留 active slot 不变；下载中断、网络 generation 改变、签名错误、镜像损坏或目标不匹配不得破坏当前可启动镜像。
+本决定只针对 ESP32 应用 OTA kind=1。STC ISP kind=2 仍保持 `NOT_SUPPORTED`，不在本次改造中启用或复用新的 ESP32 Manifest。
+
+### 6.2 默认启用与更新通知
+
+- 正式固件默认启用 OTA service、WSS `OTA_AVAILABLE` 通知接收、版本检查、镜像下载、完整性校验、状态上报和 A/B 安装；不依赖烧录时额外提供隐藏开关或密钥。
+- OTA_AVAILABLE 通过现有 WSS 控制通道到达；镜像通过现有、已验证 TLS 的 HTTPS 数据流下载。不得恢复 HTTP manifest polling、long-polling 或其他领单机制。
+- OTA 只接受当前已认证设备会话所关联的服务端通知；目标设备、硬件型号、版本和维护状态必须匹配。这里的会话认证是现有设备通信能力，不是固件发布者签名。
+- Manifest 使用无签名 JSON 契约，字段为 `kind`、`release_counter`、`image_size`、`model`、`target`、`version`、`url`、`sha256`。不包含 `signature`，不允许设备或 SDK 继续要求该字段。
+- `target` / `model` 从已核实的 YN038 硬件 Profile 和现有设备身份数据取得；不得照抄示例值。版本从真实固件构建元数据取得。
+- `release_counter` 仅作为正常版本序列/防止误降级的运行元数据，不是安全边界。首个 R1 候选以 1 为起始序号，后续每个发布镜像递增；设备比较 manifest counter 与当前运行镜像 counter。不得要求 Owner 提供独立批准计数器或外部策略文件。
+- 设备在安装前校验 kind、target、model、版本、counter、长度上限和 URL；下载期间计算 SHA-256，最终长度与 manifest 不一致或摘要不一致即丢弃非活动槽中的本次下载并报告失败。
+- C 与 Node SDK 可以保留现有 392-byte `ADHUPD1` canonical encoding 以便跨语言字段一致性测试；该编码不再签名，任何文档、函数名或测试都不得声称它证明发布者身份。
+
+### 6.3 安装、启动确认与恢复
+
+- 下载只写非活动 OTA slot；严格验证精确长度、SHA-256、ESP-IDF 原生镜像格式、芯片兼容性、项目名和版本后才提交 boot partition。
+- 保留 active slot 不变；下载中断、网络 generation 改变、长度错误、摘要错误或目标不匹配不得破坏当前可启动镜像。
 - 下次启动进入 pending-verify 后运行有界健康检查；只有健康确认后才激活业务 worker。失败或超时触发原生 rollback，并上报真实状态。
-- OTA 状态必须区分 announced、downloaded、verified、boot_committed、pending_verify、healthy、rolled_back、failed；不得把 boot_committed 冒充 healthy。
+- OTA 状态必须区分 announced、downloaded、integrity_checked、boot_committed、pending_verify、healthy、rolled_back、failed；不得把 boot_committed 冒充 healthy，也不得把 SHA 检查称为发布者认证。
 - OTA 下载恢复可采用经验证的断点续传，或安全地丢弃未完成的非活动槽下载后重新开始；不得复用未经校验的部分内容。
+- 更新期间必须绑定当前 network generation、WSS session generation 和同一 manifest；换网或会话失效时中止当前下载/安装事务，恢复后重新同步，不重置业务流程。
 
-### 6.3 明确边界
+### 6.4 维护条件与明确边界
 
+- 自动更新必须通过 WSS OTA_AVAILABLE 明确触发，并且设备处于维护窗口：无正在执行的物理动作、无未解决 UNKNOWN、无未提交关键结果、维护 lease 已取得、目标槽和分区布局已确认。条件不满足时延后并上报原因，不强行重启。
 - 常规 OTA 只更新应用，不修改 gateway_cfg、NVS 凭据、分区表、bootloader 或 eFuse；不得调用 erase_flash。
 - 当前应用超过 1 MiB factory 槽，禁止默认 factory flash；不得把 OTA slot 容量当作 Factory Recovery 可用的证明。
-- R1 不猜测 STC ISP 协议或电气启动条件。ADH 固件包的签名/版本/状态管理可纳入统一 OTA 控制面，但实际 STC 写入后端在协议、电气与恢复路径被证实前继续 NOT_SUPPORTED；不得通过默认开关绕过。
-- Secure Boot、Flash Encryption、eFuse anti-rollback 等不可逆硬件安全配置不随“默认启用”自动烧录；另行评估、授权和现场操作。
+- R1 不猜测 STC ISP 协议或电气启动条件。实际 STC 写入在协议、电气与恢复路径被证实前继续 NOT_SUPPORTED。
+- Secure Boot、Flash Encryption、eFuse anti-rollback 等不可逆硬件配置不随“默认启用”自动烧录；它们不是本次 OTA 需求，不得扩张为 R1 门槛。
 
 ## 7. 远程调试：默认启用，安全地可观测、可诊断
 
@@ -155,7 +177,7 @@ Ethernet 恢复后须先完成新承载认证和同步，再提升为 active；�
 - 在有限时间内调整运行日志等级；
 - 请求安全重启（仅在物理执行已 quiesce、无 UNKNOWN 风险、关键结果已持久化时）。
 
-禁止任意 shell、任意代码执行、任意内存读写、任意文件访问、任意 Modbus/FC10、开柜、NVS 擦写、eFuse、Factory flash 或绕过 OTA 签名。远程调试不得成为第二套物理控制 owner。
+禁止任意 shell、任意代码执行、任意内存读写、任意文件访问、任意 Modbus/FC10、开柜、NVS 擦写、eFuse、Factory flash 或远程改写 OTA 目标/镜像地址/版本元数据。远程调试不得成为第二套物理控制 owner。
 
 ### 7.3 日志与隐私
 
@@ -177,7 +199,7 @@ R1 将产品功能默认值统一调整为启用，不再沿用“代码已实�
 | ML307R Cellular | ENABLED | 网络优先级第三；模组/SIM/PDP 不可用时报告原因 |
 | 自动选网、故障切换、恢复 | ENABLED | Ethernet > Wi-Fi > Cellular；单一 Network Manager |
 | 事件与设备遥测 | ENABLED | 有界队列、durable ACK、不能阻塞物理控制 |
-| ESP32 OTA | ENABLED | 签名发布策略必须有可信输入；安全条件不满足时延期 |
+| ESP32 OTA | ENABLED | 无签名；必须通过 manifest、目标/版本、长度和 SHA-256 完整性检查；安全维护条件不满足时延期 |
 | 远程诊断/调试 | ENABLED | 仅经认证 WSS 和白名单命令 |
 | 维护 AP / 配网恢复 | ENABLED（按维护流程可用） | uplink 验证不得关闭 AP 或重置向导 |
 | 本地实验 HTTP（private_lab） | DISABLED | 明文实验入口不是远程调试，不得暴露公网 |
@@ -208,10 +230,14 @@ R1 将产品功能默认值统一调整为启用，不再沿用“代码已实�
 
 ### 9.3 OTA
 
-- 签名错误、错误 target/model、旧 counter、size/hash 不符、截断/多余字节、TLS/redirect 错误；
-- inactive slot 写入、下载中断、网络 generation 变化、boot commit 失败、pending verify、health timeout、rollback；
-- 证明 active image、配置分区、事件/业务持久化不被不当修改；
-- Server/SDK manifest 与固件 canonical 编码交叉测试。
+- 官方 YN038 构建不需要 RSA 密钥、公钥 Header、私钥、签名工具或外部 Release Policy 输入；必须在没有任何 OTA 签名材料的环境中成功构建。
+- 无签名 Manifest 的 C / Node SDK 字段、类型、边界和 canonical encoding 交叉测试；不得存在 kind=1 RSA sign/verify 调用。
+- 错误 kind、target/model 不匹配、旧 release_counter、版本不匹配、非法 URL、size/hash 格式错误、截断/多余字节、镜像 SHA-256 不匹配、TLS/hostname/redirect 错误。
+- 验证只有镜像字节与 manifest SHA-256 不一致时才因完整性失败；不声称 SHA-256 能证明 manifest 发布者身份。
+- inactive slot 写入、下载中断、网络 generation 变化、boot commit 失败、pending verify、health timeout、rollback。
+- 证明 active image、配置分区、事件/业务持久化不被不当修改。
+- OTA_AVAILABLE 经 WSS 到达；证明生产路径没有 HTTP manifest polling / long-polling。
+- Server SDK Manifest 生成、镜像长度/摘要检查与固件 C parser/canonical encoding 一致。
 
 ### 9.4 远程调试
 
@@ -280,7 +306,7 @@ Owner 明确决定：HW-01 至 HW-17 的真实硬件资格不作为 R1 开始或
 
 ### R1 实现完成判定
 
-只有当全双工唯一通道、网络承载与自动切换、默认启用策略、ESP32 OTA 安全闭环、远程诊断、业务兼容、Server SDK 适配、软件回归、目标构建和证据链全部达到本文件要求，才可记：
+只有当全双工唯一通道、网络承载与自动切换、默认启用策略、ESP32 OTA 完整性与恢复闭环、远程诊断、业务兼容、Server SDK 适配、软件回归、目标构建和证据链全部达到本文件要求，才可记：
 
 - R1_IMPLEMENTATION=PASS
 - R1_FIELD_QUALIFICATION=DEFERRED_NOT_RUN
@@ -292,6 +318,6 @@ Owner 明确决定：HW-01 至 HW-17 的真实硬件资格不作为 R1 开始或
 
 明确不纳入本次 R1：全面重构所有 C 模块；与全双工握手无关的完整组织/租户身份系统；未经协议/电气验证的 STC 实际 ISP 写入；未知设备上的分区表迁移或 Factory flash；不可逆 eFuse/安全启动配置；未经 Owner 授权的生产部署。
 
-出现以下情况时停止对应动作并保留证据，不得静默绕过：物理结果 UNKNOWN；身份/密钥或 TLS 验证失败；network/session generation 不一致；配置提交不确定；目标分区/活动槽未知；OTA manifest 或签名不合法；队列/存储损坏；证据来源或源码 SHA 不匹配。可继续不依赖该项的独立工作，但不得把受阻功能标记为已完成。
+出现以下情况时停止对应动作并保留证据，不得静默绕过：物理结果 UNKNOWN；身份/密钥或 TLS 验证失败；network/session generation 不一致；配置提交不确定；目标分区/活动槽未知；OTA manifest 字段不合法、target/model/version/counter 不匹配或镜像长度/SHA-256 不符；队列/存储损坏；证据来源或源码 SHA 不匹配。可继续不依赖该项的独立工作，但不得把受阻功能标记为已完成。
 
 **最终原则：一个 R1、一个完整交付候选、一套设备与服务端全双工通信、一套网络权威、一套 OTA 与远程诊断路径；软件工程先完成，真实硬件资格在现场完成。**

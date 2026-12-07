@@ -1,5 +1,7 @@
 # ADH-R1-20261207 — unified engineering delivery
 
+> **Historical snapshot, not the current OTA contract.** This report records the implementation state at its original source/test baseline, when ESP32 kind=1 OTA still used RSA-signed manifests and the official profile was blocked on release-policy inputs. Owner decision on 2026-12-08 superseded that publisher-authentication requirement: current R1 must use an unsigned manifest with SHA-256 image-integrity checking. This document remains unchanged as historical evidence; its old signing-policy blocker is not a current Owner input requirement. The firmware code has not yet been changed by this documentation decision.
+
 **Software source and test image, not a field candidate.** Owner authorized software implementation on `esp32-integrated-development`. Hardware qualification remains deferred. The approved production OTA signing policy is not present; the official profile is intentionally blocked instead of silently deploying an updater with missing trust inputs. Do not flash or deploy the test image.
 
 ## Exact subjects

@@ -1,4 +1,4 @@
-# Software-authenticated ESP32 OTA / ADH ISP boundary
+# ESP32 OTA update / ADH ISP boundary
 
 ## Hardware evidence, not assumptions
 
@@ -16,57 +16,64 @@
 
 The integration build reported production app size **0x118450 bytes**, exceeding the retained factory size **0x100000** by **0x18450**. Both 2 MiB OTA slots can contain it. The new full image is **for ota_0/ota_1 only**, not a factory recovery image. **Do not run default `idf.py flash` with this layout**: generated default app flash arguments may point at factory **0x10000**, overwriting into the preserved configuration region. A partition-size warning must not be treated as permission to flash.
 
-[Offline manifest generator](../tests/ota_flash_manifest.py) prints a review-only app-only flash plan without accessing any device. It requires independently confirmed installed-layout SHA-256, active slot, and retained factory recovery SHA-256; only an inactive ota_0/ota_1 destination is allowed. It refuses running-slot writes and explicitly excludes partition-table/bootloader/otadata/NVS/factory/eFuse. The plan does **not** activate the slot or replace a signed remote OTA manifest. Its SHA inventory is not a signature.
+[Offline manifest generator](../tests/ota_flash_manifest.py) prints a review-only app-only flash plan without accessing any device. It requires independently confirmed installed-layout SHA-256, active slot, and retained factory recovery SHA-256; only an inactive ota_0/ota_1 destination is allowed. It refuses running-slot writes and explicitly excludes partition-table/bootloader/otadata/NVS/factory/eFuse. The plan does **not** activate the slot or replace the remote OTA manifest. Its SHA inventory records local artifact identity; it is not publisher authentication.
 
 No exact <=1 MiB recovery binary/hash and no complete wired migration bundle are delivered by this task. **Fresh-device provisioning / partition migration remains BLOCKED pending a separately verified compatible small factory recovery image, its exact hash, configuration backup/restore and activation procedure.** Do not invent a recovery digest or claim the current single production binary is a usable full-board flash package. Existing devices with a separately verified retained recovery and the already-migrated layout can use the authenticated app-only OTA path.
 
-No secure-boot, flash-encryption or hardware anti-rollback provisioning is performed. `CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK` is explicitly rejected at compilation because the IDF health-confirm API would otherwise update a secure-version eFuse. Application signature checks protect the software update path, **not physical reflashing or malicious already-running firmware**.
+No secure-boot, flash-encryption or hardware anti-rollback provisioning is performed. `CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK` is explicitly rejected at compilation because the IDF health-confirm API would otherwise update a secure-version eFuse. The R1 Owner decision removes ESP32 OTA publisher-signature authentication; SHA-256 only detects a mismatch against the delivered manifest and does not protect against a server that replaces both manifest and image. This is an intentional project-scope trade-off.
 
-## Authenticity contract v1
+## ESP32 OTA manifest and integrity contract (R1 unsigned mode)
 
-[Manager API](../main/ota_manager.h) uses a signed canonical manifest, not a naked SHA-256 or an HTTPS success response. Signature is **RSA PKCS#1 v1.5 SHA-256**, RSA >=2048 bits, signature <=512 bytes. Public key is pinned release-engineering input; it is never fetched from the manifest, ERP credentials, or ordinary configuration patch. Signing private keys never enter devices or this repository.
+**Owner decision, 2026-12-08:** ESP32 application OTA kind=1 does not authenticate the firmware publisher. There is no RSA key pair, digital signature, pinned public key, signing private key, PKI, or external release-policy header. Do not generate or request OTA release keys.
 
-`ota_manifest_encode` emits exactly **392 bytes**:
+The device uses the existing authenticated WSS session for OTA_AVAILABLE notification and the existing TLS/HTTPS transport for image download. These authenticate/protect the configured connection, not the firmware publisher. SHA-256 checks that downloaded image bytes match the digest in the manifest. If a server/storage operator or compromise changes both manifest and image and supplies a matching digest, the device cannot detect that. This limitation is explicitly accepted.
+
+The manifest is an unsigned JSON object with exactly these fields:
+
+```json
+{
+  "kind": 1,
+  "release_counter": 2,
+  "image_size": 123456,
+  "model": 1,
+  "target": "YN038-V1.1",
+  "version": "1.0.1",
+  "url": "https://same-origin.example/firmware/app.bin",
+  "sha256": "64 lowercase hex characters"
+}
+```
+
+The values above are structural examples only. Production target/model must come from the actual YN038 profile and existing device identity; do not copy the example values. The first R1 candidate starts at release counter 1, with each subsequent application release incrementing the sequence. Counter is ordinary release metadata and a downgrade guard against stale/accidental delivery, not a security boundary.
+
+`ota_manifest_encode` may retain the existing **392-byte** canonical `ADHUPD1\0` encoding for deterministic C/Node field equality:
 
 | Offset | Size | Meaning |
 |---:|---:|---|
 | 0 | 8 | bytes `41 44 48 55 50 44 31 00` (`ADHUPD1` + NUL) |
-| 8 | 4 | image kind: 1 ESP32, 2 ADH; uint32 big-endian |
-| 12 | 4 | strictly increasing release_counter; uint32 big-endian |
+| 8 | 4 | image kind: 1 ESP32; uint32 big-endian |
+| 12 | 4 | release_counter; uint32 big-endian |
 | 16 | 4 | exact image_size; uint32 big-endian |
-| 20 | 4 | release-policy model discriminator; uint32 big-endian |
+| 20 | 4 | model discriminator from the actual profile; uint32 big-endian |
 | 24 | 48 | exact board/hardware-revision target, NUL-terminated and zero-padded |
 | 72 | 32 | version, NUL-terminated and zero-padded |
 | 104 | 256 | HTTPS URL, NUL-terminated and zero-padded |
 | 360 | 32 | SHA-256 of exact downloaded image bytes |
 
-Strings must be nonempty printable ASCII 0x21..0x7e; space, hidden suffixes, missing NUL, HTTP URLs, URL userinfo, fragment and backslash are rejected. Encode first, SHA-256 canonical bytes, sign that digest using the release private RSA key. Fields cannot be substituted without invalidating the signature. Image bytes additionally undergo exact size and hash verification. ESP-IDF validates native app format/chip compatibility; app description must match the running project name and manifest version.
+This canonical byte sequence is **not signed or authenticated**. Keep it only if useful for stable cross-language serialization/tests; otherwise the implementation may simplify it in one coordinated C/TypeScript protocol change. The JSON object contains no `signature` field. The device validates bounded printable fields, kind=1, exact target/model, version/counter relationship, URL policy, image size and SHA-256 format. After streaming, it verifies exact byte count and recomputed SHA-256, then lets ESP-IDF validate native image format, chip compatibility, project name and version.
 
-Policy comes from [controlled release constants](../main/ota_release_policy.h): exact target/model, pinned PEM public key, compiled running counter. **Default constants are deliberately empty/zero: service refuses updates until provisioned.** Each new signed image MUST compile the same incremented running counter as its signed release counter; otherwise replay protection cannot survive reboot. A release CI check must enforce this. Optional stronger software NVS floor must be raised only after successful health confirmation, never while pending; it is not implemented by this manager. A physical recovery to old software can reset the software floor and is outside this threat model.
+Do not retain kind=1 RSA verification, RSA public-key parsing, signature-size fields, signing APIs, release-key fixtures or a formal-build dependency on `ADH_OTA_RELEASE_HEADER`. Do not replace them with HMAC or another publisher-authentication scheme. Keep ordinary WSS device session authentication and TLS/HTTPS transport.
 
-## Real server client and shared HTTPS
+## WSS notification and shared HTTPS image transport
 
-[OTA service](../main/ota_service.c) is called by the existing ERP network worker, uses `server_session_post("firmware/manifest",...)`, and obtains `https_ota_transport()` from the network agent. No second device identity, CA policy, auth store or background HTTP client is introduced. Strict v1 session required; legacy ERP mode disables OTA. Poll at most hourly after `available=false`; failures retry no earlier than five minutes. Calls run synchronously on the worker, not control/UART callbacks.
+R1 receives `OTA_AVAILABLE` through the existing authenticated WSS control channel. The announcement carries the unsigned manifest described above. Do not call `server_session_post("firmware/manifest",...)`, add a periodic manifest poll, or create a legacy polling fallback. When no update is available, the server simply sends no OTA_AVAILABLE message; device status and release metadata remain available through the normal WSS status/sync path.
 
-Endpoint: `POST /api/device/v1/firmware/manifest`, same origin and credentials as all other session endpoints. Request:
+The image is downloaded through the existing HTTPS transport and authenticated device/image endpoint. Verify TLS certificate and hostname, use the existing device/session credentials where required by the current image endpoint, reject redirects and cross-origin URLs, bound timeout/response sizes, and bind the transfer to one immutable network generation and WSS session generation. A generation/session change aborts the current transaction without changing the boot partition. Do not introduce a second device identity, CA policy, auth store or background HTTP control client. HTTPS is only the OTA image data path, never a command or task-polling path.
 
-```json
-{"schema":1,"session_id":"current-authenticated-session","target":"board-hw-rev","release_counter":12,"version":"1.2.0"}
-```
-
-No-update response: `{"schema":1,"available":false}`. Available response:
-
-```json
-{"schema":1,"available":true,"manifest":{"kind":1,"release_counter":13,"image_size":123456,"model":9,"target":"board-hw-rev","version":"1.3.0","url":"https://same-origin.example/firmware/app.bin","sha256":"64 lowercase hex characters","signature":"512 lowercase hex characters for a 2048-bit RSA signature"}}
-```
-
-Numbers are bounded integral uint32; SHA-256 is exactly 32 bytes; RSA signature is 256..512 bytes (key-dependent). Duplicate keys, trailing content, decoded NULs, nesting deeper than eight containers, oversized/truncated fields and invalid canonical encoding are rejected. JSON is a transport envelope: **only the 392-byte canonical data is signed**, not JSON serialization or the `available` boolean. The service accepts only kind=1; an ADH package must go through the separate disabled ISP path.
-
-The network stream must verify TLS certificate + hostname, use ERP credentials, reject redirects and cross-origin URLs, bound timeout/response sizes, and stay bound to one immutable network generation. Service additionally binds its original server session generation through download and boot commit. Wi-Fi uses IDF HTTPS. Unproven modem SSL hostname validation is NOT replaced with an insecure AT fallback: cellular downloads fail closed until the network implementation has a proved authenticated transport.
+The Server SDK's `OtaProvider` selects an immutable image for the authenticated device principal and returns its unsigned manifest. Before sending bytes, the SDK checks same HTTPS origin, exact immutable path, image length and SHA-256. The device repeats the length and digest check independently. No release signing key or signature API exists in the kind=1 OTA path.
 
 ## ESP32 transaction and rollback
 
-1. Verify signature + board/model/version counter BEFORE flash erase, open, or maintenance lease.
+1. Validate manifest kind, target, model, version, release counter, URL and image-size bounds BEFORE flash erase, open, or maintenance lease. No signature check is performed.
 2. Reject unconfirmed pending application, absent dual slots, undersized flash, image larger than destination, or rollback-disabled build.
 3. Acquire nonblocking exclusive ADH maintenance lease; prevent probe/dispense/other ISP operations. All acquired exit paths release in the same task.
 4. Open shared HTTPS stream; `esp_ota_begin` on inactive slot only. Stream in 1024-byte buffers, checking generation after every read, exact length, rolling SHA-256; EOF/extra byte/error/stale generation abort without changing the boot partition.
@@ -85,13 +92,15 @@ Production `adh_isp_run` **always returns ESP_ERR_NOT_SUPPORTED** after successf
 
 The host-only semantic simulator covers ENTERING -> IDENTIFYING -> ERASING -> PROGRAMMING (128-byte chunks) -> VERIFYING -> REBOOTING -> COMPLETE, with explicit FAILED/CANCELLED terminal states, maintenance exclusion and accurate programmed byte count. It operates against an in-memory fake flash, not fabricated STC frames. It is only compiled with `ADH_ISP_HOST_SIM`; defining that on `ESP_PLATFORM` is a compile error. Production object exports no simulator entry point. These are simulated state-machine results, **not a hardware ISP claim**.
 
-Before production ISP can exist, obtain authenticated vendor protocol and validate UART1 wiring/levels, cold-start power/reset circuit, output isolation, boot entry/identity/erase/write/readback/exit, interruption recovery and permitted timing; then separately review/implement an actual backend. Until then cold-start STC-ISP is a manual authorized wired operation only.
+**This kind=2 STC ISP boundary is separate from the 2026-12-08 ESP32 kind=1 OTA decision.** Before production ISP can exist, obtain authenticated vendor protocol and validate UART1 wiring/levels, cold-start power/reset circuit, output isolation, boot entry/identity/erase/write/readback/exit, interruption recovery and permitted timing; then separately review/implement an actual backend. Until then cold-start STC-ISP is a manual authorized wired operation only.
 
 ## Validation
 
-Run from any directory: `python firmware/esp32/esp32_002_local/tests/test_ota_isp.py` (adjust path from project root). Requires gcc, Python cryptography and network access for versioned test dependencies (cJSON 1.7.19, plus mbedTLS unless an existing source is supplied). `CC` overrides gcc path; `MBEDTLS_SOURCE` uses an existing mbedTLS source. Otherwise runner downloads SHA256-pinned mbedTLS 2.28.9 to an OS temporary directory and compiles actual manager/service/state-machine C sources with real RSA/SHA-256; IDF flash/boot and network are fault-injected mocks. No hardware is touched. Temporary test signing keys are generated in memory and never committed. Manager has mbedTLS 2/3 compatibility aliases; device compatibility is additionally checked by the lead's exact IDF cross-build.
+Run the existing ISP-specific suite from the project root: `python firmware/esp32/esp32_002_local/tests/test_ota_isp.py`. It may continue to exercise the separate disabled kind=2 ADH ISP validation/simulator boundary. That test suite does not justify retaining RSA authentication in ESP32 application OTA kind=1.
 
-Coverage includes independent Python-sign/C-verify canonical equality, every signature-byte mutation, signed field/hash/target/replay rejection, read/erase-begin/write/end/description/boot-commit errors, truncated/extra/tampered streams, generation expiry, maintenance busy, insufficient flash/slots, pending health confirmation/failure, strict JSON/duplicate/truncation/fraction/decoded-NUL/depth rejection, real manifest-poll/install/reboot service flow, expired session/legacy-mode rejection and throttling, production ISP refusal, real in-memory full programming+digest verification, every simulator phase failure, cancellation and absence of simulator symbols in production. Device power-cut, actual server interoperability, real release-key provisioning and physical rollback qualification remain deployment acceptance work.
+The R1 kind=1 OTA suite must exercise the actual C manager/service and Node SDK without generating or requiring RSA keys. Cross-language tests verify the unsigned manifest fields/canonical encoding, target/model/version/counter checks, exact image length and SHA-256 agreement. Fault-inject read/erase-begin/write/end/description/boot-commit errors, truncated/extra/tampered streams, generation expiry, maintenance busy, insufficient flash/slots, pending health confirmation/failure, strict JSON/duplicate/truncation/fraction/decoded-NUL/depth rejection, WSS OTA_AVAILABLE delivery, HTTPS image install, expired session/legacy-mode rejection and throttling. Verify that changing image bytes without updating the manifest digest is rejected; do not claim this detects coordinated manifest+image replacement.
+
+No hardware is touched by host tests. Device power-cut, actual server interoperability, physical partition migration and hardware rollback qualification remain field acceptance work. Exact target IDF headers/build remain the authority for integration.
 
 ## References
 

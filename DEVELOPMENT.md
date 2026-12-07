@@ -7,7 +7,7 @@
 - [新开发分支](https://github.com/HoshiriAki/adh-esp32/tree/esp32-integrated-development)
 - **[R0 完整工程 WorkPackage / 下一 Agent 接手入口](firmware/esp32/esp32_002_local/docs/R0_WORKPACKAGE.md)**
 - **[R1 统一工程 WorkPackage：全双工通信、网络、OTA 与远程调试](firmware/esp32/esp32_002_local/docs/R1_WORKPACKAGE.md)**
-- **[R1 实施和资格报告](firmware/esp32/esp32_002_local/docs/R1_IMPLEMENTATION_REPORT.md)**：精确源码的 Host/SDK 验证与测试镜像；正式签名策略缺失、硬件延期，不是现场候选。
+- **[R1 实施和资格报告](firmware/esp32/esp32_002_local/docs/R1_IMPLEMENTATION_REPORT.md)**：`c4e49da` 时点的历史验证快照；其中 RSA 签名 OTA 与正式策略阻塞已被 2026-12-08 Owner 决策取代，不代表当前 OTA 目标或新的现场候选。
 - **[ADH-R0-CLOSEOUT-20261207：唯一交付报告、公开原件与硬件门禁](firmware/esp32/esp32_002_local/docs/R0_CLOSEOUT.md)**
 - [R0：PR #23 现场固件业务基线与回归资格](firmware/esp32/esp32_002_local/docs/FIELD_BASELINE_R0.md)
 - [R0 本地执行任务：Host 回归与现场 profile 构建](firmware/esp32/esp32_002_local/docs/R0_LOCAL_EXECUTION_TASK.md)
@@ -66,7 +66,7 @@ R0_DELIVERY_STATUS=BLOCKED
 R1_STATUS=AUTHORIZED_FOR_IMPLEMENTATION_HARDWARE_QUALIFICATION_DEFERRED_TO_FIELD
 ```
 
-下一步按 Owner 已批准的 [R1 统一工程 WorkPackage](firmware/esp32/esp32_002_local/docs/R1_WORKPACKAGE.md)推进：在一个整包内完成 WSS 全双工、Ethernet > Wi-Fi > Cellular 网络基础设施、默认启用、ESP32 OTA 和远程诊断，并完成设备端/Server SDK 的软件验证与构建。R0 仍因硬件 NOT_RUN 和 Owner Acceptance PENDING 保持 BLOCKED；HW-01 至 HW-17 延期到现场，不标记 PASS，也不再作为 R1 开工前置条件。R1 软件实现完成后仅交付 FIELD_CANDIDATE，现场资格另行记录。旧 R1 模块化、R2 身份、R3 WSS、R4 OTA 的分阶段计划已合并进该统一工作包。PR23 仍是业务兼容基线且保持 OPEN / Draft。
+下一步按 Owner 已批准的 [R1 统一工程 WorkPackage](firmware/esp32/esp32_002_local/docs/R1_WORKPACKAGE.md)推进：在一个整包内完成 WSS 全双工、Ethernet > Wi-Fi > Cellular 网络基础设施、默认启用、无发布者认证的 ESP32 OTA（SHA-256 仅做镜像完整性检查）和远程诊断，并完成设备端/Server SDK 的软件验证与构建。R0 仍因硬件 NOT_RUN 和 Owner Acceptance PENDING 保持 BLOCKED；HW-01 至 HW-17 延期到现场，不标记 PASS，也不再作为 R1 开工前置条件。R1 软件实现完成后仅交付 FIELD_CANDIDATE，现场资格另行记录。旧 R1 模块化、R2 身份、R3 WSS、R4 OTA 的分阶段计划已合并进该统一工作包。PR23 仍是业务兼容基线且保持 OPEN / Draft。
 
 ## 后续开发约定
 

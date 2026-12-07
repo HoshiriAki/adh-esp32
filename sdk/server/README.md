@@ -73,16 +73,14 @@ only when that exact UUID was named in `SYNC`; it is never pushed over v2.
 `RESULT_ACK`, `EVENT_ACK` and `LOG_ACK` echo the relevant message ID and are sent
 only after the matching durable transaction completes.
 
-Use `link.announceOta(principal, vettedManifest)` for a release the trusted host
-has authorized; the wire payload is `{schema:1,available:true,manifest}`.
+Use `link.announceOta(principal, manifest)` to announce the image selected by the existing business server for that authenticated device principal; the wire payload is `{schema:1,available:true,manifest}`. The ESP32 kind=1 manifest is unsigned; do not require publisher signatures or release keys.
 `announceConfig(principal, revision)` reports availability only, not a remote
 write to the device. `requestDiagnostic(principal, request, authorize)` checks a
 host operator authorizer, persists the request, then sends the allowlisted
 operation; response correlation, expiry and device/session are checked. No
 arbitrary shell, file, memory, or actuation operations are exposed. Structured
 log ingestion is allowlisted; avoid logging raw device bodies or credentials.
-The image HTTPS stream keeps Bearer authentication and SHA-256 byte integrity;
-it must not be used to route commands, manifest polls, or diagnostic requests.
+The image HTTPS stream keeps existing Bearer/device authentication and SHA-256 byte-integrity checks; it carries image bytes only, never commands, OTA polling, or diagnostic requests.
 
 ## Legacy-only v1 Ethernet compatibility / deployment order
 
@@ -113,21 +111,13 @@ The HTTPS fixture uses `openssl` from PATH (override with `OPENSSL`). It creates
 one-day localhost certificate/private key in an OS temporary directory, trusts
 that certificate only for the fixture, checks untrusted TLS rejection, and
 removes the temporary material afterward. No checked-in private keys or tokens.
-Tests use generated RSA keys; temporary credentials are fixture-only strings.
-Node canonical/signature checks are included in the test suite. After building,
-run the actual C/Node cross-language test from the repository root, with ESP-IDF
-activated (or `CJSON_DIR` pointing to its cJSON source), Node22+ and gcc available:
+Temporary HTTPS fixture credentials are generated only for tests; no production OTA release key is needed. The R1 kind=1 OTA tests cover unsigned manifest/canonical-field and SHA-256 integrity checks, not publisher signatures. The separate disabled kind=2 ISP fixture may retain its own test-only signature material. After building, run the actual C/Node cross-language test from the repository root, with ESP-IDF activated (or `CJSON_DIR` pointing to its cJSON source), Node22+ and gcc available:
 
 ```sh
 python firmware/esp32/esp32_002_local/tests/test_sdk_ota_contract.py
 ```
 
-`NODE_BINARY` and `CC` may explicitly select the executables. The test generates
-an ephemeral Node RSA key in memory, passes public-key/signed wire fixtures to the
-actual firmware JSON parser, 392-byte encoder and RSA verifier, and checks tamper
-and release-counter rejection. It downloads SHA-pinned mbedTLS 2.28.9 unless
-`MBEDTLS_SOURCE` selects a local source tree. No private key is written. Neither
-the Node tests nor this cross-language check constitutes hardware OTA acceptance.
+`NODE_BINARY` and `CC` may explicitly select the executables. The test passes unsigned manifest fixtures to the actual firmware JSON parser, 392-byte canonical encoder (if retained), and image SHA-256 verifier, and checks malformed fields, tampering, target/model mismatch and release-counter rejection. Any mbedTLS dependency is for the retained hash/other firmware functions, not RSA OTA signing. No production or test release key is required for ESP32 kind=1 OTA. Neither the Node tests nor this cross-language check constitutes hardware OTA acceptance.
 
 ## Embed the legacy HTTP API on a separate compatibility origin
 
@@ -249,35 +239,32 @@ firmware has a durable pending receipt. Unknown command IDs are rejected.
 Explicit principal `protocol:0` allows ERP migration without sessions, disables
 v1 events/OTA and never auto-downgrades a failing strict-v1 principal.
 
-## OTA publishing
+## OTA publishing — unsigned ESP32 application manifest
 
-Inject `OtaProvider` with `manifest(principal, request)` and `image(principal,path)`.
-No provider => `{schema:1,available:false}`. Actual request:
+Inject `OtaProvider` with `manifest(principal, request)` and `image(principal,path)`. No provider => `{schema:1,available:false}`. R1 production devices receive `OTA_AVAILABLE` over WSS; the image is downloaded through the HTTPS image endpoint. Do not add HTTP manifest polling or use the image stream for control messages.
+
+The unsigned manifest uses exact snake_case fields:
 
 ```json
-{"schema":1,"session_id":"example-session","target":"esp32s3","release_counter":1,"version":"1.0.0"}
+{
+  "kind": 1,
+  "release_counter": 2,
+  "image_size": 123456,
+  "model": 1,
+  "target": "YN038-V1.1",
+  "version": "1.0.1",
+  "url": "https://devices.example.com/firmware/app.bin",
+  "sha256": "64 lowercase hex characters"
+}
 ```
 
-Response is `{schema:1,available:true,manifest:{kind,release_counter,image_size,
-model,target,version,url,sha256,signature}}`, all OTA field names snake_case.
-Call `createSignedManifest({release_counter,model,target,version,url}, image,
-externalPrivateKey)` to derive exact image_size/SHA256 and RSA PKCS#1 v1.5 SHA256
-signature. Key is injected from external secure config/KMS integration; nothing
-loads, logs or commits a release private key. Only ESP32 kind=1 is supported;
-this is **not ADH ISP**. `encodeManifest()` matches C's 392-byte `ADHUPD1\0` +
-four big-endian u32 + NUL-padded 48/32/256 strings + raw SHA256. Public verification
-uses `verifyManifest()`; device trusted release policy remains authoritative.
+Values are illustrative; production target/model must come from the real device/profile. The first R1 candidate starts at release counter 1 and subsequent releases increment it. Counter is ordinary release metadata/downgrade guard, not publisher authentication.
 
-The provider authorizes target/model/release access for the authenticated
-principal. `image` returns `{bytes,manifest}` for an immutable release path. SDK
-checks manifest literal same HTTPS origin, exact requested path, image length and
-SHA256 **before** sending bytes; no external fetch/proxy/redirect behavior exists.
-Do not change a release path's bytes. A GET uses the same Bearer authenticator and
-does not require a still-live short control lease during a long image download.
-Host ingress must route the same authority to this handler. A trusted provider
-must return only vetted signed releases; SDK does not own a release-public-key
-registry or claim firmware-native image/hardware validation.
+Use `createManifest({release_counter,model,target,version,url}, image)` (or an equivalently named helper) to derive exact `image_size` and SHA-256 from the image. No `createSignedManifest`, `signManifest`, `verifyManifest`, RSA key, private key, public key or external signing configuration is required for ESP32 kind=1 OTA. The C and TypeScript implementations must agree on the exact field types, bounds and canonical representation. If the existing 392-byte `ADHUPD1\0` encoding is retained, it is for deterministic cross-language serialization only and is not signed.
 
+The provider selects an immutable image for the authenticated device principal. `image` returns `{bytes,manifest}` for that immutable release path. SDK checks same HTTPS origin, exact requested path, image length and SHA-256 **before** sending bytes; the device independently repeats exact-length and SHA-256 checks before committing the inactive slot. No external fetch/proxy/redirect behavior exists. Do not change a release path's bytes after manifest creation. The existing device Bearer/session authentication and HTTPS transport remain; they do not authenticate the firmware publisher. If both manifest and image are replaced together, the SHA-256 check cannot identify that replacement. This limitation is intentional for this project.
+
+Only ESP32 kind=1 is supported by this OTA publishing contract; it is not ADH ISP. The separate kind=2 ISP path remains `NOT_SUPPORTED`.
 ## Errors and persistence
 
 400 invalid DTO/JSON; 401 missing/invalid credential; 403 identity mismatch or
