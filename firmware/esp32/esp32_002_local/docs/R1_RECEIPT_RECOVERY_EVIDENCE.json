@@ -1,0 +1,1162 @@
+{
+  "schema": "adh.r1.evidence-supplement.v1",
+  "repository": "HoshiriAki/adh-esp32",
+  "branch": "esp32-integrated-development",
+  "workpackage_id": "ADH-R1-20261207",
+  "base": "70ab5733cf57a52e708ca389b69aade9758792f3013768e4c2bf68197adf2504",
+  "before_commit": "d20d21df585778396a483ef5ef2d5ec9c894f3e2a895073858575aff8043d8e0",
+  "execution_subject": {
+    "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+    "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66"
+  },
+  "changed_paths": [
+    "firmware/esp32/esp32_002_local/main/r1_worker.c",
+    "firmware/esp32/esp32_002_local/tests/test_r1_worker_faults.c",
+    "firmware/esp32/esp32_002_local/tests/test_r1_worker_faults.py"
+  ],
+  "first_failure": {
+    "schema": "adh.r1.run.v1",
+    "workpackage_id": "ADH-R1-20261207",
+    "run_id": "worker-faults-e7cc50effc444fdb983c937a173ee673",
+    "test_id": "worker-faults",
+    "executor": "local engineering workbench",
+    "profile": "host-simulation",
+    "started_utc": "2026-12-07T16:25:28.568372+00:00",
+    "expected_exit": 0,
+    "verifier": "process",
+    "exit_code": 1,
+    "result": "FAIL",
+    "limits": [
+      "no hardware qualification"
+    ],
+    "commit": "d20d21df585778396a483ef5ef2d5ec9c894f3e2a895073858575aff8043d8e0",
+    "tree": "756f6f1e3254680cdd3cb8d745d2561334d98241dfbae53517dab61a31bab5f7",
+    "environment": {
+      "path": "environment.txt",
+      "size_bytes": 1260,
+      "sha256": "16b74c11613d37073a3ee7471afbdfef1a5bd919bc2aa46e224fb17f5c002d53"
+    },
+    "configuration_inputs": [],
+    "first_error": "unexpected process exit: 1",
+    "logs": [
+      {
+        "path": "stdout.log",
+        "size_bytes": 679,
+        "sha256": "7da7f3ade61d6c5a26666cc6e6e3c3b902f3c65eaf196e354b5d4e0c119191b8"
+      },
+      {
+        "path": "stderr.log",
+        "size_bytes": 796,
+        "sha256": "cfc733e3c2da6ff25c2af2d4d0cc13e47efb2c43b5aa6c19a83123af0f6e3e80"
+      }
+    ],
+    "finished_utc": "2026-12-07T16:25:30.004506+00:00",
+    "record_file": {
+      "path": "r1-exact-worker-w2ZLixBh/worker-faults-e7cc50effc444fdb983c937a173ee673/run.json",
+      "bytes": 1358,
+      "sha256": "22397421dc936b26d80da27b98fc25eaa3e72c6b4752411753753fb966b50960"
+    },
+    "argv_template": [
+      "python",
+      "tests/test_r1_worker_faults.py"
+    ]
+  },
+  "verification_runs": [
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "cell-sdk-build-58d8b8a2b4754687879d6aefbebcb124",
+      "test_id": "cell-sdk-build",
+      "executor": "local engineering workbench",
+      "profile": "host-isolated-linux-cell-sdk",
+      "started_utc": "2026-12-07T16:29:25.923282+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1310,
+        "sha256": "96d61937ba67658222f479aaed38170398d6a6c73d103a37b0c7fda678e6f2e0"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 120,
+          "sha256": "dd267f7f43bd20b676847a2223b6d11372df535f762e727ef1241d4761b1adc1"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:29:30.890971+00:00",
+      "record_file": {
+        "path": "r1-cell-e2e-IK9Ewiwx/cell-sdk-build-58d8b8a2b4754687879d6aefbebcb124/run.json",
+        "bytes": 1525,
+        "sha256": "8f10384d4a3d162f46e902311278d2acbdd1519f413fb4f78465133a403d11e7"
+      },
+      "argv_template": [
+        "node",
+        "$PNPM_10_33_4",
+        "build"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "cell-sdk-e2e-1a0bb5d702e44ea3b4a48848971f23f3",
+      "test_id": "cell-sdk-e2e",
+      "executor": "local engineering workbench",
+      "profile": "host-isolated-linux-cell-sdk",
+      "started_utc": "2026-12-07T16:29:30.981828+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1310,
+        "sha256": "96d61937ba67658222f479aaed38170398d6a6c73d103a37b0c7fda678e6f2e0"
+      },
+      "configuration_inputs": [],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 1653,
+          "sha256": "2d5aaf61ebcb6e8d2b6991ab5923e05474e3839a264a309d36d1ff9eb1a4e713"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 527,
+          "sha256": "f04a23a89d536aa043bd8f6a4f61976394d85b1fbfec3d2b34fbf3cf5d17f4c1"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:29:34.080077+00:00",
+      "record_file": {
+        "path": "r1-cell-e2e-IK9Ewiwx/cell-sdk-e2e-1a0bb5d702e44ea3b4a48848971f23f3/run.json",
+        "bytes": 1333,
+        "sha256": "f0471f52fcbdec67b650510f7149630a912124b888ea9f579e0fed855824ff68"
+      },
+      "argv_template": [
+        "python",
+        "tests/test_r1_sdk_cell.py"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "cell-sdk-install-2c53cbcfdf27441ebc9e13484f947fc0",
+      "test_id": "cell-sdk-install",
+      "executor": "local engineering workbench",
+      "profile": "host-isolated-linux-cell-sdk",
+      "started_utc": "2026-12-07T16:28:55.004526+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1310,
+        "sha256": "96d61937ba67658222f479aaed38170398d6a6c73d103a37b0c7fda678e6f2e0"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 546,
+          "sha256": "bee9a59f6b346f8c45ed42c522460c29455cde6cd760d362a5ddb0cb35c00fea"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:29:25.828323+00:00",
+      "record_file": {
+        "path": "r1-cell-e2e-IK9Ewiwx/cell-sdk-install-2c53cbcfdf27441ebc9e13484f947fc0/run.json",
+        "bytes": 1685,
+        "sha256": "7f8db06b0197cc7e672b155a80a44ed21a2ba2290316605d18e8977713adf528"
+      },
+      "argv_template": [
+        "node",
+        "$PNPM_10_33_4",
+        "install",
+        "--frozen-lockfile",
+        "--ignore-scripts",
+        "--prefer-offline",
+        "--store-dir",
+        "$WSL_RUN/r1-cell-e2e-IK9Ewiwx/pnpm-store"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "release-missing-policy-206a7a36d30747db9de66a8577ad787b",
+      "test_id": "release-missing-policy",
+      "executor": "local engineering workbench",
+      "profile": "yn038-official-negative",
+      "started_utc": "2026-12-07T16:28:53.418145+00:00",
+      "expected_exit": 2,
+      "verifier": "expected-failure",
+      "exit_code": 2,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "264180ba195ff899f90e6847a748b9540ff2a4926168713b751edb2e658e186a"
+      },
+      "configuration_inputs": [
+        {
+          "name": "sdkconfig.defaults",
+          "bytes": 615,
+          "sha256": "8dd74db4dc91b3424dc7503e2a82c315f16902284408bd06d0769e974c03f2e3"
+        },
+        {
+          "name": "sdkconfig.r1.yn038.defaults",
+          "bytes": 1014,
+          "sha256": "8c9bfda7b71f52373aca2e1bc492e9538c55e1846d7c5ceb275b67a966e7234d"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 5763,
+          "sha256": "40e690eceac42dc3e94d62c26c18f9768de9b8c769a68e3b9495b972cb4be3d4"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 474,
+          "sha256": "dbe8c7aa896d65dca89b475682ce2c4812e2654e62077f5ce430bb83b5824506"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:29:23.547552+00:00",
+      "record_file": {
+        "path": "r1-exact-build-4ooKowev/release-missing-policy-206a7a36d30747db9de66a8577ad787b/run.json",
+        "bytes": 2242,
+        "sha256": "170cab85c03b9d15fbeb14291764210fddbcb7fbf169c32fdf79c30726978866"
+      },
+      "argv_template": [
+        "python",
+        "$IDF_PATH/tools/idf.py",
+        "-B",
+        "$WSL_RUN/r1-exact-build-4ooKowev/results/release-missing-policy-206a7a36d30747db9de66a8577ad787b/build",
+        "-D",
+        "SDKCONFIG=$WSL_RUN/r1-exact-build-4ooKowev/results/release-missing-policy-206a7a36d30747db9de66a8577ad787b/sdkconfig",
+        "-D",
+        "SDKCONFIG_DEFAULTS=$WSL_RUN/r1-exact-build-4ooKowev/source/firmware/esp32/esp32_002_local/sdkconfig.defaults;$WSL_RUN/r1-exact-build-4ooKowev/source/firmware/esp32/esp32_002_local/sdkconfig.r1.yn038.defaults",
+        "build"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "yn038-test-build-c2e3dbe7bcb84f5a965968237cf4e081",
+      "test_id": "yn038-test-build",
+      "executor": "local engineering workbench",
+      "profile": "yn038-test-only",
+      "started_utc": "2026-12-07T16:29:23.629589+00:00",
+      "expected_exit": 0,
+      "verifier": "artifacts",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "264180ba195ff899f90e6847a748b9540ff2a4926168713b751edb2e658e186a"
+      },
+      "configuration_inputs": [
+        {
+          "name": "sdkconfig.defaults",
+          "bytes": 615,
+          "sha256": "8dd74db4dc91b3424dc7503e2a82c315f16902284408bd06d0769e974c03f2e3"
+        },
+        {
+          "name": "sdkconfig.r1.yn038.defaults",
+          "bytes": 1014,
+          "sha256": "8c9bfda7b71f52373aca2e1bc492e9538c55e1846d7c5ceb275b67a966e7234d"
+        },
+        {
+          "name": "partitions.ota.csv",
+          "bytes": 497,
+          "sha256": "2baf3a4dc493f77839c0c072d50e136098fe0b13d44971942624abf3bd6a8578"
+        },
+        {
+          "name": "test.defaults",
+          "bytes": 31,
+          "sha256": "639f26d9d007dccad9ed9c713cd145be5bcb5bcff9322a4f3a85a95af0fa360d"
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "build/esp32_002_local.elf",
+          "size_bytes": 12635984,
+          "sha256": "f6a60bf460b279df02083a775a056dc15201e805553f3fbecfc0f76a03c1f83a"
+        },
+        {
+          "path": "build/esp32_002_local.bin",
+          "size_bytes": 1362736,
+          "sha256": "8dcb96aae6118fef70d36c563cbd1dce9f626c2314f6f1245c5ad83770ee7981"
+        },
+        {
+          "path": "build/partition_table/partition-table.bin",
+          "size_bytes": 3072,
+          "sha256": "df46353112f6b7c4b3fe26aa2212f5cf2682c775c362ad33f2fb610e9d95b6bb"
+        },
+        {
+          "path": "build/esp32_002_local.map",
+          "size_bytes": 9738062,
+          "sha256": "c22d606bf52925df9a266596e2510e1fa7b75524fdb5984ab4915804b696c756"
+        },
+        {
+          "path": "sdkconfig",
+          "size_bytes": 74881,
+          "sha256": "d46304bc9f335090c3506f4a8e278185d79a677f7b3560158302799a4ff59efd"
+        }
+      ],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 147108,
+          "sha256": "45d2a33f472ed77a48ee68d6167eba5ccb0a98e39d4fae9868197381b7b1ba13"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:30:47.607163+00:00",
+      "record_file": {
+        "path": "r1-exact-build-4ooKowev/yn038-test-build-c2e3dbe7bcb84f5a965968237cf4e081/run.json",
+        "bytes": 3408,
+        "sha256": "f275c80867132edf09e83c42c5187d510f9ee7475b79f7971780a0516093206e"
+      },
+      "argv_template": [
+        "python",
+        "$IDF_PATH/tools/idf.py",
+        "-B",
+        "$WSL_RUN/r1-exact-build-4ooKowev/results/yn038-test-build-c2e3dbe7bcb84f5a965968237cf4e081/build",
+        "-D",
+        "SDKCONFIG=$WSL_RUN/r1-exact-build-4ooKowev/results/yn038-test-build-c2e3dbe7bcb84f5a965968237cf4e081/sdkconfig",
+        "-D",
+        "SDKCONFIG_DEFAULTS=$WSL_RUN/r1-exact-build-4ooKowev/source/firmware/esp32/esp32_002_local/sdkconfig.defaults;$WSL_RUN/r1-exact-build-4ooKowev/source/firmware/esp32/esp32_002_local/sdkconfig.r1.yn038.defaults;$WSL_RUN/r1-exact-build-4ooKowev/results/test.defaults",
+        "build"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "diagnostics-b842ba6988a24f178863b769ccfd1edc",
+      "test_id": "diagnostics",
+      "executor": "local engineering workbench",
+      "profile": "host-simulation",
+      "started_utc": "2026-12-07T16:29:15.827265+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "264180ba195ff899f90e6847a748b9540ff2a4926168713b751edb2e658e186a"
+      },
+      "configuration_inputs": [],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 214,
+          "sha256": "3ba42d85b805027005165743b8e2dbd305aef0b746e86a4b79f39b2fc8de7029"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:29:17.975663+00:00",
+      "record_file": {
+        "path": "r1-exact-features-4mNOyOuI/diagnostics-b842ba6988a24f178863b769ccfd1edc/run.json",
+        "bytes": 1324,
+        "sha256": "858fe6f4ceb01354e4e9db25cc2770bf417164ac15f38a3f2dcab776a5c51a77"
+      },
+      "argv_template": [
+        "python",
+        "tests/test_r1_diagnostics.py"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "link-91029646d4ea479da44e385bffe8da1c",
+      "test_id": "link",
+      "executor": "local engineering workbench",
+      "profile": "host-simulation",
+      "started_utc": "2026-12-07T16:28:58.322566+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "264180ba195ff899f90e6847a748b9540ff2a4926168713b751edb2e658e186a"
+      },
+      "configuration_inputs": [],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 226,
+          "sha256": "1f09e00ad28fe0e1a93a979a041b73157ad8c07bb68033294d920a1b1ddee72a"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:29:00.793662+00:00",
+      "record_file": {
+        "path": "r1-exact-features-4mNOyOuI/link-91029646d4ea479da44e385bffe8da1c/run.json",
+        "bytes": 1303,
+        "sha256": "0197ec6c5173b4608aee0a5ceb0e5baed34db1748cc38d26643e44fa36b51a32"
+      },
+      "argv_template": [
+        "python",
+        "tests/test_r1_link.py"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "mutation_negative-d62bd8ae418d4a53855f0e538b2fe59c",
+      "test_id": "mutation_negative",
+      "executor": "local engineering workbench",
+      "profile": "host-simulation",
+      "started_utc": "2026-12-07T16:29:18.065135+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "264180ba195ff899f90e6847a748b9540ff2a4926168713b751edb2e658e186a"
+      },
+      "configuration_inputs": [],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 13824,
+          "sha256": "d3b50df3417c0b813b907295733042379db590e312d5f32884a42988e3a5f2a0"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 117,
+          "sha256": "316fc32de7ff490f310fa1513953da6a90f4f171c38efac12a16929edab2a324"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:29:20.494738+00:00",
+      "record_file": {
+        "path": "r1-exact-features-4mNOyOuI/mutation_negative-d62bd8ae418d4a53855f0e538b2fe59c/run.json",
+        "bytes": 1346,
+        "sha256": "1afbb8be7f80f9f1fe450b44fdbfd0422025e382e4de7ce67f9e215f6f31e1fb"
+      },
+      "argv_template": [
+        "python",
+        "tests/test_r1_mutation_negative.py"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "ota-ea8e524abe684ba19ac263c40af48f62",
+      "test_id": "ota",
+      "executor": "local engineering workbench",
+      "profile": "host-simulation",
+      "started_utc": "2026-12-07T16:29:00.886665+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "264180ba195ff899f90e6847a748b9540ff2a4926168713b751edb2e658e186a"
+      },
+      "configuration_inputs": [],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 377,
+          "sha256": "e1ba993c37e93f3861b1539220c20c68991bf2e730610a5e5aeca5b9cd55de38"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:29:11.675551+00:00",
+      "record_file": {
+        "path": "r1-exact-features-4mNOyOuI/ota-ea8e524abe684ba19ac263c40af48f62/run.json",
+        "bytes": 1300,
+        "sha256": "b1486f6b4c6400d7cef929b04276d3a53fb440804565f2159a24ff3f12d40b28"
+      },
+      "argv_template": [
+        "python",
+        "tests/test_r1_ota.py"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "provision-401bb5c539194d3d99bb775431f2d94f",
+      "test_id": "provision",
+      "executor": "local engineering workbench",
+      "profile": "host-simulation",
+      "started_utc": "2026-12-07T16:29:11.765864+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "264180ba195ff899f90e6847a748b9540ff2a4926168713b751edb2e658e186a"
+      },
+      "configuration_inputs": [],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 528,
+          "sha256": "fec848d2fcd2281b4974d390471a13430591a84c9f12a7cb0b6dae2c8116193d"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:29:15.730983+00:00",
+      "record_file": {
+        "path": "r1-exact-features-4mNOyOuI/provision-401bb5c539194d3d99bb775431f2d94f/run.json",
+        "bytes": 1318,
+        "sha256": "b8d0411358a5fd6a8242fa932082ce106e34099a91c427de2a0a5a0ebabef978"
+      },
+      "argv_template": [
+        "python",
+        "tests/test_r1_provision.py"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "wss-4daaf93bd58b4e15be92e545bb1bd921",
+      "test_id": "wss",
+      "executor": "local engineering workbench",
+      "profile": "host-simulation",
+      "started_utc": "2026-12-07T16:28:53.475265+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "264180ba195ff899f90e6847a748b9540ff2a4926168713b751edb2e658e186a"
+      },
+      "configuration_inputs": [],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 2956,
+          "sha256": "0fed6fa816de78cd8b75071ff660004b69693b7fa092463c14388859d5feab8a"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 514,
+          "sha256": "13769baf8ff8a73c0323e36fdb4d49f164b3f911997b0f6cd0428ca4b62e3169"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:28:58.226050+00:00",
+      "record_file": {
+        "path": "r1-exact-features-4mNOyOuI/wss-4daaf93bd58b4e15be92e545bb1bd921/run.json",
+        "bytes": 1303,
+        "sha256": "f4afac9474c60a9060876e3444c9c8e0536ab5dc423f30ddd5d65065b6767f40"
+      },
+      "argv_template": [
+        "python",
+        "tests/test_r1_wss.py"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "host25-dd399c2479f1426089cf3a9170e47faf",
+      "test_id": "host25",
+      "executor": "local engineering workbench",
+      "profile": "host-simulation",
+      "started_utc": "2026-12-07T16:28:53.882846+00:00",
+      "expected_exit": 0,
+      "verifier": "host25",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "264180ba195ff899f90e6847a748b9540ff2a4926168713b751edb2e658e186a"
+      },
+      "configuration_inputs": [],
+      "verified": {
+        "host_total": 25,
+        "mutation_total": 5
+      },
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 37468,
+          "sha256": "7da0da427a40922d9cae1d2661520a1c827110e198d1d1767f04a20d9883c056"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 8186,
+          "sha256": "d581cedd22f4cbe4f70e82933326c1c28cbdb63085fe058ef69dbfe5740cb882"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:30:28.394220+00:00",
+      "record_file": {
+        "path": "r1-exact-host-xFNAmqCi/host25-dd399c2479f1426089cf3a9170e47faf/run.json",
+        "bytes": 1369,
+        "sha256": "429a4ea84ff54e0336ab166b16607a06349427beb459ab0853b1e1de6aac9542"
+      },
+      "argv_template": [
+        "python",
+        "tests/run_all.py"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "sdk-build-7661dac401f8428697d84bdb911dc1cc",
+      "test_id": "sdk-build",
+      "executor": "local engineering workbench",
+      "profile": "host-sdk",
+      "started_utc": "2026-12-07T16:28:45.242921+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 235,
+        "sha256": "201c6565e4aca827f44b869c386489d5ed1800899ec310f70a27879d70338147"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 188,
+          "sha256": "144512285baaf680592bf2c4d8d80acd8824cd56d09f6ac8cedb392738470a25"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:28:48.723409+00:00",
+      "record_file": {
+        "path": "r1-exact-sdk-648a45d1e8404dbab466f29a25cdeb95/runs/sdk-build-7661dac401f8428697d84bdb911dc1cc/run.json",
+        "bytes": 1524,
+        "sha256": "6a4151d1d54fefd990d4d33cfa9d451bf72b71dec8a155a9724eb77861c4ae3f"
+      },
+      "argv_template": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "pnpm",
+        "build"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "sdk-cross-compile-9d2f4a41fcee4a5da778de38d1c4ff1b",
+      "test_id": "sdk-cross-compile",
+      "executor": "local engineering workbench",
+      "profile": "host-sdk",
+      "started_utc": "2026-12-07T16:28:54.463632+00:00",
+      "expected_exit": 0,
+      "verifier": "artifacts",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 235,
+        "sha256": "201c6565e4aca827f44b869c386489d5ed1800899ec310f70a27879d70338147"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "r1-wire-oracle",
+          "size_bytes": 55696,
+          "sha256": "332d269444beba6fa151eb794834be718f0e008abf54b8e6d152f9797f475f5a"
+        }
+      ],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:28:56.905036+00:00",
+      "record_file": {
+        "path": "r1-exact-sdk-648a45d1e8404dbab466f29a25cdeb95/runs/sdk-cross-compile-9d2f4a41fcee4a5da778de38d1c4ff1b/run.json",
+        "bytes": 2180,
+        "sha256": "ac7f18f9c81c8f73a0a1374740dfdbd42dedfd32d6433bd875e9a16c1fd2a8c6"
+      },
+      "argv_template": [
+        "$WINDOWS_PYTHON",
+        "-I",
+        "-B",
+        "$EVIDENCE\\cross_exec.py",
+        "$EVIDENCE/r1-exact-sdk-648a45d1e8404dbab466f29a25cdeb95/source",
+        "$EVIDENCE\\r1-exact-sdk-648a45d1e8404dbab466f29a25cdeb95\\runs\\sdk-cross-compile-9d2f4a41fcee4a5da778de38d1c4ff1b/r1-wire-oracle"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "sdk-cross-wire-7ae2a7a8566947e1a612cf5ee790aae7",
+      "test_id": "sdk-cross-wire",
+      "executor": "local engineering workbench",
+      "profile": "host-sdk",
+      "started_utc": "2026-12-07T16:28:57.214788+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 235,
+        "sha256": "201c6565e4aca827f44b869c386489d5ed1800899ec310f70a27879d70338147"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 180,
+          "sha256": "1db8f52f70c904b21bd8cf9257715888c05096651d411601d2f600ab47a13200"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:29:00.763538+00:00",
+      "record_file": {
+        "path": "r1-exact-sdk-648a45d1e8404dbab466f29a25cdeb95/runs/sdk-cross-wire-7ae2a7a8566947e1a612cf5ee790aae7/run.json",
+        "bytes": 1765,
+        "sha256": "cc53b7ca7c6d4a2412652879e8ac19061f247998285dcda1a5d56eaf54271875"
+      },
+      "argv_template": [
+        "node",
+        "test/r1-wire-cross.mjs",
+        "wsl.exe",
+        "-d",
+        "Ubuntu-24.04",
+        "--",
+        "$EVIDENCE/r1-exact-sdk-648a45d1e8404dbab466f29a25cdeb95/runs/sdk-cross-compile-9d2f4a41fcee4a5da778de38d1c4ff1b/r1-wire-oracle"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "sdk-install-ba5b884b5e1c4ba0b96e255cc3a1a587",
+      "test_id": "sdk-install",
+      "executor": "local engineering workbench",
+      "profile": "host-sdk",
+      "started_utc": "2026-12-07T16:28:38.837856+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 235,
+        "sha256": "201c6565e4aca827f44b869c386489d5ed1800899ec310f70a27879d70338147"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 276,
+          "sha256": "00ad971db6aa1bafc1556509e3e74bbb1c573ddfc20f6567b96713a6c0135f3a"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:28:41.143530+00:00",
+      "record_file": {
+        "path": "r1-exact-sdk-648a45d1e8404dbab466f29a25cdeb95/runs/sdk-install-ba5b884b5e1c4ba0b96e255cc3a1a587/run.json",
+        "bytes": 1603,
+        "sha256": "7faad7dd9393142a18b152711e62979aa29fad4e93ea9746175e1ec309d0b0f0"
+      },
+      "argv_template": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "pnpm",
+        "install",
+        "--prefer-offline",
+        "--frozen-lockfile",
+        "--ignore-scripts"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "sdk-tests-cd2fb4fcf3eb4abf9f3f3a8372965701",
+      "test_id": "sdk-tests",
+      "executor": "local engineering workbench",
+      "profile": "host-sdk",
+      "started_utc": "2026-12-07T16:28:48.986737+00:00",
+      "expected_exit": 0,
+      "verifier": "sdk",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 235,
+        "sha256": "201c6565e4aca827f44b869c386489d5ed1800899ec310f70a27879d70338147"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "verified": {
+        "tests": 34,
+        "pass": 34,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 3737,
+          "sha256": "ccab14b807b79cca4b1d2d8df04d82436c3e1981a876fd979cbad31b5e407fdf"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:28:54.167950+00:00",
+      "record_file": {
+        "path": "r1-exact-sdk-648a45d1e8404dbab466f29a25cdeb95/runs/sdk-tests-cd2fb4fcf3eb4abf9f3f3a8372965701/run.json",
+        "bytes": 1641,
+        "sha256": "be46599fc6e78fd2386762f4ff529ceccd6d4e6a7592f98268e7e9a42b15a065"
+      },
+      "argv_template": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "pnpm",
+        "test"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "sdk-typecheck-9e7f5dd65e6042e4a16448c4863016b1",
+      "test_id": "sdk-typecheck",
+      "executor": "local engineering workbench",
+      "profile": "host-sdk",
+      "started_utc": "2026-12-07T16:28:41.447287+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 235,
+        "sha256": "201c6565e4aca827f44b869c386489d5ed1800899ec310f70a27879d70338147"
+      },
+      "configuration_inputs": [
+        {
+          "name": "pnpm-lock.yaml",
+          "bytes": 911,
+          "sha256": "8c291be8b3b949f0ae4a5b584b529a0abe011d64559e7c189ed8e5ba2f7c750b"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 201,
+          "sha256": "9e4d837004c1b5b19e4f1c300ef664b7c57d05bb97e7a2f74485cd0b7c35ff3a"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:28:44.984778+00:00",
+      "record_file": {
+        "path": "r1-exact-sdk-648a45d1e8404dbab466f29a25cdeb95/runs/sdk-typecheck-9e7f5dd65e6042e4a16448c4863016b1/run.json",
+        "bytes": 1536,
+        "sha256": "422ca9700de95e7c502c88a481e7ca0583e6d14e4f83b445b28807e7a70057d0"
+      },
+      "argv_template": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "pnpm",
+        "typecheck"
+      ]
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "worker-faults-a468666a9be54cf7a6a1ca6d5bac88c7",
+      "test_id": "worker-faults",
+      "executor": "local engineering workbench",
+      "profile": "host-simulation",
+      "started_utc": "2026-12-07T16:27:58.464546+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "b515aa9b2da34450f0e60544158e02bc3083dccbfec0a3e96ee853d222c889ab",
+      "tree": "d6ad7c42ccafb1f6dee16a14d7c21c7d8bd63ebdba3f50a896c46372b4603b66",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "70217a99e5990dd8d1ea30f9f547d24beb78839fba512104fcfd5c59123bd70b"
+      },
+      "configuration_inputs": [],
+      "previous": {
+        "run_id": "worker-faults-e7cc50effc444fdb983c937a173ee673",
+        "sha256": "22397421dc936b26d80da27b98fc25eaa3e72c6b4752411753753fb966b50960"
+      },
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 1666,
+          "sha256": "87119ea37b16a455ca287b477aa8cbd5a45a97d5e17e25f70f459e8d4dffb2d7"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:28:01.436489+00:00",
+      "record_file": {
+        "path": "r1-exact-worker-MEoNmgy1/worker-faults-a468666a9be54cf7a6a1ca6d5bac88c7/run.json",
+        "bytes": 1495,
+        "sha256": "1fb2b32313676efb7a7ceb4f5120f7ba58145e46855fbe4e16dc5d22b7f010d1"
+      },
+      "argv_template": [
+        "python",
+        "tests/test_r1_worker_faults.py"
+      ]
+    }
+  ],
+  "raw_owner_zip": {
+    "path": "ADH-R1-receipt-recovery-evidence.zip",
+    "bytes": 6331709,
+    "sha256": "e2aac1f49c40368f5fe104707d69a6588e6ef8c8acb3e8949edf1e715b1b8813"
+  },
+  "test_build_static": {
+    "required_profile_config": [
+      "CONFIG_CAB_R1_WSS=y",
+      "CONFIG_CAB_ERP_GATEWAY=y",
+      "CONFIG_CAB_R1_OTA_TEST_BUILD=y",
+      "CONFIG_CAB_ETHERNET_W5500=y",
+      "CONFIG_CAB_ETHERNET_HARDWARE_CONFIRMED=y",
+      "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y",
+      "CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y",
+      "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"partitions.ota.csv\""
+    ],
+    "symbols": {
+      "r1_wss_connect": true,
+      "erp_worker_start": true,
+      "erp_gateway_poll": false,
+      "ota_service_tick": false,
+      "server_session_tick": false,
+      "telemetry_upload_one": false
+    },
+    "factory_overflow_bytes": 314160
+  },
+  "closed_behavior": "Receipt failure before queue/HX118 records durable NOT_SENT; uncertain write or physical submission outcome retains UNKNOWN and does not replay",
+  "official_candidate": "BLOCKED_APPROVED_RELEASE_POLICY_NOT_PROVIDED",
+  "hardware_qualification": "DEFERRED_NOT_RUN",
+  "assembled_utc": "2026-12-07T16:31:31.651893+00:00"
+}
