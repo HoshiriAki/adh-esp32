@@ -1,0 +1,1242 @@
+{
+  "schema": "adh.g0-1.evidence.v1",
+  "package_id": "ADH-G0-1-20261207",
+  "branch": "esp32-integrated-development",
+  "original_r0": {
+    "commit": "62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921",
+    "tree": "c1dfe4008c75f3e4aa9cdd8a1ab02fb250c91d08941d87016655bcb5791fa81f",
+    "previous_host": {
+      "expected": 25,
+      "executed": 25,
+      "pass": 20,
+      "fail": 5
+    },
+    "original_raw_logs": "Not used or claimed acquired; historic records remain unchanged"
+  },
+  "frozen_parent": {
+    "commit": "0eedd507849de7875e113fd7a47e5207c789d6b43b036cfa9e26b36bd7f416a8",
+    "tree": "a496a825d2ed964d9771d5ab4acc12f0be296970b4d82699b8cfa9c7e6ede2e5",
+    "pr23_source": "d8702c84f9bea24498f418735869d737e5cb89770b50b7e244e157cefa54affc",
+    "local_and_remote_ref_matched": true
+  },
+  "verified_source": {
+    "commit": "28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc",
+    "tree": "33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a",
+    "parent": "0eedd507849de7875e113fd7a47e5207c789d6b43b036cfa9e26b36bd7f416a8",
+    "changed_paths": [
+      "firmware/esp32/esp32_002_local/main/erp_https.c",
+      "firmware/esp32/esp32_002_local/tests/adh_runtime_stubs/freertos/task.h",
+      "firmware/esp32/esp32_002_local/tests/test_adh_e100.c",
+      "firmware/esp32/esp32_002_local/tests/test_adh_runtime.c",
+      "firmware/esp32/esp32_002_local/tests/test_erp_journal.py",
+      "firmware/esp32/esp32_002_local/tests/test_mutations.py",
+      "firmware/esp32/esp32_002_local/tests/test_wifi_linearization.c"
+    ],
+    "clean_before_after": true,
+    "delivery_docs_commit": "Separate docs-only descendant; no runtime retest claimed for its SHA"
+  },
+  "environment": {
+    "os": "Ubuntu 24.04 / WSL2",
+    "kernel": "6.6.87.2-microsoft-standard-WSL2",
+    "python": "3.12.3 (existing ESP-IDF venv; Nov 25 2026 build)",
+    "host_gcc": "13.3.0",
+    "glibc": "2.39",
+    "idf": "v5.5.6",
+    "xtensa_gcc": "14.2.0",
+    "cmake": "3.30.2",
+    "ninja": "1.13.2.git.kitware.jobserver-pipe-1",
+    "openssl": "3.0.13",
+    "cryptography": "44.0.3",
+    "dependency_reuse": "IDF tree cJSON; cached native mbedTLS 3 archives and mbedTLS 2.28.9 sources; original OTA test obtains public cJSON v1.7.19; no installation or toolchain upgrade",
+    "strict_flags": "No custom CFLAGS, CC, ADH_RUNTIME_CFLAGS or CONFIG_STORE_SANITIZERS for qualification; original ASan/UBSan retained; negative control intentionally overrides CC within its own child only"
+  },
+  "command_representation": "Portable argv templates; full expanded commands live in owner-local recorder JSON and logs. Per-command 0 inferred from unmodified runner terminal PASS and exact ordered 25 matching command markers.",
+  "reproduction": [
+    {
+      "id": "HOST-02",
+      "commit": "0eedd507849de7875e113fd7a47e5207c789d6b43b036cfa9e26b36bd7f416a8",
+      "tree": "a496a825d2ed964d9771d5ab4acc12f0be296970b4d82699b8cfa9c7e6ede2e5",
+      "argv_template": [
+        "sh",
+        "tests/test_adh_runtime.sh"
+      ],
+      "started_utc": "2026-12-07T06:25:37.896918+00:00",
+      "finished_utc": "2026-12-07T06:25:38.159411+00:00",
+      "exit_code": 1,
+      "clean_source": true,
+      "result": "FAIL",
+      "log": {
+        "path": "before/HOST-02.log",
+        "bytes": 711,
+        "sha256": "fa8c114dc6ae3008d73c89f4393aa31966b9baa748a074e021a401930e1d1c4a"
+      },
+      "recorder": {
+        "path": "before/HOST-02.json",
+        "bytes": 776,
+        "sha256": "f2262f424b3422ac74883d40cc81073f1c60b32332e83e861d2c3943a4d438f2"
+      }
+    },
+    {
+      "id": "HOST-05",
+      "commit": "0eedd507849de7875e113fd7a47e5207c789d6b43b036cfa9e26b36bd7f416a8",
+      "tree": "a496a825d2ed964d9771d5ab4acc12f0be296970b4d82699b8cfa9c7e6ede2e5",
+      "argv_template": [
+        "python",
+        "tests/test_erp_journal.py"
+      ],
+      "started_utc": "2026-12-07T06:25:38.231520+00:00",
+      "finished_utc": "2026-12-07T06:25:38.351388+00:00",
+      "exit_code": 1,
+      "clean_source": true,
+      "result": "FAIL",
+      "log": {
+        "path": "before/HOST-05.log",
+        "bytes": 2751,
+        "sha256": "54da851c80aa2ee789fec0e0b91e9295623971555818cfce86994f776cfa0b5a"
+      },
+      "recorder": {
+        "path": "before/HOST-05.json",
+        "bytes": 780,
+        "sha256": "efa1f537ee783faebed6056cc9333b08d9203f56039b0ca424abc2e86e270db9"
+      }
+    },
+    {
+      "id": "HOST-15",
+      "commit": "0eedd507849de7875e113fd7a47e5207c789d6b43b036cfa9e26b36bd7f416a8",
+      "tree": "a496a825d2ed964d9771d5ab4acc12f0be296970b4d82699b8cfa9c7e6ede2e5",
+      "argv_template": [
+        "python",
+        "tests/test_mutations.py"
+      ],
+      "started_utc": "2026-12-07T06:25:38.428794+00:00",
+      "finished_utc": "2026-12-07T06:25:38.921910+00:00",
+      "exit_code": 1,
+      "clean_source": true,
+      "result": "FAIL",
+      "log": {
+        "path": "before/HOST-15.log",
+        "bytes": 1828,
+        "sha256": "393dd2d581239664e8a87cd67020153f20020f61a3c2d0d358853636936b1862"
+      },
+      "recorder": {
+        "path": "before/HOST-15.json",
+        "bytes": 778,
+        "sha256": "1cd0dff14de4f0e631315e1281f909cc28a6b98427b91bbea5fcf30c0a902131"
+      }
+    },
+    {
+      "id": "HOST-23",
+      "commit": "0eedd507849de7875e113fd7a47e5207c789d6b43b036cfa9e26b36bd7f416a8",
+      "tree": "a496a825d2ed964d9771d5ab4acc12f0be296970b4d82699b8cfa9c7e6ede2e5",
+      "argv_template": [
+        "python",
+        "tests/test_ethernet_https.py"
+      ],
+      "started_utc": "2026-12-07T06:25:39.000594+00:00",
+      "finished_utc": "2026-12-07T06:25:39.455490+00:00",
+      "exit_code": 1,
+      "clean_source": true,
+      "result": "FAIL",
+      "log": {
+        "path": "before/HOST-23.log",
+        "bytes": 2799,
+        "sha256": "1d3db4d339c3c4c8852b5e3334ce0c65b663153d947344f41450ea284ebf04e4"
+      },
+      "recorder": {
+        "path": "before/HOST-23.json",
+        "bytes": 783,
+        "sha256": "779ff5cf8d9950cade69176b9e96a8774e6fbb7c5f3f252517d8af4bd4fa8e09"
+      }
+    },
+    {
+      "id": "HOST-25",
+      "commit": "0eedd507849de7875e113fd7a47e5207c789d6b43b036cfa9e26b36bd7f416a8",
+      "tree": "a496a825d2ed964d9771d5ab4acc12f0be296970b4d82699b8cfa9c7e6ede2e5",
+      "argv_template": [
+        "python",
+        "tests/test_wifi_linearization.py",
+        "--output-dir",
+        "$RUN/tmp-before/adh-esp32-wifi-linearization-tests"
+      ],
+      "started_utc": "2026-12-07T06:25:39.570604+00:00",
+      "finished_utc": "2026-12-07T06:25:40.518958+00:00",
+      "exit_code": 1,
+      "clean_source": true,
+      "result": "FAIL",
+      "log": {
+        "path": "before/HOST-25.log",
+        "bytes": 1285,
+        "sha256": "0bdc75d4977d66d47ef3eba937f23d0dbd0162e62fdf994bd975dc5fb1b0dda5"
+      },
+      "recorder": {
+        "path": "before/HOST-25.json",
+        "bytes": 913,
+        "sha256": "29e948b13bee70db43e833a74f117ad313f305a7ec856495060a42f829cf9d72"
+      }
+    },
+    {
+      "id": "HOST-15-baseline-compiler",
+      "commit": "0eedd507849de7875e113fd7a47e5207c789d6b43b036cfa9e26b36bd7f416a8",
+      "tree": "a496a825d2ed964d9771d5ab4acc12f0be296970b4d82699b8cfa9c7e6ede2e5",
+      "argv_template": [
+        "cc",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-pedantic",
+        "-pthread",
+        "-I",
+        "$APP/tests/adh_runtime_stubs",
+        "-I",
+        "$APP/main",
+        "-I",
+        "$APP/tests",
+        "$APP/main/adh_local.c",
+        "$APP/main/modbus_rtu.c",
+        "$APP/tests/test_adh_runtime.c",
+        "-o",
+        "$RUN/tmp-before/runtime-baseline"
+      ],
+      "started_utc": "2026-12-07T06:25:40.591208+00:00",
+      "finished_utc": "2026-12-07T06:25:40.730563+00:00",
+      "exit_code": 1,
+      "clean_source": true,
+      "result": "FAIL",
+      "log": {
+        "path": "before/HOST-15-baseline-compiler.log",
+        "bytes": 1083,
+        "sha256": "2b689f5738cdce73207ea3deaabd4789e43cf873184a49827ed9ae41a6fb3bba"
+      },
+      "recorder": {
+        "path": "before/HOST-15-baseline-compiler.json",
+        "bytes": 1676,
+        "sha256": "16b66f787bb236fea8b2f1ba7365d96fe4f967e77bf90ed098ac23448f050941"
+      }
+    }
+  ],
+  "targeted_retest": [
+    {
+      "id": "HOST-02",
+      "commit": "28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc",
+      "tree": "33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a",
+      "argv_template": [
+        "sh",
+        "tests/test_adh_runtime.sh"
+      ],
+      "started_utc": "2026-12-07T06:28:53.558118+00:00",
+      "finished_utc": "2026-12-07T06:28:54.106396+00:00",
+      "exit_code": 0,
+      "clean_source": true,
+      "result": "PASS",
+      "log": {
+        "path": "after/HOST-02.log",
+        "bytes": 1697,
+        "sha256": "3359ece35143994981f1b7e7ad3dc9a1994f1ee0a4390ad22a943bf782a10769"
+      },
+      "recorder": {
+        "path": "after/HOST-02.json",
+        "bytes": 775,
+        "sha256": "c9d6f3cc9b9545487d05d0849ab0a23a544dd0319189bf99c0ddb202dbc3c190"
+      }
+    },
+    {
+      "id": "HOST-05",
+      "commit": "28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc",
+      "tree": "33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a",
+      "argv_template": [
+        "python",
+        "tests/test_erp_journal.py"
+      ],
+      "started_utc": "2026-12-07T06:28:54.167209+00:00",
+      "finished_utc": "2026-12-07T06:28:54.420445+00:00",
+      "exit_code": 0,
+      "clean_source": true,
+      "result": "PASS",
+      "log": {
+        "path": "after/HOST-05.log",
+        "bytes": 621,
+        "sha256": "d74d56fb20a8d186935e66b18d5512fcac326d10cdfe9fa36e419c3d58656fb4"
+      },
+      "recorder": {
+        "path": "after/HOST-05.json",
+        "bytes": 779,
+        "sha256": "925de6c1576e27e485193ff827ea719f79f099621a6b07ac435043dcbca672b4"
+      }
+    },
+    {
+      "id": "HOST-15",
+      "commit": "28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc",
+      "tree": "33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a",
+      "argv_template": [
+        "python",
+        "tests/test_mutations.py"
+      ],
+      "started_utc": "2026-12-07T06:28:54.481445+00:00",
+      "finished_utc": "2026-12-07T06:28:56.417355+00:00",
+      "exit_code": 0,
+      "clean_source": true,
+      "result": "PASS",
+      "log": {
+        "path": "after/HOST-15.log",
+        "bytes": 11471,
+        "sha256": "b2e663d2cd00db9deff45f2c40757a63b93cc4bb9e857dbaff095a3021907022"
+      },
+      "recorder": {
+        "path": "after/HOST-15.json",
+        "bytes": 777,
+        "sha256": "36805da8be84e39f90e532f1c0b5774d1ba7d2a0fdf44f1e9283fd47c445b80f"
+      }
+    },
+    {
+      "id": "HOST-23",
+      "commit": "28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc",
+      "tree": "33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a",
+      "argv_template": [
+        "python",
+        "tests/test_ethernet_https.py"
+      ],
+      "started_utc": "2026-12-07T06:28:56.487566+00:00",
+      "finished_utc": "2026-12-07T06:28:56.993755+00:00",
+      "exit_code": 0,
+      "clean_source": true,
+      "result": "PASS",
+      "log": {
+        "path": "after/HOST-23.log",
+        "bytes": 1066,
+        "sha256": "5b9e55620882d7705a09f3f7e2d6e16cf57b4ef78962e70071867942c8526ef3"
+      },
+      "recorder": {
+        "path": "after/HOST-23.json",
+        "bytes": 782,
+        "sha256": "1b975e45f2a0017274a132b8ba3d2e2ff43535ca90faac2e3046fcd56badf158"
+      }
+    },
+    {
+      "id": "HOST-25",
+      "commit": "28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc",
+      "tree": "33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a",
+      "argv_template": [
+        "python",
+        "tests/test_wifi_linearization.py",
+        "--output-dir",
+        "$RUN/tmp-after/adh-esp32-wifi-linearization-tests"
+      ],
+      "started_utc": "2026-12-07T06:28:57.053267+00:00",
+      "finished_utc": "2026-12-07T06:28:57.775616+00:00",
+      "exit_code": 0,
+      "clean_source": true,
+      "result": "PASS",
+      "log": {
+        "path": "after/HOST-25.log",
+        "bytes": 3813,
+        "sha256": "e7084146369d1e30edb3ca16f5c4d6b3ba403cdfedaba94aaf320986845d2e9f"
+      },
+      "recorder": {
+        "path": "after/HOST-25.json",
+        "bytes": 911,
+        "sha256": "9cc13e574e258d0ac54b823f95044561a44332f64ecc37efc5a3a0bfcd3f927b"
+      }
+    }
+  ],
+  "host_full": {
+    "id": "HOST-ALL",
+    "commit": "28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc",
+    "tree": "33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a",
+    "argv_template": [
+      "python",
+      "tests/run_all.py"
+    ],
+    "started_utc": "2026-12-07T06:29:12.884251+00:00",
+    "finished_utc": "2026-12-07T06:30:12.047950+00:00",
+    "exit_code": 0,
+    "clean_source": true,
+    "result": "PASS",
+    "log": {
+      "path": "full/HOST-ALL.log",
+      "bytes": 46568,
+      "sha256": "93499d786dae004a0d4c24183292907680657a784e4322ad8fcb3b227c8a028b"
+    },
+    "recorder": {
+      "path": "full/HOST-ALL.json",
+      "bytes": 770,
+      "sha256": "3490ff0359f8b90533434579ab642ad561599a71b3d5765600b4530d55434e1f"
+    },
+    "expected": 25,
+    "actual": 25,
+    "pass": 25,
+    "fail": 0,
+    "commands": [
+      {
+        "id": "HOST-01",
+        "argv_template": [
+          "sh",
+          "tests/run.sh"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          1,
+          7
+        ]
+      },
+      {
+        "id": "HOST-02",
+        "argv_template": [
+          "sh",
+          "tests/test_adh_runtime.sh"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          8,
+          27
+        ]
+      },
+      {
+        "id": "HOST-03",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_hx118_guard.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          28,
+          29
+        ]
+      },
+      {
+        "id": "HOST-04",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_boot_sequence.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          30,
+          36
+        ]
+      },
+      {
+        "id": "HOST-05",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_erp_journal.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          37,
+          44
+        ]
+      },
+      {
+        "id": "HOST-06",
+        "argv_template": [
+          "sh",
+          "tests/test_event_journal.sh"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          45,
+          54
+        ]
+      },
+      {
+        "id": "HOST-07",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_config_store.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          55,
+          90
+        ]
+      },
+      {
+        "id": "HOST-08",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_server_config_contract.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          91,
+          93
+        ]
+      },
+      {
+        "id": "HOST-09",
+        "argv_template": [
+          "sh",
+          "tests/test_network_session.sh"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          94,
+          102
+        ]
+      },
+      {
+        "id": "HOST-10",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_ml307.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          103,
+          211
+        ]
+      },
+      {
+        "id": "HOST-11",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_ota_isp.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          212,
+          222
+        ]
+      },
+      {
+        "id": "HOST-12",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_runtime_random.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          223,
+          231
+        ]
+      },
+      {
+        "id": "HOST-13",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_provision_ap_key.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          232,
+          235
+        ]
+      },
+      {
+        "id": "HOST-14",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_mock_device_server.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          236,
+          251
+        ]
+      },
+      {
+        "id": "HOST-15",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_mutations.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          252,
+          394
+        ]
+      },
+      {
+        "id": "HOST-16",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_provision_button.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          395,
+          401
+        ]
+      },
+      {
+        "id": "HOST-17",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_provision_wifi.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          402,
+          406
+        ]
+      },
+      {
+        "id": "HOST-18",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_provision_portal.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          407,
+          421
+        ]
+      },
+      {
+        "id": "HOST-19",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_provisioning_ui.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          422,
+          429
+        ]
+      },
+      {
+        "id": "HOST-20",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_provisioning_controller.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          430,
+          438
+        ]
+      },
+      {
+        "id": "HOST-21",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_provisioning_local_http.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          439,
+          443
+        ]
+      },
+      {
+        "id": "HOST-22",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_ethernet_link.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          444,
+          463
+        ]
+      },
+      {
+        "id": "HOST-23",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_ethernet_https.py"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          464,
+          466
+        ]
+      },
+      {
+        "id": "HOST-24",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_ethernet_session.py",
+          "--output-dir",
+          "$RUN/tmp-full/adh-esp32-ethernet-session-tests"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          467,
+          482
+        ]
+      },
+      {
+        "id": "HOST-25",
+        "argv_template": [
+          "$IDF_PYTHON",
+          "tests/test_wifi_linearization.py",
+          "--output-dir",
+          "$RUN/tmp-full/adh-esp32-wifi-linearization-tests"
+        ],
+        "expected_exit": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "log": "full/HOST-ALL.log",
+        "log_lines": [
+          483,
+          526
+        ]
+      }
+    ]
+  },
+  "mutation": {
+    "baseline_compile": "PASS",
+    "baseline_execution": "PASS",
+    "detection": "5/5",
+    "cases": [
+      {
+        "id": "M1",
+        "name": "CRC rejection",
+        "compile_exit": 0,
+        "execution_exit": -6,
+        "expected_function": "test_ack_rejections",
+        "expected_assertion": "rtu_read_e100_ack(reply, sizeof reply, request, &exception) == RTU_BAD_CRC",
+        "detected": true
+      },
+      {
+        "id": "M2",
+        "name": "identity firmware",
+        "compile_exit": 0,
+        "execution_exit": -6,
+        "expected_function": "test_identity",
+        "expected_assertion": "rtu_is_e100_identity(&identity)",
+        "detected": true
+      },
+      {
+        "id": "M3",
+        "name": "E100 coordinate mapping",
+        "compile_exit": 0,
+        "execution_exit": -6,
+        "expected_function": "test_all_field_vectors",
+        "expected_assertion": "memcmp(frame, e100_field_tx[row - 1][column - 1], sizeof frame) == 0",
+        "detected": true
+      },
+      {
+        "id": "M4",
+        "name": "final authorization",
+        "compile_exit": 0,
+        "execution_exit": -6,
+        "expected_function": "test_guard_and_wifi_independence",
+        "expected_assertion": "!strcmp(trace, \"IG\") && !atomic_load(&physical_writes)",
+        "detected": true
+      },
+      {
+        "id": "M5",
+        "name": "ambiguous outcome",
+        "compile_exit": 0,
+        "execution_exit": -6,
+        "expected_function": "test_unknown_no_retry_and_cooldown",
+        "expected_assertion": "adh_open_e100(1, 1) == ADH_OPEN_UNKNOWN",
+        "detected": true
+      }
+    ],
+    "negative_controls": {
+      "id": "MUTATION-FAILURE-REPORTING",
+      "commit": "28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc",
+      "tree": "33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a",
+      "argv_template": [
+        "python",
+        "$EVIDENCE/mutation-diagnostics.py"
+      ],
+      "started_utc": "2026-12-07T06:29:12.988660+00:00",
+      "finished_utc": "2026-12-07T06:29:15.479972+00:00",
+      "exit_code": 0,
+      "clean_source": true,
+      "result": "PASS",
+      "log": {
+        "path": "diagnostics/MUTATION-FAILURE-REPORTING.log",
+        "bytes": 15031,
+        "sha256": "bb16a59f5dcda3be5dcba2cbf65140e29a22c79dc83746f93088c6e51c3b1222"
+      },
+      "recorder": {
+        "path": "diagnostics/MUTATION-FAILURE-REPORTING.json",
+        "bytes": 875,
+        "sha256": "d122ed6080b61ec90172c5d3a194acf92f18172c0b8fc0ac7fbc5fad2eaf5fc5"
+      }
+    }
+  },
+  "field_build": {
+    "id": "FIELD",
+    "commit": "28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc",
+    "tree": "33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a",
+    "argv_template": [
+      "python",
+      "$IDF_PATH/tools/idf.py",
+      "-B",
+      "$RUN/field-build",
+      "-D",
+      "SDKCONFIG=$RUN/field-config/sdkconfig.huangpu",
+      "-D",
+      "SDKCONFIG_DEFAULTS=$APP/sdkconfig.defaults;$APP/sdkconfig.erp.defaults;$APP/sdkconfig.ota.defaults;$APP/release/huangpu-20261205/ethernet.defaults",
+      "build"
+    ],
+    "started_utc": "2026-12-07T06:29:13.834133+00:00",
+    "finished_utc": "2026-12-07T06:29:57.956189+00:00",
+    "exit_code": 0,
+    "clean_source": true,
+    "result": "PASS",
+    "log": {
+      "path": "field/FIELD.log",
+      "bytes": 146191,
+      "sha256": "ba00501915de110ca76f026661260e6d4ffcf51d92615d33e592d08e3786b847"
+    },
+    "recorder": {
+      "path": "field/FIELD.json",
+      "bytes": 1521,
+      "sha256": "f85874473490e3f55badcd2199ed6398ca71643f87df45ec632f17f8cabbedb1"
+    },
+    "profile": "huangpu-20261205",
+    "archive_integrity": "PASS",
+    "old_image_sha256": "f3a1c62c766ab764c4d65dec2bf64dadd600b8bf5a3e11e9f033a35d407ba4bc",
+    "defaults_order": [
+      "sdkconfig.defaults",
+      "sdkconfig.erp.defaults",
+      "sdkconfig.ota.defaults",
+      "release/huangpu-20261205/ethernet.defaults"
+    ],
+    "inputs": [
+      {
+        "file": "$APP/release/huangpu-20261205/sdkconfig",
+        "sha256": "280dfed0dd957652f4dac893337c847dac125854c33ebd819e6873ae2f0ac4a0"
+      },
+      {
+        "file": "$RUN/field-config/sdkconfig.huangpu",
+        "sha256": "280dfed0dd957652f4dac893337c847dac125854c33ebd819e6873ae2f0ac4a0"
+      },
+      {
+        "file": "$APP/sdkconfig.defaults",
+        "sha256": "8dd74db4dc91b3424dc7503e2a82c315f16902284408bd06d0769e974c03f2e3"
+      },
+      {
+        "file": "$APP/sdkconfig.erp.defaults",
+        "sha256": "8dd37aa575cbc3330f39deb47f7a3bf57233a53699505d1b03dfc734a57e5fe8"
+      },
+      {
+        "file": "$APP/sdkconfig.ota.defaults",
+        "sha256": "9f7887ecb8627694932938aeb1ea05e5e51efd46624f40ba1e58d2b538f33eb3"
+      },
+      {
+        "file": "$APP/release/huangpu-20261205/ethernet.defaults",
+        "sha256": "78c1fa2c255617b090fea2fe594b90b84788dd9bd5e8d43f44ad8378b3694cf1"
+      }
+    ],
+    "artifacts": [
+      {
+        "path": "artifacts/esp32_002_local.bin",
+        "bytes": 1350592,
+        "sha256": "cd7544f38e25f7dce1282e0ec9959316cd0a48f429288a6cccfa7e241de69eaa"
+      },
+      {
+        "path": "artifacts/esp32_002_local.elf",
+        "bytes": 12509632,
+        "sha256": "295dde083421303cad40b6aa069138ea853116f5ed58f1d17ffc3af34b8c66f0"
+      },
+      {
+        "path": "artifacts/bootloader/bootloader.bin",
+        "bytes": 20544,
+        "sha256": "e43a84efcbf761c2ac5bdd1501643240016925380f2795c6c082ecbf1c2c1dc3"
+      },
+      {
+        "path": "artifacts/partition_table/partition-table.bin",
+        "bytes": 3072,
+        "sha256": "df46353112f6b7c4b3fe26aa2212f5cf2682c775c362ad33f2fb610e9d95b6bb"
+      }
+    ],
+    "factory_overflow_bytes": 302016,
+    "warning": "Do not use default factory flash instructions. Build qualifies compilation only. No flashing."
+  },
+  "logs": [
+    {
+      "path": "after/environment.log",
+      "bytes": 1491,
+      "sha256": "d7d0100c7d8ac768c1b62cb8bd1807ccaa0ab2b44765ed5c57a23791cc63b1a0"
+    },
+    {
+      "path": "after/HOST-02-recorder.log",
+      "bytes": 775,
+      "sha256": "c9d6f3cc9b9545487d05d0849ab0a23a544dd0319189bf99c0ddb202dbc3c190"
+    },
+    {
+      "path": "after/HOST-02.log",
+      "bytes": 1697,
+      "sha256": "3359ece35143994981f1b7e7ad3dc9a1994f1ee0a4390ad22a943bf782a10769"
+    },
+    {
+      "path": "after/HOST-05-recorder.log",
+      "bytes": 779,
+      "sha256": "925de6c1576e27e485193ff827ea719f79f099621a6b07ac435043dcbca672b4"
+    },
+    {
+      "path": "after/HOST-05.log",
+      "bytes": 621,
+      "sha256": "d74d56fb20a8d186935e66b18d5512fcac326d10cdfe9fa36e419c3d58656fb4"
+    },
+    {
+      "path": "after/HOST-15-recorder.log",
+      "bytes": 777,
+      "sha256": "36805da8be84e39f90e532f1c0b5774d1ba7d2a0fdf44f1e9283fd47c445b80f"
+    },
+    {
+      "path": "after/HOST-15.log",
+      "bytes": 11471,
+      "sha256": "b2e663d2cd00db9deff45f2c40757a63b93cc4bb9e857dbaff095a3021907022"
+    },
+    {
+      "path": "after/HOST-23-recorder.log",
+      "bytes": 782,
+      "sha256": "1b975e45f2a0017274a132b8ba3d2e2ff43535ca90faac2e3046fcd56badf158"
+    },
+    {
+      "path": "after/HOST-23.log",
+      "bytes": 1066,
+      "sha256": "5b9e55620882d7705a09f3f7e2d6e16cf57b4ef78962e70071867942c8526ef3"
+    },
+    {
+      "path": "after/HOST-25-recorder.log",
+      "bytes": 911,
+      "sha256": "9cc13e574e258d0ac54b823f95044561a44332f64ecc37efc5a3a0bfcd3f927b"
+    },
+    {
+      "path": "after/HOST-25.log",
+      "bytes": 3813,
+      "sha256": "e7084146369d1e30edb3ca16f5c4d6b3ba403cdfedaba94aaf320986845d2e9f"
+    },
+    {
+      "path": "after/source-after.log",
+      "bytes": 161,
+      "sha256": "1e6584368b38e0f28efe00d0449bdd6b68ce3c40913f6b8608c5754fc04a9eb5"
+    },
+    {
+      "path": "before/environment.log",
+      "bytes": 1491,
+      "sha256": "c1225b4bce4d5dcd23dbde25778b6caabc7f63e1d034ed6f8899e85d809ea222"
+    },
+    {
+      "path": "before/freertos-api.txt",
+      "bytes": 108,
+      "sha256": "cb94fa034d08d63de1a9db5a4161a016efe9b239650520b3ba408ffe6ded8608"
+    },
+    {
+      "path": "before/HOST-02-recorder.log",
+      "bytes": 776,
+      "sha256": "f2262f424b3422ac74883d40cc81073f1c60b32332e83e861d2c3943a4d438f2"
+    },
+    {
+      "path": "before/HOST-02.log",
+      "bytes": 711,
+      "sha256": "fa8c114dc6ae3008d73c89f4393aa31966b9baa748a074e021a401930e1d1c4a"
+    },
+    {
+      "path": "before/HOST-05-recorder.log",
+      "bytes": 780,
+      "sha256": "efa1f537ee783faebed6056cc9333b08d9203f56039b0ca424abc2e86e270db9"
+    },
+    {
+      "path": "before/HOST-05.log",
+      "bytes": 2751,
+      "sha256": "54da851c80aa2ee789fec0e0b91e9295623971555818cfce86994f776cfa0b5a"
+    },
+    {
+      "path": "before/HOST-15-baseline-compiler-recorder.log",
+      "bytes": 1676,
+      "sha256": "16b66f787bb236fea8b2f1ba7365d96fe4f967e77bf90ed098ac23448f050941"
+    },
+    {
+      "path": "before/HOST-15-baseline-compiler.log",
+      "bytes": 1083,
+      "sha256": "2b689f5738cdce73207ea3deaabd4789e43cf873184a49827ed9ae41a6fb3bba"
+    },
+    {
+      "path": "before/HOST-15-recorder.log",
+      "bytes": 778,
+      "sha256": "1cd0dff14de4f0e631315e1281f909cc28a6b98427b91bbea5fcf30c0a902131"
+    },
+    {
+      "path": "before/HOST-15.log",
+      "bytes": 1828,
+      "sha256": "393dd2d581239664e8a87cd67020153f20020f61a3c2d0d358853636936b1862"
+    },
+    {
+      "path": "before/HOST-23-recorder.log",
+      "bytes": 783,
+      "sha256": "779ff5cf8d9950cade69176b9e96a8774e6fbb7c5f3f252517d8af4bd4fa8e09"
+    },
+    {
+      "path": "before/HOST-23.log",
+      "bytes": 2799,
+      "sha256": "1d3db4d339c3c4c8852b5e3334ce0c65b663153d947344f41450ea284ebf04e4"
+    },
+    {
+      "path": "before/HOST-25-recorder.log",
+      "bytes": 913,
+      "sha256": "29e948b13bee70db43e833a74f117ad313f305a7ec856495060a42f829cf9d72"
+    },
+    {
+      "path": "before/HOST-25.log",
+      "bytes": 1285,
+      "sha256": "0bdc75d4977d66d47ef3eba937f23d0dbd0162e62fdf994bd975dc5fb1b0dda5"
+    },
+    {
+      "path": "before/source-after.log",
+      "bytes": 161,
+      "sha256": "fdad452041cc40a928929c2b9507c6073bfc9fa56ca9b83ef2657870aff96011"
+    },
+    {
+      "path": "diagnostics/environment.log",
+      "bytes": 1491,
+      "sha256": "5d5331d32d6e51e703b32c2884008a903bd85e88ec424167be146a07d6dce431"
+    },
+    {
+      "path": "diagnostics/MUTATION-FAILURE-REPORTING-recorder.log",
+      "bytes": 875,
+      "sha256": "d122ed6080b61ec90172c5d3a194acf92f18172c0b8fc0ac7fbc5fad2eaf5fc5"
+    },
+    {
+      "path": "diagnostics/MUTATION-FAILURE-REPORTING.log",
+      "bytes": 15031,
+      "sha256": "bb16a59f5dcda3be5dcba2cbf65140e29a22c79dc83746f93088c6e51c3b1222"
+    },
+    {
+      "path": "diagnostics/source-after.log",
+      "bytes": 161,
+      "sha256": "942bb36e586fde0455a025283123b0ca0b982377f60c1ff0038cb042dd8f8e60"
+    },
+    {
+      "path": "field/archive-check.log",
+      "bytes": 110,
+      "sha256": "4ee83f73cae98366507cdc3180811dd0bccb043011dd3268772d44017d4f63d9"
+    },
+    {
+      "path": "field/build-inputs.log",
+      "bytes": 1093,
+      "sha256": "050902ea32fcf448f416e4c7306abaac3d140532ccb7f0ef8c0637b6a2530de2"
+    },
+    {
+      "path": "field/effective-sdkconfig.log",
+      "bytes": 150,
+      "sha256": "99ca806942ce06b70e2db4c043bb634d7ea62dc63df23cceb8080d697b465ec3"
+    },
+    {
+      "path": "field/environment.log",
+      "bytes": 1491,
+      "sha256": "5d5331d32d6e51e703b32c2884008a903bd85e88ec424167be146a07d6dce431"
+    },
+    {
+      "path": "field/FIELD-recorder.log",
+      "bytes": 1521,
+      "sha256": "f85874473490e3f55badcd2199ed6398ca71643f87df45ec632f17f8cabbedb1"
+    },
+    {
+      "path": "field/FIELD.log",
+      "bytes": 146191,
+      "sha256": "ba00501915de110ca76f026661260e6d4ffcf51d92615d33e592d08e3786b847"
+    },
+    {
+      "path": "field/source-after.log",
+      "bytes": 161,
+      "sha256": "0b8a05ff8182264057b8e1d2f6fa729e79303c06bad18adda9b0cd3aeb12a812"
+    },
+    {
+      "path": "full/environment.log",
+      "bytes": 1491,
+      "sha256": "5d5331d32d6e51e703b32c2884008a903bd85e88ec424167be146a07d6dce431"
+    },
+    {
+      "path": "full/HOST-ALL-recorder.log",
+      "bytes": 770,
+      "sha256": "3490ff0359f8b90533434579ab642ad561599a71b3d5765600b4530d55434e1f"
+    },
+    {
+      "path": "full/HOST-ALL.log",
+      "bytes": 46568,
+      "sha256": "93499d786dae004a0d4c24183292907680657a784e4322ad8fcb3b227c8a028b"
+    },
+    {
+      "path": "full/source-after.log",
+      "bytes": 161,
+      "sha256": "b3f5be9fec18bc58f941733b8fdf926cc965d73308eed677ef206061de720dea"
+    },
+    {
+      "path": "nested/after/wifi-linearization/commands.log",
+      "bytes": 3434,
+      "sha256": "db571d3fe0951c2bedaaf04f21d10905279e9b7234d3c3cb46d5c8b79f59a39a"
+    },
+    {
+      "path": "nested/before/wifi-linearization/commands.log",
+      "bytes": 912,
+      "sha256": "9b46d8c21ef85c7286f5279041ba4b89dcac6521f36ba16787af47a180e6d591"
+    },
+    {
+      "path": "nested/full/ethernet-session/commands.log",
+      "bytes": 4426,
+      "sha256": "dfe8ac9083ec90864bd30fe1e4df02d9b9d81ec92cd757af036a449ab578e6ef"
+    },
+    {
+      "path": "nested/full/wifi-linearization/commands.log",
+      "bytes": 3432,
+      "sha256": "b4b18f24d04560aa2f2ea56045053d9e44614b790ec5274fe1af36f2bd5eba76"
+    }
+  ],
+  "nested_helper_records": [
+    {
+      "path": "nested/before/wifi-linearization/source-sha256.json",
+      "bytes": 9262,
+      "sha256": "54a391fb65a30c061cb24fa9f2720f5c837a0d8d1645046b04d7415a50ccd919"
+    },
+    {
+      "path": "nested/before/wifi-linearization/commands.log",
+      "bytes": 912,
+      "sha256": "9b46d8c21ef85c7286f5279041ba4b89dcac6521f36ba16787af47a180e6d591"
+    },
+    {
+      "path": "nested/before/wifi-linearization/result.json",
+      "bytes": 372,
+      "sha256": "4f167c4c6b17be4c52ab342d3e726299f7d5d6d3be2432776744919bbbab094b"
+    },
+    {
+      "path": "nested/after/wifi-linearization/source-sha256.json",
+      "bytes": 9262,
+      "sha256": "c50f48feac846526f3065f9f6880509f7686ab9d9e4e4d1116118a67a975f306"
+    },
+    {
+      "path": "nested/after/wifi-linearization/commands.log",
+      "bytes": 3434,
+      "sha256": "db571d3fe0951c2bedaaf04f21d10905279e9b7234d3c3cb46d5c8b79f59a39a"
+    },
+    {
+      "path": "nested/after/wifi-linearization/result.json",
+      "bytes": 378,
+      "sha256": "bf2fa679549daccd0b01f5544f6f951b6d0c02aaa76de5287f3d8d0f53f5bf63"
+    },
+    {
+      "path": "nested/full/ethernet-session/source-sha256.json",
+      "bytes": 7193,
+      "sha256": "d0752354bec4714cb7481d9e4b22c00f0cd753bcfe421bb6939399e63a9b7a4e"
+    },
+    {
+      "path": "nested/full/ethernet-session/commands.log",
+      "bytes": 4426,
+      "sha256": "dfe8ac9083ec90864bd30fe1e4df02d9b9d81ec92cd757af036a449ab578e6ef"
+    },
+    {
+      "path": "nested/full/ethernet-session/result.json",
+      "bytes": 424,
+      "sha256": "ff23e7996bb82e332803b0273285ca78bb7ade654d4098b64d4b02555889fe63"
+    },
+    {
+      "path": "nested/full/wifi-linearization/source-sha256.json",
+      "bytes": 9262,
+      "sha256": "c50f48feac846526f3065f9f6880509f7686ab9d9e4e4d1116118a67a975f306"
+    },
+    {
+      "path": "nested/full/wifi-linearization/commands.log",
+      "bytes": 3432,
+      "sha256": "b4b18f24d04560aa2f2ea56045053d9e44614b790ec5274fe1af36f2bd5eba76"
+    },
+    {
+      "path": "nested/full/wifi-linearization/result.json",
+      "bytes": 377,
+      "sha256": "701dcf52f85ad6b91573331736e8677163027741f6709c6dc60d71855de1f972"
+    }
+  ],
+  "availability": {
+    "raw_logs_and_new_artifacts": "OWNER_LOCAL_ONLY",
+    "remote_uri": null,
+    "zip": {
+      "path": "G0_1_raw_evidence.zip",
+      "bytes": 5480201,
+      "sha256": "4069039ef78f9c06d5ab35ad33310b9ded009cf599a7e6338f08a42dc6cb011f"
+    },
+    "note": "Paths relative to the independent evidence root/archive. Public repository contains only normalized records and digests; local raw export controlled by Owner; no published binary release."
+  },
+  "status": {
+    "G0_1_STATUS": "PASS",
+    "G0_1_HOST_REGRESSION": "PASS",
+    "HOST_REGRESSION": "PASS",
+    "FIELD_PROFILE_BUILD": "PASS",
+    "HARDWARE_QUALIFICATION": "NOT_RUN",
+    "OWNER_ACCEPTANCE": "PENDING",
+    "R0_DELIVERY_STATUS": "BLOCKED"
+  },
+  "authorization": {
+    "production_hardware": false,
+    "production_server": false,
+    "deploy_release_merge_actions": false,
+    "remote_target_confirmed": "Integrated branch only, PR23 comment; no writes to source fork"
+  },
+  "remaining": [
+    "R0 hardware qualification and Owner acceptance not run/accepted",
+    "G0.2/G0.3/G0.4 outside this package",
+    "Raw evidence independent distribution needs Owner approval",
+    "Factory Recovery is deferred R4/release gap, not a requirement to implement R4 during R0"
+  ]
+}
