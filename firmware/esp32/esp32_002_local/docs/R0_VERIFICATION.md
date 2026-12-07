@@ -1,6 +1,6 @@
 # R0 测试、构建与资格矩阵
 
-> **当前资格：** [Latest Qualification](#latest-qualification--2026-12-07)记录 G0.1 在 `28c0726` 上的 Host 25/25、Mutation 5/5、负控 PASS 和黄浦构建 PASS。硬件仍 `NOT_RUN`、Owner 验收 `PENDING`、R0 整体 `BLOCKED`。本次文档同步不重跑 Host、Mutation 或构建，也不开启 R1。
+> **当前资格：** [Latest Qualification](#latest-qualification--2026-12-07)记录 G0.1 在 `28c0726` 上的 Host 25/25、Mutation 5/5、负控 PASS 和黄浦构建 PASS。硬件仍 `NOT_RUN`、Owner 验收 `PENDING`、R0 整体 `BLOCKED`。本次 Owner 指令已授权统一 R1 软件实现；HW-01 至 HW-17 仍 NOT_RUN 并延期至现场，不作为 R1 软件实现前置。
 >
 > **历史证据：** [Historical Execution](#historical-execution--2026-12-06)保留 `62c86ac` 当日 20 PASS / 5 FAIL 的逐项事实与诊断。两套记录各有独立的机器索引；文档提交不是任一运行时实测 SHA。
 
@@ -14,7 +14,7 @@
 | HARDWARE_PASS | 具体板/接线/用例实际测量 | 全矩阵或其他板/其他SHA |
 | FIELD_QUALIFIED | 经Owner接受的精确镜像/环境整套资格 | 自动授权Release/部署 |
 
-执行证据由本地工程 Agent 产出，哈希、源码及文档核验不等于独立第三方审核或 Owner 签收。当前软件资格仅绑定 G0.1 实测源码；硬件 `NOT_RUN`，Owner 接受 `PENDING`，R0 `BLOCKED`，发布与部署未授权。
+执行证据由本地工程 Agent 产出，哈希、源码及文档核验不等于独立第三方审核或 Owner 签收。当前软件资格仅绑定 G0.1 实测源码；硬件 NOT_RUN，Owner 接受 PENDING，R0 BLOCKED。R1 已获范围限定的软件实现授权，但发布与部署仍未授权。
 
 ## Latest Qualification — 2026-12-07
 
@@ -31,7 +31,7 @@
 | [`availability`](G0_1_HOST_REGRESSION_EVIDENCE.json#L1211) | G0.1 执行时仅 Owner 本地，`remote_uri: null` 原样保留；后续固定提交下载和校验见 [Closeout 独立取得](R0_CLOSEOUT.md#4-独立取得与证据审查) |
 | [`status`](G0_1_HOST_REGRESSION_EVIDENCE.json#L1221) | G0.1 Host PASS；Hardware NOT_RUN；Owner PENDING；R0 BLOCKED |
 
-G0.2 硬件资格、G0.4 Owner 正式验收仍 `PENDING`；G0.3 通过范围只包含 [Closeout 已实际取得的两份获准原包](R0_CLOSEOUT.md#4-独立取得与证据审查)。未来实机证据另需获准保管位置。R1 未获授权。
+G0.2 硬件资格、G0.4 Owner 正式验收仍 `PENDING`；G0.3 通过范围只包含 [Closeout 已实际取得的两份获准原包](R0_CLOSEOUT.md#4-独立取得与证据审查)。未来实机证据另需获准保管位置。R1 已获 Owner 范围限定的软件实现授权；硬件资格延期至现场。
 
 ## Historical Execution — 2026-12-06
 
@@ -155,4 +155,4 @@ HW-02的软件BUILD_PASS单独成立，不把整机矩阵改为HARDWARE_PASS。�
 
 原索引中的本地保管标记属于其记录时点。后续 [Closeout 保管与独立取得](R0_CLOSEOUT.md#4-独立取得与证据审查)在 Owner 对确切范围的公开许可下保管并实际从 GitHub 匿名取得两份原包，验证大小、哈希和成员关联；不是只回读索引。未来敏感实机证据不适用此公开许可。
 
-摘要/哈希不是真实性签名或 Owner 签收。源码、测试、依赖、工具链或 profile 变化须按受影响范围重新资格验证，新 SHA 不能继承旧 PASS；本轮文档提交仅引用既有证据，Host/Mutation/Build 均 `NOT_RUN`。R0 仍 `BLOCKED`；G0.2–G0.4 的责任及权限见[交接](R0_MIGRATION_HANDOFF.md#g02g04-当前交接)，R1 未获授权。
+摘要/哈希不是真实性签名或 Owner 签收。源码、测试、依赖、工具链或 profile 变化须按受影响范围重新资格验证，新 SHA 不能继承旧 PASS；本轮文档提交仅引用既有证据，Host/Mutation/Build 均 `NOT_RUN`。R0 仍 `BLOCKED`；G0.2–G0.4 的责任及权限见[交接](R0_MIGRATION_HANDOFF.md#g02g04-当前交接)，R1 已获 Owner 范围限定的软件实现授权；硬件资格延期至现场。

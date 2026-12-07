@@ -1,6 +1,6 @@
 # ADH-R0-20261206 — 现场基线工程交付 WorkPackage
 
-**当前状态：G0.1 Host 25/25 PASS、Mutation 5/5、现场构建 PASS；硬件 NOT_RUN、Owner 验收 PENDING、R0 整体 BLOCKED。** 本包是 R0 当前资格、契约、实现、恢复和工程交接的权威入口；软件结果不等于现场资格或发布授权。
+**当前状态：G0.1 Host 25/25 PASS、Mutation 5/5、现场构建 PASS；硬件 NOT_RUN、Owner 验收 PENDING、R0 整体 BLOCKED；Owner 已另行授权统一 R1 软件实现，硬件资格延期至现场。** 本包是 R0 当前资格、契约、实现、恢复和工程交接的权威入口；软件结果不等于现场资格或发布授权。
 
 ## 1. 身份、边界和恢复入口
 
@@ -30,7 +30,7 @@
 | Hardware | **NOT_RUN**；G0.2 PENDING |
 | Evidence Custody | G0.1 当时仅 Owner 本地；后续 [Closeout](R0_CLOSEOUT.md#3-证据保管架构与资产) 已通过 GitHub 匿名取回两个获准公开原件；不涵盖未来敏感硬件证据 |
 | Owner Acceptance | **PENDING**；G0.4 尚未正式验收 |
-| R0 Overall | **BLOCKED**；R1 不获授权 |
+| R0 Overall | **BLOCKED**；R1 已获 Owner 范围限定的实现授权，HW 资格延期至现场 |
 
 [修复报告](G0_1_HOST_REGRESSION_REPAIR.md)解释根因和变化，[G0.1 机器索引](G0_1_HOST_REGRESSION_EVIDENCE.json)是新执行事实的权威，[验证总账](R0_VERIFICATION.md)分开呈现历史和最新资格。G0.1 追加证据而不覆盖原有执行、日志、镜像身份或硬件记录。
 
@@ -65,7 +65,7 @@
 | Tests | [R0_VERIFICATION](R0_VERIFICATION.md)、[原执行任务](R0_LOCAL_EXECUTION_TASK.md) | 25命令逐项对象/目的/输入/预期/实际/exit及17项硬件验收 |
 | Evidence | [历史机器索引](R0_EVIDENCE.json)、[G0.1 机器索引](G0_1_HOST_REGRESSION_EVIDENCE.json) | 按执行源码区分 commit/Tree、UTC、环境、方法、逐项结果、哈希与缺口；原件独立保管 |
 | Delivery | 本文件、PR23工程回执 | 完成判定、来源、权限、未完成项、远端readback |
-| Migration | [迁移/恢复/交接](R0_MIGRATION_HANDOFF.md) | R1–R5整包路线、数据兼容、唯一写权威、恢复、停止与接收条件 |
+| Migration | [迁移/恢复/交接](R0_MIGRATION_HANDOFF.md) 与 [R1_WORKPACKAGE.md](R1_WORKPACKAGE.md) | 单一 R1 完整目标、数据兼容、唯一写权威、恢复、软件验收与现场延期边界 |
 
 12项最小资料对应：①现场基线→FIELD_BASELINE；②架构→ARCHITECTURE；③差距→IMPLEMENTATION_GAPS；④网络通信→COMMUNICATION_BASELINE；⑤身份配置→CONFIGURATION_MATRIX及[CONFIGURATION](CONFIGURATION.md)；⑥ADH/E100→通信基线及[控制器说明](../../../adh814e/README.md)；⑦存储/事件/回执→通信基线及[ERP去重](ERP_DEDUPLICATION.md)/[Event journal](EVENT_JOURNAL.md)；⑧OTA/分区→[OTA_DESIGN](OTA_DESIGN.md)及迁移文档；⑨构建→VERIFICATION§4；⑩资格矩阵→VERIFICATION；⑪技术债→IMPLEMENTATION_GAPS；⑫路线→MIGRATION_HANDOFF。
 
@@ -97,7 +97,7 @@
 | 构建测试是否真实完成 | 历史实测：`62c86ac` 25 项，20 PASS / 5 FAIL，黄浦构建 exit 0；最新资格：`28c0726` 全量 25/25、Mutation 5/5、负控及黄浦构建 PASS，见 [G0.1 报告](G0_1_HOST_REGRESSION_REPAIR.md) | HOST_REGRESSION_PASS / FIELD_BUILD_PASS |
 | 制品是否完整可追溯 | 现场归档与本地新应用/ELF摘要完整；独立factory recovery和远端原始证据仍缺 | PARTIAL / BLOCKED_FOR_RELEASE |
 | 迁移恢复是否明确 | 已记录边界、禁止项、前提与待交付物，不声称已实机演练 | PLAN_DOCUMENTED / HARDWARE_NOT_RUN |
-| 能否进入下一阶段 | 可接手阅读、复核和提出有界修复；不可在R0资格未关闭时自行进入R1–R5生产改造 | IMPLEMENTATION_HOLD |
+| 能否进入下一阶段 | 可接手阅读、复核和提出有界修复；可按Owner明确授权进入统一R1软件实现，但不可据此进行生产部署或现场硬件操作 | IMPLEMENTATION_HOLD |
 
 ```text
 ENGINEERING_DOCUMENTATION=DOCUMENTED_PENDING_OWNER_ACCEPTANCE
@@ -117,13 +117,13 @@ G0_4_OWNER_ACCEPTANCE=PENDING
 HARDWARE_QUALIFICATION=NOT_RUN
 OWNER_ACCEPTANCE=PENDING
 R0_DELIVERY_STATUS=BLOCKED
-R1_STATUS=NOT_AUTHORIZED
+R1_STATUS=AUTHORIZED_FOR_IMPLEMENTATION_HARDWARE_QUALIFICATION_DEFERRED_TO_FIELD
 ```
 
 **当前收敛**统一见 [ADH-R0-CLOSEOUT-20261207](R0_CLOSEOUT.md)，以下是独立门禁，不是另开的工作包：
 
 1. **G0.2 硬件资格未运行：** 无已授权台架；按 [HW-01 至 HW-17](R0_VERIFICATION.md#5-真实硬件验收矩阵)取得指定柜机、镜像与环境的实测结论，未授权不接设备。
 2. **G0.3 两份获准原包保管/独立取得通过：** 已从固定 GitHub commit 下载并重验。未来敏感实机证据未纳入公开授权，须在采集前确认其受控保管位置。
-3. **G0.4 Owner 正式验收未完成：** 基于软件、硬件和证据审查，由 Owner 正式接受或退回。Agent 不代签；只有正式接受后才讨论 R1，仍需另行授权。
+3. **G0.4 Owner 正式验收未完成：** 基于软件、硬件和证据审查，由 Owner 正式接受或退回。Agent 不代签；R1 已由 Owner 另行明确授权并合并为单一 WorkPackage；G0.4 R0 正式接受仍独立待定，不因 R1 实施而自动通过。
 
 本次归档同步没有增加运行时证据，不是现场完整资格或发布批准。Factory Recovery 容量/缺件是 R4/发布缺口，禁止据此声称已可安全迁移或发布，也**不要求在 R0 提前实现 R4**；风险须如实记录、交接，由 Owner 按 R0 范围裁决，不能形成 R0→R4→R0 的循环前置。

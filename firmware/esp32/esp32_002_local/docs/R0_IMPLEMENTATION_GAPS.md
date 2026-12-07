@@ -1,8 +1,10 @@
+> **Owner 指令更新（2026-12-07）：** 本文原有 R1–R5 分阶段执行顺序已被 [R1_WORKPACKAGE.md](R1_WORKPACKAGE.md) 取代。下文保留的旧阶段内容只用于追溯设计差距和实现约束，不得据此重新拆包或要求 R0 硬件资格先于 R1 软件实现。
+
 # R0 实现差距、阶段工作包与停止条件
 
 ## 1. 定位与精确基线
 
-本文是 [R0 WorkPackage](<R0_WORKPACKAGE.md>) 的实施输入，不是功能完成报告。实际八模块、九维接口与 ownership 已在 [Architecture](<ARCHITECTURE.md>) 逐一展开；本页将**现有实现、目标差距、可执行工作、进入/退出条件和证据缺口**分开。R1–R5 延续 [开发阶段定义](<../../../../DEVELOPMENT.md>)：R1 模块化 → R2 自主身份与首次注册 → R3 WSS 全双工 → R4 OTA/Recovery → R5 整机资格。依赖顺序不是当前已获实施授权。
+本文是 [R0 WorkPackage](<R0_WORKPACKAGE.md>) 的实施输入，不是功能完成报告。实际八模块、九维接口与 ownership 已在 [Architecture](<ARCHITECTURE.md>) 逐一展开；本页将**现有实现、目标差距、可执行工作、进入/退出条件和证据缺口**分开。原 R1 模块化 → R2 身份 → R3 WSS → R4 OTA/Recovery 的分阶段拆分已由 Owner 2026-12-07 指令合并为单一 [R1_WORKPACKAGE.md](R1_WORKPACKAGE.md)：全双工、网络、默认启用、OTA、远程调试及必要 Server SDK 适配。R0 硬件资格延期至现场，不作为 R1 软件实现前置；R0 仍 BLOCKED，R1 已获范围限定的实现授权。
 
 | 字段 | 值 |
 |---|---|
@@ -41,9 +43,9 @@
 | G0.3 证据可取得性 | 原始日志与ZIP仅Owner本地，公开脱敏摘要/hash不等于原始附件可下载。 | 证据保管人提供受控可访问位置、权限、hash/保留期或明确交接限制，验证接收者能取得；不得公开秘密或伪造URL。 |
 | G0.4 验收/变更授权 | R0资料可交付不表示Owner已验收，更不表示准许进入R1或发布。 | Owner分别确认资料验收、残余风险、代码修复任务和后续阶段授权；完整R0继续BLOCKED直到全部适用门槛满足。 |
 
-**进入R1前置条件：** R0失败有受控关闭记录、适用硬件门槛满足、完整兼容基线与证据可交接，并由Owner确认R0完成及另行授权R1。阻断处理计划只授权其明示的补证/修复准备，不等于R0完成，不得在完整R0仍BLOCKED时直接开始R1业务重构；不得把“20通过”当“全套通过”。阶段推进规则以 [总交接](<R0_MIGRATION_HANDOFF.md>) 为准。
+**R1 当前前置条件（Owner 2026-12-07 修订）：** 已具备精确 PR23 业务兼容基线、G0.1 软件资格和获准原始证据；Owner 明确授权在 R0 硬件资格未完成时开展 [统一 R1 WorkPackage](R1_WORKPACKAGE.md)。HW-01 至 HW-17 延期到现场，不标记 PASS，也不阻塞 R1 软件实现。R0 正式验收仍 PENDING；R1 软件完成不等于 R0 PASS 或生产发布许可。
 
-## 4. R1：模块化，不改业务执行语义
+## 4. 旧 R1 模块化计划（已合并至统一 R1；仅保留为实现约束）
 
 | 工作项 | 涉及模块 | 实施交付与退出条件 |
 |---|---|---|
@@ -54,7 +56,7 @@
 
 钉住前置契约：[ERP激活/维护边界](<https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/main/erp_worker.h#L6-L18>)、[ADH final guard契约](<https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/main/hx118_host.h#L23-L46>)。
 
-## 5. R2：自主身份与首次注册
+## 5. 旧 R2 身份计划（仅将全双工所需的最小握手纳入统一 R1）
 
 **当前起点：** [Session init](<../main/server_session.c#L109-L125>)读取可信预配置identity；[setup commit](<../main/config_store.h#L44-L53>)不能写identity/protocol。不能把portal验证现有Access Key称为enrollment。
 
@@ -67,7 +69,7 @@
 
 钉住起点：[预配置身份](<https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/main/server_session.c#L109-L125>)、[setup不能写identity](<https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/main/config_store.h#L44-L53>)。
 
-## 6. R3：WSS Full-Duplex-Only，无生产polling fallback
+## 6. 旧 R3 WSS 计划（已整体并入统一 R1）
 
 **当前起点：** [worker loop](<../main/erp_worker.c#L174-L235>)仍是HTTPS轮询；[Session codec](<../main/server_session.c#L187-L248>)为HTTP交换；[POST接口](<../main/network_manager.h#L47-L53>)不提供WebSocket帧/stream能力。目标契约与基线比较见 [Communication Baseline](<R0_COMMUNICATION_BASELINE.md>)。
 
@@ -81,7 +83,7 @@
 
 钉住不可丢语义：[worker预写及优先result](<https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/main/erp_worker.c#L116-L235>)、[exact event ACK](<https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/main/telemetry.c#L77-L104>)。
 
-## 7. R4：OTA / Recovery / ADH ISP
+## 7. 旧 R4 OTA / Recovery / ADH ISP 计划（OTA 并入统一 R1；物理 ISP 仍受限）
 
 | 工作项 | 模块/依赖 | 实施交付与退出条件 |
 |---|---|---|
@@ -93,7 +95,7 @@
 
 钉住起点：[空policy](<https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/main/ota_release_policy.h#L1-L21>)、[OTA维护和服务](<https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/main/ota_service.c#L194-L250>)、[生产ISP stub](<https://github.com/HoshiriAki/adh-esp32/blob/62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921/firmware/esp32/esp32_002_local/main/adh_isp.c#L35-L45>)。
 
-## 8. R5：整机资格与交付
+## 8. 现场整机资格（延期至统一 R1 交付后）
 
 **依赖：** 前序阶段实现和证据在其精确SHA可重现；测试执行、风险接受、发布授权分别签认。
 
@@ -115,4 +117,4 @@
 5. 硬件接线/ISP入口/分区布局未确认、需要生产凭据或生产服务、超出明确批准的测试设备/安全窗口。
 6. 原始证据不可取得、失败根因未确定或Owner未验收；可以交付带缺口的资料，不能签成完整R0 PASS。
 
-实施人员交回：精确差异、真实执行日志/状态、未关闭风险及下一owner；验证人员独立记录可复现性和证据资格；Owner单独接受残余风险并授权下一阶段。更完整交接、Delivery与文档逻辑目录映射见 [R0 WorkPackage](<R0_WORKPACKAGE.md>) 和 [Migration Handoff](<R0_MIGRATION_HANDOFF.md>)。本文不授权代码/测试/配置修改、commit/push、GitHub写、硬件/生产服务器操作。
+实施人员交回：精确差异、真实执行日志/状态、未关闭风险及下一owner；验证人员独立记录可复现性和证据资格；Owner单独接受残余风险并授权下一阶段。更完整交接、Delivery与文档逻辑目录映射见 [R0 WorkPackage](<R0_WORKPACKAGE.md>) 和 [Migration Handoff](<R0_MIGRATION_HANDOFF.md>)。Owner 已授权在 [R1_WORKPACKAGE.md](R1_WORKPACKAGE.md) 范围内进行代码、配置、测试、构建、证据和必要 Git 交付；本授权不包含现场硬件操作、生产服务器业务操作、Flash/NVS/eFuse、Merge、Deploy 或 Release。

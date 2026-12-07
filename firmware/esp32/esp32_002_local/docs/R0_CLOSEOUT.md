@@ -1,6 +1,6 @@
 # ADH-R0-CLOSEOUT-20261207 — R0 工程资格与交付记录
 
-**结论：既有软件资格有效，已授权原始证据的保管与独立取得通过；R0 整体仍 BLOCKED。** Owner 已确认本轮没有已确认或授权的隔离台架，HW-01 至 HW-17 均未执行。验收材料已整理，不提交为正式验收通过，也不启动 R1。本文是本 WorkPackage 的唯一交付报告；各提交是同一工作包的检查点。
+**结论：既有软件资格有效，已授权原始证据的保管与独立取得通过；R0 整体仍 BLOCKED。** Owner 已确认本轮没有已确认或授权的隔离台架，HW-01 至 HW-17 均未执行。验收材料已整理，不提交为正式 R0 验收通过；本报告形成时 R1 尚未启动，后续 Owner 授权见 §7。本文是本 WorkPackage 的唯一交付报告；各提交是同一工作包的检查点。
 
 ## 1. 精确基线与谱系
 
@@ -115,7 +115,26 @@ FINAL_EVIDENCE_AUDIT=BLOCKED_BY_MISSING_HARDWARE_EVIDENCE
 OWNER_ACCEPTANCE_PACKAGE=PREPARED_NOT_SUBMITTED
 OWNER_ACCEPTANCE=PENDING
 R0_DELIVERY_STATUS=BLOCKED
-R1_AUTHORIZATION=NOT_GRANTED
+R1_AUTHORIZATION=AUTHORIZED_BY_OWNER_WITH_HARDWARE_QUALIFICATION_DEFERRED_TO_FIELD
 ```
 
 下一步仅在有经授权的隔离台架后补齐 G0.2，必要时先批准未来敏感证据的私密保管位置。不重复建包，不重跑不受影响的 G0.1，不转入 R1。即使 Owner 以后正式接受 R0，也必须另外批准 R1。
+
+
+## 7. Owner 后续指令 — 2026-12-07
+
+本节是原 Closeout 之后的追加决策，不改写前述 R0 执行事实、原始证据或历史资格。
+
+Owner 明确调整并授权 R1 按 [R1 统一工程 WorkPackage](R1_WORKPACKAGE.md)实施：
+
+- 一个完整 R1，不拆成 R1.0.x 或多个相互等待的工作包；
+- 目标为 WSS 全双工唯一生产通信、完善 Ethernet > Wi-Fi > Cellular 网络基础设施、正式功能默认启用、ESP32 OTA 安全闭环、远程诊断调试，以及必要的 Server SDK/服务端适配；
+- 保持 PR #23 的柜机业务、物理执行、UNKNOWN、去重和持久回执语义；
+- R0 HW-01 至 HW-17 不作为 R1 开始/软件实现完成的前置门槛，延期至现场使用 R1 精确镜像验收；
+- 不得把延期的硬件项目标记为 PASS、WAIVED 或 FIELD_QUALIFIED。
+
+**状态解释：** R0 仍为 BLOCKED_HARDWARE，Owner Acceptance 仍为 PENDING；本授权是允许在 R0 未完成硬件资格的情况下开展指定范围 R1 实现，不是追认 R0 PASS，也不是发布、部署、烧录或现场操作授权。R1 软件完成后只能记 FIELD_CANDIDATE，硬件资格与现场接受另行判定。
+
+### 7.1 已知证据计数限制
+
+最终 Manifest 66435f25d15c39196dfbfa6d586fdf32fb53a34cf9c68db3d823c4b07b841056 的证据树包含 13 个对象记录；既有 CUSTODY-PUBLIC-READBACK 审计记录报告实际下载 9 个对象。现有记录因此不能证明最终 13 个对象全部完成独立取回复验。原始两份 ZIP 的既有哈希/成员复核事实不因此撤销；最终 Manifest 的完整对象取回复验仍需追加记录，不得把 9 个对象写成 13 个。该证据补齐不阻塞 R1 软件实现，但须在最终证据报告中明确关闭或保留。

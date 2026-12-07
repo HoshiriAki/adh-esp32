@@ -1,6 +1,6 @@
 # R0 兼容、恢复与工程交接
 
-> **G0.1 Host Regression = PASS；R0 仍 BLOCKED，R1 未获授权。** 2026-12-06 的 `62c86ac`（20/25）见[历史索引](R0_EVIDENCE.json)；2026-12-07 的 `28c0726`（25/25，Mutation 5/5，负控及黄浦现场构建 PASS）见 [G0.1 机器索引](G0_1_HOST_REGRESSION_EVIDENCE.json)。[R0 工程包](R0_WORKPACKAGE.md)统一精确源码/Tree 与当前资格。本次只同步文档，未运行 Host、Mutation 或 Build；不授予迁移、修改生产链路或实机操作权限。
+> **G0.1 Host Regression = PASS；R0 仍 BLOCKED；Owner 已授权统一 R1 实施，硬件资格延期至现场。** 2026-12-06 的 `62c86ac`（20/25）见[历史索引](R0_EVIDENCE.json)；2026-12-07 的 `28c0726`（25/25，Mutation 5/5，负控及黄浦现场构建 PASS）见 [G0.1 机器索引](G0_1_HOST_REGRESSION_EVIDENCE.json)。[R0 工程包](R0_WORKPACKAGE.md)统一精确源码/Tree 与当前资格。本次只同步文档，未运行 Host、Mutation 或 Build；不授予迁移、修改生产链路或实机操作权限。
 
 ## 1. 当前就绪性、责任与执行权限
 
@@ -10,12 +10,12 @@
 | 文档复核 | 架构/契约并行核源码，集成者检查diff、链接、引用、脱敏、证据hash和远端回读；不冒称独立安全审计 |
 | Receiver | 下一工程Agent：先接受精确范围及取得证据，再开始新授权任务；无接收回执不声称已转交责任 |
 | Owner | HoshiriAki项目Owner：接受/拒绝本包范围、批准后续修复及硬件/迁移/发布权限；当前验收PENDING |
-| 当前授权 | 仅本次证据只读核验、指定五份文档同步及向集成分支追加 docs-only 提交；无需且不重新执行 G0.1，不修改 PR23 来源、Head、Base 或状态 |
+| 当前授权 | Owner 已授权按 [R1_WORKPACKAGE.md](R1_WORKPACKAGE.md)开展一个整包的设备端/服务端实现、软件测试、构建和证据记录；R0 硬件资格延期至现场。该授权不包含现场操作、Flash/NVS/eFuse、生产部署、Merge/Release 或修改 PR23 |
 | 写权协调 | 本轮所有写入限文档；下一执行者重读远端和工作区，协调不并发覆盖。仓库未实现 Agent 租约/机器 fencing，交接文本不能强制撤销其他写者 |
 | in-flight effects | 本轮无设备/真实 ERP 副作用。未查询现场设备，不推断现场 operation 队列、NVS、运行槽或机械状态为空/确定 |
-| 当前阻塞 | G0.1 PASS；[Closeout](R0_CLOSEOUT.md)已验证 G0.3 两份既有获准原包的公开保管和独立取得。R0 仍等待 G0.2（无台架、NOT_RUN）和 G0.4 Owner 正式验收；未来敏感硬件记录需获准保管位置。小型 factory Recovery/安全迁移包属 R4/发布，不要求 R0 提前实现 |
+| 当前阻塞 | R0 仍等待 G0.2 现场硬件资格（NOT_RUN）和 G0.4 Owner 正式验收；不阻塞 Owner 已授权的 R1 软件实现。未来敏感硬件记录需获准保管位置。Factory Recovery/安全迁移仍是发布边界，不得通过默认 factory flash 绕过 |
 
-可以立即继续的是只读审查、核验证据摘要、准备下一工作包及其授权申请。不得把本文件当成重跑 G0.1、修改生产代码、开柜、擦写或发布的许可。
+可以立即继续的是 [R1_WORKPACKAGE.md](R1_WORKPACKAGE.md) 明确范围内的固件/Server SDK 实现、软件测试、构建和证据记录。不得把本文件当成开柜、Flash/NVS/eFuse、生产服务操作、Merge、Deploy 或 Release 的许可。
 
 ## 2. 兼容性与恢复基线
 
@@ -42,20 +42,30 @@
 
 未来实际迁移须另包明确：可信备份/加密保管及恢复验证（不在日志输出凭据）、源目标布局/hash/容量/活动槽、Recovery与启动选择、维护窗口/供电、失败停止/恢复负责人、只恢复报告不重放物理动作、迁移后设备/服务器对账。当前没有运行这些操作，不提供可误执行的擦写命令。
 
-## 4. R1–R5完整工程包路线
+## 4. R1 统一工程包路线（Owner 指令，取代旧分阶段拆分）
 
-每阶段固定交付链：**设计 → 实现 → 测试 → 构建 → 证据 → 资格 → 交付报告**，每环单独可判定，不继承旧SHA PASS。
+原 R1 模块化、R2 自主身份、R3 WSS、R4 OTA/Recovery 中与本次目标相关的内容，现合并为一个完整的 [R1_WORKPACKAGE.md](R1_WORKPACKAGE.md)。它是唯一实施范围和验收合同，不再分别创建 R1.0.x、R2/R3/R4 子工作包或互相等待的阶段交付。
 
-| 阶段/前提 | 设计与实现交付 | 测试/构建/证据 | 资格与结束报告 |
-|---|---|---|---|
-| R0 当前 | 现场、架构、接口、实现/配置映射、gap、兼容/恢复、权限/责任文档；不改业务链路 | 历史 `62c86ac` 20/25；最新 [G0.1](G0_1_HOST_REGRESSION_REPAIR.md) 精确 `28c0726` 上 Host 25/25、Mutation 5/5、负控及 IDF v5.5.6 build PASS；完整保留旧证据 | 整体 BLOCKED：G0.2/G0.3/G0.4 待完成；软件资格不等于实机资格或 Owner 接受 |
-| R1，仅R0闭合后另授权 | C模块/接口/状态owner/依赖/锁顺序/任务启动退出设计，最小行为保持重组 | 真实模块单测/消费者编译/并发故障/负例、完整Host及现场profile，新SHA/Tree/源码与制品hash | 行为无回归、资源/生命周期明确；报告哪些职责已迁移/旧入口何时退役 |
-| R2，R1交付后 | 设备实例生成/enrollment/key所有权与生命周期、旧NVS迁移、配置入口和服务端接口 | 首次/重试/轮换/撤销/未注册/断电负例，兼容旧配置，构建与独立密钥证据（不提交私钥） | Owner批准身份/信任策略，服务器/设备配对实测；不借现有Bearer冒称自主身份完成 |
-| R3，R2交付后 | WSS协议/单owner、上下行完整生命周期、timeout/cancel/幂等/UNKNOWN/背压与旧路径退役 | 固件+server SDK+模拟服务+真实TLS/网络切换，重复/乱序/ACK丢失/断网/重启，新制品与协议版本 | 无生产poll fallback；真实承载和物理不重放验收；未完成不得删除已支持消费者 |
-| R4，R3交付后 | 完整OTA签名策略/发布包、A-B启动/Recovery、配置与ledger兼容、回滚/恢复设计 | 签名负例/容量/错误目标/非活动槽/断电、精确Recovery和迁移制品、构建来源与hash | 实机升级/故障/Recovery通过；单独发布授权，不能用镜像hash代替签名与资格 |
-| R5，R4交付后 | 完整接线/工装/安全隔离/运维与支持计划、故障分类和监控指标 | 全矩阵、40格持续业务、W5500+ML307切换、资源/长稳、掉电恢复，真实输入与日志hash | 指定柜机/镜像/网络环境FIELD_QUALIFIED；Owner接受后才讨论部署/Release |
+| R1 内部工作顺序 | 同一工作包内的完整结果 |
+|---|---|
+| 全双工与服务端 | WSS 唯一生产通道、版本化消息、Server SDK durable delivery/ACK、SYNC、无 polling fallback |
+| 网络基础设施 | Network Manager 单一 owner；Ethernet > Wi-Fi > Cellular；三种承载默认启用；自动切换/恢复；会话 fencing；AP 配网连续性 |
+| OTA | 默认启用的 ESP32 签名 A/B OTA、健康确认/回滚、WSS 控制与 HTTPS 镜像流 |
+| 远程调试 | WSS 认证诊断、结构化日志、只读快照和白名单安全命令 |
+| 默认配置与证据 | 旧默认值迁移、不可覆盖的测试/构建/失败证据、完整新 SHA/Tree 与制品绑定 |
+| 最终交付 | 一份固件候选、一套服务端兼容实现、一份统一验收报告；现场硬件资格仍待执行 |
 
-R0自身必要硬件验收不能因计划还有R5而被自动豁免；R5是后续完整集成与长稳，不是用未来承诺给当前R0填PASS。当前最多为后续设计提供基线，不自动许可生产改造。
+上述顺序只用于依赖安排，不形成独立批准或阶段 PASS。全面 C 模块重组不再是目标；只做实现该范围必需的最小边界调整。旧的身份、WSS、OTA 工作内容只在 R1 需要时吸收，不扩大为无关身份系统或未经验证的 STC ISP 实际写入。
+
+### 4.1 R1 前置与完成边界
+
+- R1 已获 Owner 明确授权，可以在 R0 硬件资格未完成时开始软件实现。
+- R0 BLOCKED_HARDWARE 和 OWNER_ACCEPTANCE=PENDING 保持原样；R1 授权不追认 R0 PASS。
+- R1 实现完成不要求先完成 HW-01 至 HW-17；这些项目统一延期至现场，以 R1 精确镜像重新执行。
+- R1 完成状态只能是 IMPLEMENTATION_COMPLETE / FIELD_QUALIFICATION_PENDING 或 FIELD_CANDIDATE，不能标记 FIELD_QUALIFIED、HARDWARE_PASS 或生产发布通过。
+- PR #23 继续保持 OPEN / Draft，作为业务兼容基线；不得改写其 Head/Base/历史。
+
+R0_IMPLEMENTATION_GAPS.md 中原 R1–R5 分阶段表保留为历史差距分析；其执行顺序和前置条件由本节及 R1_WORKPACKAGE.md 取代。
 
 ## 5. 下一Agent可直接接收的工作单
 
@@ -100,7 +110,7 @@ R0自身必要硬件验收不能因计划还有R5而被自动豁免；R5是后�
 
 - **前置：** G0.1 PASS；G0.2 已形成真实硬件资格结论；G0.3 已形成证据保管与可取得性结论。
 - **交付：** 供 Owner 检查现场业务兼容性、软件回归、硬件资格、证据完整性与取得方式、工程文档、剩余风险、迁移/恢复界限及 R1 进入条件。Owner 正式接受或退回，记录对象/精确版本、依据、限制与理由；若证据不足，保持 PENDING 或退回，不由 Agent 签收。
-- **后续：** 只有正式接受后才讨论 R1；需要另行授权，不能由同步文档、构建 PASS 或 R0 资格自动授予。
+- **后续：** R1 已由 Owner 另行明确授权，按 [R1_WORKPACKAGE.md](R1_WORKPACKAGE.md) 推进；G0.4 R0 正式验收仍独立待定，不因 R1 实施而自动通过。
 
 ## 6. 返回回执及责任接收
 
