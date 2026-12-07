@@ -166,6 +166,8 @@ configuration. Never copy the demo memory store into a production server.
 
 ## Endpoints and exact wire
 
+The table below documents the legacy HTTP v1 compatibility surface only. It is not the R1 production control or OTA path. R1 receives OTA_AVAILABLE over WSS and downloads image bytes over HTTPS; it does not poll an HTTP manifest endpoint.
+
 All POSTs use JSON and `Authorization: Bearer <credential>`. HTTP 200 with the exact
 application ACK is required; errors have `{ "error": "fixed_code" }`. Bootstrap
 alone never authorizes polling. Strict JSON rejects duplicate decoded keys, NUL,
@@ -181,7 +183,7 @@ not promoted into identity/authority. OTA and ERP envelopes are exact.
 | POST | `/api/device/v1/events` | DEVICE_EVENT → EVENT_ACK only after durable commit |
 | POST | `/api/lockers/gateway/{siteId}/poll` | `{}` → `{command:null}` or immutable command |
 | POST | `/api/lockers/gateway/{siteId}/commands/{uuid}/result` | `{outcome}` → `{operation:{id,status}}` |
-| POST | `/api/device/v1/firmware/manifest` | snake_case query → schema/available/manifest |
+| POST | `/api/device/v1/firmware/manifest` | legacy v1 only; not used by R1; snake_case query → schema/available/manifest |
 | GET | provider's immutable manifest image path | same principal/Bearer; exact bytes; no redirect |
 
 HELLO example (all random fields below are illustrative only):
