@@ -186,7 +186,14 @@ static bool delivery(const r1_wire_t *m)
     erp_journal_t intent={.expires_at_ms=c.expires_ms,.outcome=ERP_GATEWAY_UNKNOWN,.pending=true};
     memcpy(intent.id,c.id,sizeof intent.id);
     if (!persist(&intent)) return false;
-    if (!send_payload("COMMAND_RECEIVED",m->id,one("commandId",c.id),NULL)) return false;
+    if (!send_payload("COMMAND_RECEIVED",m->id,one("commandId",c.id),NULL)) {
+        /* This owner has not queued or invoked HX118. Persist a known non-action,
+         * not a physical UNKNOWN caused solely by losing the receipt transport.
+         * If the write is uncertain, persist() fences this worker and the prior
+         * durable UNKNOWN still protects crash recovery. */
+        (void)complete(ERP_GATEWAY_NOT_SENT);
+        return false;
+    }
     adh_local_status_t controller;
     adh_local_status(&controller);
     if (!controller.online || !controller.qualified || controller.busy || !admitted()) return complete(ERP_GATEWAY_NOT_SENT);
