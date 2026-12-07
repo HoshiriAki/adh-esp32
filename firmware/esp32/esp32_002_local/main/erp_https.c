@@ -75,29 +75,22 @@ esp_err_t https_dns_probe(const char *host, uint32_t timeout_ms)
 }
 #endif
 
-#if CONFIG_CAB_ETHERNET_W5500
+#if CONFIG_CAB_ETHERNET_W5500 || defined(ESP_PLATFORM)
+#include "r1_transport.h"
 #include "wifi_link.h"
 #include "ethernet_link.h"
-#include "esp_netif.h"
 #include "esp_random.h"
-#include "lwip/sockets.h"
 #include <sys/time.h>
 
 /* Only the two native IPv4/DHCP interfaces use this resolver. lwIP's public
  * gethostbyname selects a GLOBAL DNS/cache, even with per-netif DNS storage.
  * Never change that global state or temporarily promote a candidate route. */
-typedef struct {
-    network_transport_t route;
-    uint32_t epoch;
-    esp_netif_t *netif;
-    struct ifreq interface;
-} native_binding_t;
-static bool native_valid(const native_binding_t *b)
+bool native_valid(const native_binding_t *b)
 {
     return b && b->epoch && b->netif && ((b->route == NETWORK_WIFI && wifi_link_has_ip() && wifi_link_session() == b->epoch && wifi_link_netif() == b->netif) ||
         (b->route == NETWORK_ETHERNET && ethernet_link_has_ip() && ethernet_link_session() == b->epoch && ethernet_link_netif() == b->netif));
 }
-static esp_err_t native_capture(network_transport_t route, native_binding_t *b)
+esp_err_t native_capture(network_transport_t route, native_binding_t *b)
 {
     memset(b, 0, sizeof *b); b->route = route;
     bool ok = false;
@@ -166,7 +159,7 @@ static esp_err_t native_dns_answer(const unsigned char *p, size_t n, const unsig
     }
     return ESP_ERR_INVALID_RESPONSE;
 }
-static esp_err_t native_dns_resolve(const native_binding_t *b, const char *host, uint32_t timeout_ms, char address[48])
+esp_err_t native_dns_resolve(const native_binding_t *b, const char *host, uint32_t timeout_ms, char address[48])
 {
     unsigned char query[160] = {0}, reply[512];
     uint32_t id = esp_random(); query[0] = id >> 8; query[1] = id; query[2] = 1; query[5] = 1;
@@ -218,6 +211,8 @@ static esp_err_t native_dns_resolve(const native_binding_t *b, const char *host,
     }
     return esp_timer_get_time() >= deadline ? ESP_ERR_TIMEOUT : result;
 }
+#endif
+#if CONFIG_CAB_ETHERNET_W5500
 esp_err_t https_dns_probe(const char *host, uint32_t timeout_ms)
 {
     if (!host || !*host || strlen(host) >= 128 || !timeout_ms || timeout_ms > 8000) return ESP_ERR_INVALID_ARG;
@@ -599,9 +594,24 @@ static void stream_close(void *opaque)
 }
 static esp_err_t stream_open(void *ctx, const char *url, void **out)
 {
-    (void)ctx;
     if (!out) return ESP_ERR_INVALID_ARG;
     *out = NULL;
+#if CONFIG_CAB_R1_WSS
+    const https_ota_binding_t *binding = ctx;
+    if (!binding || !binding->generation || !binding->authorization || !*binding->authorization ||
+        !https_ota_origin_matches(binding->origin, url)) return ESP_ERR_INVALID_ARG;
+    const char *auth = binding->authorization;
+#if CONFIG_CAB_ETHERNET_W5500
+    const char *origin = binding->origin;
+    size_t n = strlen(origin);
+#endif
+    if (strlen(auth) > 512) return ESP_ERR_INVALID_SIZE;
+    for (const unsigned char *p = (const unsigned char *)auth; *p; ++p)
+        if (*p < 0x20 || *p > 0x7e) return ESP_ERR_INVALID_ARG;
+    uint32_t generation = binding->generation;
+    if (!network_manager_is_current(generation)) return ESP_ERR_INVALID_STATE;
+#else
+    (void)ctx;
     const char *origin = erp_gateway_origin(), *auth = erp_gateway_authorization();
     if (!url || !origin || !auth || server_session_legacy_mode() || !server_session_ready()) return ESP_ERR_INVALID_STATE;
     size_t n = strlen(origin);
@@ -609,12 +619,21 @@ static esp_err_t stream_open(void *ctx, const char *url, void **out)
      * Boundary slash prevents example.com.evil credential exfiltration. */
     if (strncmp(url, origin, n) || url[n] != '/' || strchr(url, '#') || strchr(url, '\\')) return ESP_ERR_INVALID_ARG;
     for (const unsigned char *p = (const unsigned char *)url; *p; ++p) if (*p < 0x21 || *p > 0x7e) return ESP_ERR_INVALID_ARG;
+    uint32_t generation = server_session_generation();
+#endif
     ota_stream_t *s = calloc(1, sizeof *s); if (!s) return ESP_ERR_NO_MEM;
-    s->generation = server_session_generation(); s->route = network_manager_transport();
+    s->generation = generation; s->route = network_manager_transport();
     s->deadline = esp_timer_get_time() + 900000000LL; /* fixed total 15-minute grant */
+#if CONFIG_CAB_R1_WSS
+    if (!network_manager_is_current(s->generation)) { free(s); return ESP_ERR_INVALID_STATE; }
+#endif
     if (s->route == NETWORK_CELLULAR) {
         int status = 0;
+#if CONFIG_CAB_R1_WSS
+        esp_err_t e = ml307_tls_open_pinned(url, auth, s->generation, s->deadline, &s->cell, &status);
+#else
         esp_err_t e = ml307_tls_open(url, auth, NULL, &s->cell, &status);
+#endif
         if (e == ESP_OK && (status != 200 || !stream_valid(s))) e = ESP_ERR_INVALID_RESPONSE;
         if (e != ESP_OK) { stream_close(s); return e; }
         *out = s; return ESP_OK;
@@ -639,6 +658,10 @@ static esp_err_t stream_open(void *ctx, const char *url, void **out)
     connect_url = s->pinned_url;
     s->custom = deadline_create(&s->bounded, s->hostname);
     if (!s->custom) { free(s); return ESP_ERR_NO_MEM; }
+#elif CONFIG_CAB_R1_WSS
+    /* In a profile without the explicitly bound native client, do not issue
+     * an unpinned native request over a mutable default route. */
+    free(s); return ESP_ERR_NOT_SUPPORTED;
 #else
     if (s->route != NETWORK_WIFI) { free(s); return ESP_ERR_INVALID_STATE; }
 #endif
@@ -677,7 +700,15 @@ static int stream_read(void *opaque, void *buffer, size_t size)
     if (!stream_valid(s) || n < 0 || (n == 0 && s->route != NETWORK_CELLULAR && !esp_http_client_is_complete_data_received(s->client))) return -1;
     return n;
 }
+#if CONFIG_CAB_R1_WSS
+ota_transport_t https_ota_transport_announced(const https_ota_binding_t *binding)
+{
+    return (ota_transport_t){.ctx=(void *)binding, .open=stream_open, .read=stream_read,
+                             .valid=stream_valid, .close=stream_close};
+}
+#else
 ota_transport_t https_ota_transport(void)
 {
     return (ota_transport_t){.open=stream_open, .read=stream_read, .valid=stream_valid, .close=stream_close};
 }
+#endif

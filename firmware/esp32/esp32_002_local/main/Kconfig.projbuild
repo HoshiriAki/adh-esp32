@@ -7,11 +7,25 @@ menu "ESP32-002 cabinet maintenance"
             the maintenance credential to the local network. Enable only on an
             isolated private test network.
     config CAB_ERP_GATEWAY
-        bool "Enable the authenticated ERP HTTPS gateway over HX118"
+        bool "Enable the authenticated ERP WSS gateway over HX118"
         default n
         help
             Uses the single remote server identity and a qualified E100
-            controller. Local HTTP remains a separate lab-only identity.
+            controller. Production does not fall back to periodic requests.
+    config CAB_R1_WSS
+        bool
+        default y
+        select ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF
+        help
+            WSS is the only production business transport. The R0 worker is
+            compiled separately by compatibility tests, not by the firmware.
+    config CAB_R1_OTA_TEST_BUILD
+        bool "Build an explicitly unqualified R1 OTA test image"
+        depends on CAB_ERP_GATEWAY
+        default n
+        help
+            Allows synthetic, local signing-test input. This does not qualify
+            a firmware release and must never authorize a deployed update.
     config CAB_SETUP_BUTTON_YN038
         bool "Enable YN038 Rev1.0 SW2 GPIO0 runtime setup button (confirm physical board first)"
         depends on IDF_TARGET_ESP32S3

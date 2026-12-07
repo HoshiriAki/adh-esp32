@@ -1,10 +1,11 @@
-# Shared candidate verification reuses the existing protocol/transport modules.
-# Compiling them does NOT activate ERP/cellular; main retains its feature gates.
+# ERP uses only the WSS worker. R0 polling is compiled by historical Host
+# compatibility fixtures, never as a second implementation in the target image.
 set(sources main.c serial_console.c config_store.c event_journal.c runtime_random.c
     wifi_link.c led_status.c hx118_host.c adh_local.c modbus_rtu.c
     ota_manager.c adh_isp.c wifi_provisioning.c provision_ap_key.c provision_portal.c provision_button.c
-    erp_worker.c erp_gateway.c erp_https.c erp_journal.c network_manager.c
-    server_session.c ml307_at.c ml307_socket.c ml307_tls.c telemetry.c ota_service.c ethernet_link.c)
+    erp_gateway.c erp_https.c erp_journal.c network_manager.c
+    ml307_at.c ml307_socket.c ml307_tls.c telemetry.c ota_service.c ethernet_link.c
+    r1_worker.c r1_link.c r1_wire.c r1_wss.c r1_transport.c r1_diagnostics.c)
 set(requires console esp_driver_uart esp_driver_rmt esp_driver_gpio esp_event esp_netif esp_timer
     esp_wifi nvs_flash usb app_update spi_flash mbedtls esp-tls esp_http_client json
     esp_http_server bootloader_support tcp_transport lwip esp_eth esp_driver_spi)
@@ -16,6 +17,20 @@ if(CONFIG_CAB_LOCAL_CONTROL_LAB)
     list(APPEND embedded local_control.html)
 endif()
 idf_component_register(SRCS ${sources} PRIV_REQUIRES ${requires} EMBED_TXTFILES ${embedded})
+
+# Approved release trust is an audited public-key header stored outside the checkout.
+# Never pass or embed a signing private key. A test-only image is not a field candidate.
+set(ADH_OTA_RELEASE_HEADER "" CACHE FILEPATH "Approved OTA release policy header (public inputs only)")
+if(CONFIG_CAB_ERP_GATEWAY AND NOT CONFIG_CAB_R1_OTA_TEST_BUILD AND
+   "${ADH_OTA_RELEASE_HEADER}" STREQUAL "")
+    message(FATAL_ERROR "R1 release build requires approved ADH_OTA_RELEASE_HEADER")
+endif()
+if(NOT "${ADH_OTA_RELEASE_HEADER}" STREQUAL "")
+    if(NOT IS_ABSOLUTE "${ADH_OTA_RELEASE_HEADER}" OR NOT EXISTS "${ADH_OTA_RELEASE_HEADER}")
+        message(FATAL_ERROR "OTA public policy must be an existing absolute header path")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE OTA_RELEASE_POLICY_HEADER="${ADH_OTA_RELEASE_HEADER}")
+endif()
 
 # Optional device-local provisioning input. Pass a PRIVATE source path, never a
 # password value on the command line or in tracked configuration. The resulting

@@ -3,6 +3,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 
 #define OTA_TARGET_MAX 48
 #define OTA_VERSION_MAX 32
@@ -60,6 +63,29 @@ esp_err_t ota_manager_install(const ota_manifest_t *m, const ota_policy_t *polic
                               const ota_transport_t *transport,
                               const ota_maintenance_t *maintenance,
                               bool *manifest_rejected);
+#if CONFIG_CAB_R1_WSS
+typedef struct {
+    uint32_t slot_subtype;
+    uint8_t elf_sha256[32]; /* IDF app description from the verified destination */
+} ota_boot_image_t;
+typedef enum {
+    OTA_BOOT_NOT_SELECTED, OTA_BOOT_PENDING_VERIFY, OTA_BOOT_VALID, OTA_BOOT_ROLLED_BACK
+} ota_boot_image_state_t;
+typedef struct {
+    void *ctx;
+    esp_err_t (*downloaded)(void *ctx); /* exact length; still awaiting verification */
+    /* Exact bytes, digest, native format and app description validated; callback
+     * persists attempt metadata and may refuse commit. Currentness is checked
+     * again after callback, immediately before changing the boot partition. */
+    esp_err_t (*verified)(void *ctx, const ota_boot_image_t *image);
+} ota_install_observer_t;
+esp_err_t ota_manager_install_observed(const ota_manifest_t *m, const ota_policy_t *policy,
+                                       const ota_transport_t *transport,
+                                       const ota_maintenance_t *maintenance,
+                                       const ota_install_observer_t *observer);
+/* Query native boot state for an exact validated slot image, not any old slot. */
+esp_err_t ota_manager_observe_boot(const ota_boot_image_t *image, ota_boot_image_state_t *state);
+#endif
 /* Call at boot before allowing more OTA; true iff pending rollback validation. */
 esp_err_t ota_manager_pending(bool *pending);
 /* Main must pass a real configuration/storage/task self-test result. No ADH

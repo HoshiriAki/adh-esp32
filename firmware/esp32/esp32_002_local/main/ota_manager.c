@@ -110,13 +110,53 @@ esp_err_t ota_manager_confirm_health(bool healthy)
     return healthy ? esp_ota_mark_app_valid_cancel_rollback()
                    : esp_ota_mark_app_invalid_rollback_and_reboot();
 }
-esp_err_t ota_manager_install(const ota_manifest_t *m, const ota_policy_t *policy,
-                              const ota_transport_t *t, const ota_maintenance_t *lock,
-                              bool *manifest_rejected)
+#if CONFIG_CAB_R1_WSS
+esp_err_t ota_manager_observe_boot(const ota_boot_image_t *image, ota_boot_image_state_t *state)
+{
+    if (!image || !state || (image->slot_subtype != ESP_PARTITION_SUBTYPE_APP_OTA_0 &&
+                             image->slot_subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1))
+        return ESP_ERR_INVALID_ARG;
+    *state = OTA_BOOT_NOT_SELECTED;
+    const esp_partition_t *slot = esp_partition_find_first(ESP_PARTITION_TYPE_APP, image->slot_subtype, NULL);
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    if (!slot || !running) return ESP_ERR_INVALID_STATE;
+    const bool active = slot->address == running->address;
+    esp_ota_img_states_t native;
+    esp_err_t err = esp_ota_get_state_partition(slot, &native);
+    if (err == ESP_ERR_NOT_FOUND && !active) return ESP_OK;
+    if (err != ESP_OK) return err;
+    if (!active && native != ESP_OTA_IMG_INVALID && native != ESP_OTA_IMG_ABORTED) return ESP_OK;
+    const esp_app_desc_t *desc;
+    esp_app_desc_t offline;
+    if (active) desc = esp_app_get_description();
+    else {
+        err = esp_ota_get_partition_description(slot, &offline);
+        if (err != ESP_OK) return err;
+        desc = &offline;
+    }
+    if (!desc || memcmp(image->elf_sha256, desc->app_elf_sha256, sizeof image->elf_sha256))
+        return ESP_ERR_INVALID_VERSION;
+    if (!active) *state = OTA_BOOT_ROLLED_BACK;
+    else if (native == ESP_OTA_IMG_PENDING_VERIFY) *state = OTA_BOOT_PENDING_VERIFY;
+    else if (native == ESP_OTA_IMG_VALID) *state = OTA_BOOT_VALID;
+    else return ESP_ERR_INVALID_STATE;
+    return ESP_OK;
+}
+#endif
+
+static esp_err_t ota_install(const ota_manifest_t *m, const ota_policy_t *policy,
+                             const ota_transport_t *t, const ota_maintenance_t *lock,
+#if CONFIG_CAB_R1_WSS
+                             const ota_install_observer_t *observer,
+#endif
+                             bool *manifest_rejected)
 {
     if (manifest_rejected) *manifest_rejected = false;
 #if !defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE) || !CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
     (void)m; (void)policy; (void)t; (void)lock;
+#if CONFIG_CAB_R1_WSS
+    (void)observer;
+#endif
     return ESP_ERR_NOT_SUPPORTED;
 #else
     if (!t || !t->open || !t->read || !t->valid || !t->close ||
@@ -143,6 +183,14 @@ esp_err_t ota_manager_install(const ota_manifest_t *m, const ota_policy_t *polic
     if (!running || !dest || !slot0 || !slot1 || dest->address == running->address ||
         dest->size < m->image_size || dest->address > flash_size ||
         dest->size > flash_size - dest->address) return ESP_ERR_INVALID_SIZE;
+#if CONFIG_CAB_R1_WSS
+    /* The approved R1 A/B table is app-only OTA; do not install against an
+     * unknown migration layout or a surprise third OTA slot. */
+    if (observer && (slot0->address != 0x120000 || slot0->size != 0x200000 ||
+                     slot1->address != 0x320000 || slot1->size != 0x200000 ||
+                     (dest->address != slot0->address && dest->address != slot1->address)))
+        return ESP_ERR_INVALID_SIZE;
+#endif
     err = lock->acquire(lock->ctx);
     if (err != ESP_OK) return err;
     void *stream = NULL;
@@ -177,6 +225,9 @@ esp_err_t ota_manager_install(const ota_manifest_t *m, const ota_policy_t *polic
         received += (uint32_t)n;
     }
     if (received != m->image_size) { err = ESP_ERR_INVALID_SIZE; goto cleanup; }
+#if CONFIG_CAB_R1_WSS
+    if (observer && (err = observer->downloaded(observer->ctx)) != ESP_OK) goto cleanup;
+#endif
     if (mbedtls_sha256_finish_ret(&sha, digest)) { err = ESP_FAIL; goto cleanup; }
     if (memcmp(digest, m->sha256, 32)) { err = ESP_ERR_INVALID_CRC; goto cleanup; }
     err = esp_ota_end(handle); /* consumes handle even on failure */
@@ -190,6 +241,17 @@ esp_err_t ota_manager_install(const ota_manifest_t *m, const ota_policy_t *polic
         strncmp(desc.version, m->version, sizeof desc.version)) {
         err = ESP_ERR_INVALID_VERSION; goto cleanup;
     }
+#if CONFIG_CAB_R1_WSS
+    if (observer) {
+        if (!t->valid(stream)) { err = ESP_ERR_INVALID_STATE; goto cleanup; }
+        if (dest->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_0 &&
+            dest->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1) { err = ESP_ERR_INVALID_STATE; goto cleanup; }
+        ota_boot_image_t image = {.slot_subtype = dest->subtype};
+        memcpy(image.elf_sha256, desc.app_elf_sha256, sizeof image.elf_sha256);
+        err = observer->verified(observer->ctx, &image);
+        if (err != ESP_OK) goto cleanup;
+    }
+#endif
     if (!t->valid(stream)) { err = ESP_ERR_INVALID_STATE; goto cleanup; }
     err = esp_ota_set_boot_partition(dest);
 cleanup:
@@ -200,3 +262,24 @@ cleanup:
     return err;
 #endif
 }
+
+esp_err_t ota_manager_install(const ota_manifest_t *m, const ota_policy_t *policy,
+                              const ota_transport_t *t, const ota_maintenance_t *lock,
+                              bool *manifest_rejected)
+{
+    return ota_install(m, policy, t, lock,
+#if CONFIG_CAB_R1_WSS
+                       NULL,
+#endif
+                       manifest_rejected);
+}
+
+#if CONFIG_CAB_R1_WSS
+esp_err_t ota_manager_install_observed(const ota_manifest_t *m, const ota_policy_t *policy,
+                                       const ota_transport_t *t, const ota_maintenance_t *lock,
+                                       const ota_install_observer_t *observer)
+{
+    if (!observer || !observer->downloaded || !observer->verified) return ESP_ERR_INVALID_ARG;
+    return ota_install(m, policy, t, lock, observer, NULL);
+}
+#endif

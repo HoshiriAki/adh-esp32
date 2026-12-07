@@ -26,6 +26,9 @@
 #include "runtime_random.h"
 #include "server_session.h"
 #include "wifi_link.h"
+#if CONFIG_CAB_R1_WSS
+#include "r1_link.h"
+#endif
 #if CONFIG_CAB_ETHERNET_W5500
 #include "ethernet_link.h"
 #endif
@@ -59,6 +62,21 @@ static int64_t now_ms(void) { return esp_timer_get_time()/1000; }
 static void lock(void) { xSemaphoreTake(setup.mutex, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(setup.mutex); }
 static void state(const char *name, const char *error) { lock();setup.state=name;setup.error=error;unlock(); }
+static void candidate_status(const char *name, const char *error, provision_check_t wifi,
+                             const server_provision_result_t *probe)
+{
+    lock();setup.state=name;setup.error=error;setup.wifi=wifi;setup.probe=*probe;unlock();
+}
+static void scan_networks(void)
+{
+    wifi_setup_network_t scanned[32];
+    size_t count=0;
+    (void)wifi_link_provision_scan(scanned, sizeof scanned/sizeof scanned[0], &count);
+    lock();
+    if(count)memcpy(setup.networks,scanned,count*sizeof scanned[0]);
+    setup.network_count=count;
+    unlock();
+}
 bool wifi_provisioning_active(void) { return atomic_load(&setup.active); }
 static const char *check(provision_check_t value)
 {
@@ -143,8 +161,15 @@ static esp_err_t status_json(void *context, char *out, size_t capacity)
             cJSON_AddStringToObject(c,"auth",check(setup.probe.auth));
             cJSON_AddStringToObject(c,"bootstrap",check(setup.probe.bootstrap));
             cJSON_AddStringToObject(c,"ready",check(setup.probe.ready));
+#if CONFIG_CAB_R1_WSS
+            cJSON_AddStringToObject(c,"mode","r1_wss");
+            cJSON_AddStringToObject(c,"site_binding",setup.probe.auth==PROVISION_CHECK_PASS?"pass":"not_verified");
+            cJSON_AddStringToObject(c,"error_layer",setup.probe.bootstrap==PROVISION_CHECK_FAIL&&
+                setup.probe.layer==PROVISION_ERROR_NONE?"wss_handshake":layer(setup.probe.layer));
+#else
             cJSON_AddStringToObject(c,"site_binding","not_tested_protocol_has_no_side_effect_free_probe");
             cJSON_AddStringToObject(c,"error_layer",layer(setup.probe.layer));
+#endif
             cJSON_AddNumberToObject(c,"http_status",setup.probe.http_status);
             cJSON_AddBoolToObject(c,"last_candidate_observations_not_current_online",true);
         }
@@ -281,20 +306,28 @@ static esp_err_t window_enter(void)
     e=config_store_setup_begin(setup.startup_revision);
     if(e!=ESP_OK){atomic_store(&setup.frozen,true);goto fail;}
     setup.lease_held=true;
-    e=config_store_setup_snapshot(&setup.saved);
-    if(e!=ESP_OK||setup.saved.revision!=setup.startup_revision){atomic_store(&setup.frozen,true);e=ESP_ERR_INVALID_STATE;goto fail;}
+    config_setup_snapshot_t saved={0};
+    e=config_store_setup_snapshot(&saved);
+    if(e!=ESP_OK||saved.revision!=setup.startup_revision){
+        wipe(&saved,sizeof saved);atomic_store(&setup.frozen,true);e=ESP_ERR_INVALID_STATE;goto fail;
+    }
+    lock();setup.saved=saved;unlock();wipe(&saved,sizeof saved);
     setup.had_credentials=setup.saved.wifi_state==CONFIG_WIFI_CONFIGURED;
     network_manager_invalidate();
     e=credentials();if(e!=ESP_OK)goto fail;
     setup.wifi_touched=true; /* Failed prepare may already own partial state. */
     e=wifi_link_provision_prepare();if(e!=ESP_OK)goto fail;
-    setup.network_count=0;
     /* A scan failure still permits explicit hidden/manual SSID input. */
-    (void)wifi_link_provision_scan(setup.networks,32,&setup.network_count);
+    scan_networks();
+    lock();
     memset(&setup.probe,0,sizeof setup.probe);setup.wifi=PROVISION_CHECK_NOT_RUN;
-    setup.operation=0;setup.committed_revision=0;setup.adh_sampled=false;sample_adh();
+    setup.operation=0;setup.committed_revision=0;setup.adh_sampled=false;
+    unlock();
+    sample_adh();
+    lock();
     setup.deadline=now_ms()+WINDOW_MS;
-    state("waiting",setup.saved.identity_ready?"":"identity_missing_preprovision_v1_identity_locally");
+    setup.state="waiting";setup.error=setup.saved.identity_ready?"":"identity_missing_preprovision_v1_identity_locally";
+    unlock();
     e=ap_open();if(e!=ESP_OK)goto fail;
     atomic_store(&setup.active,true);led_status_set_provisioning_state(LED_PROVISION_WAIT);
 #if CONFIG_CAB_SETUP_SERIAL_CREDENTIALS
@@ -328,26 +361,77 @@ static const char *wifi_error(wifi_setup_failure_t failure)
     default:return "wifi_driver_error";
     }
 }
+#if CONFIG_CAB_R1_WSS
+static esp_err_t probe_wss(const config_setup_candidate_t *candidate, uint32_t epoch,
+                           server_provision_result_t *probe)
+{
+    if(!setup.saved.identity_ready){probe->layer=PROVISION_ERROR_IDENTITY_MISSING;return ESP_ERR_INVALID_STATE;}
+    r1_credentials_t cred={.origin=candidate->origin,.access_key=candidate->access_key};
+    memcpy(cred.device,setup.saved.device_id,sizeof cred.device);
+    memcpy(cred.model,setup.saved.model,sizeof cred.model);
+    memcpy(cred.hardware,setup.saved.hw_rev,sizeof cred.hardware);
+    memcpy(cred.site,candidate->site,sizeof cred.site);
+    if(!r1_link_random_id(cred.boot)) {
+        wipe(&cred,sizeof cred);probe->layer=PROVISION_ERROR_RANDOM;return ESP_FAIL;
+    }
+    r1_link_t *link=NULL;
+    /* HELLO / authenticated site binding / SYNC on the candidate STA only.
+     * No pending receipt is exposed, READY is never sent, and no command
+     * delivery, active-session state, or legacy HTTPS application is touched. */
+    esp_err_t e=r1_link_open(NETWORK_WIFI,epoch,&cred,"",&link);
+    if(e==ESP_OK&&(!link||r1_link_generation(link)!=epoch))e=ESP_ERR_INVALID_STATE;
+    r1_link_close(&link);
+    wipe(&cred,sizeof cred);
+    if(e==ESP_OK) {
+        probe->dns=probe->tls=probe->auth=probe->bootstrap=PROVISION_CHECK_PASS;
+        probe->ready=PROVISION_CHECK_NOT_RUN;
+    } else {
+        /* The API reports composite failure. Do not invent a failed DNS,
+         * TLS or authentication sub-stage, or claim that it passed. */
+        probe->bootstrap=PROVISION_CHECK_FAIL;
+    }
+    return e;
+}
+#endif
 static void candidate_run(config_setup_candidate_t *candidate, bool persist)
 {
     const char *failure="candidate_invalid";
-    esp_err_t e=ap_close();
+    server_provision_result_t probe={0};
+    provision_check_t wifi=PROVISION_CHECK_NOT_RUN;
+    esp_err_t e;
+#if CONFIG_CAB_R1_WSS
+    bool station=false;
+#else
+    e=ap_close();
     if(e!=ESP_OK){atomic_store(&setup.frozen,true);failure="portal_stop_failed";goto failed;}
-    /* HTTP callbacks have now joined; candidate/result updates have one owner. */
-    memset(&setup.probe,0,sizeof setup.probe);setup.wifi=PROVISION_CHECK_PENDING;
-    state("candidate_connecting","");led_status_set_provisioning_state(LED_PROVISION_TEST);
+#endif
+    wifi=PROVISION_CHECK_PENDING;
+    candidate_status("candidate_connecting","",wifi,&probe);
+    led_status_set_provisioning_state(LED_PROVISION_TEST);
     wifi_setup_result_t result={0};
     e=wifi_link_provision_candidate(candidate->ssid,candidate->password,30000,&result);
     if(e!=ESP_OK||!result.associated||!result.dhcp||!result.epoch) {
-        setup.wifi=PROVISION_CHECK_FAIL;failure=wifi_error(result.failure);goto failed;
+        wifi=PROVISION_CHECK_FAIL;failure=wifi_error(result.failure);goto failed;
     }
-    setup.wifi=PROVISION_CHECK_PASS;
-    if(!clock_available()){setup.probe.layer=PROVISION_ERROR_TIME_UNAVAILABLE;failure="time_unavailable_tls_not_verified";goto failed;}
-    e=server_session_provision_probe(candidate->origin,candidate->site,candidate->access_key,result.epoch,&setup.probe);
-    if(e!=ESP_OK||setup.probe.dns!=PROVISION_CHECK_PASS||setup.probe.tls!=PROVISION_CHECK_PASS||
-       setup.probe.auth!=PROVISION_CHECK_PASS||setup.probe.bootstrap!=PROVISION_CHECK_PASS||setup.probe.ready!=PROVISION_CHECK_PASS) {
+    wifi=PROVISION_CHECK_PASS;
+#if CONFIG_CAB_R1_WSS
+    station=true;
+#endif
+    candidate_status("candidate_connecting","",wifi,&probe);
+    if(!clock_available()){probe.layer=PROVISION_ERROR_TIME_UNAVAILABLE;failure="time_unavailable_tls_not_verified";goto failed;}
+#if CONFIG_CAB_R1_WSS
+    if(wifi_link_session()!=result.epoch||now_ms()>=setup.deadline) {
+        probe.layer=PROVISION_ERROR_WIFI_EPOCH;failure="candidate_epoch_or_window_expired";goto failed;
+    }
+    e=probe_wss(candidate,result.epoch,&probe);
+    if(e!=ESP_OK){failure="wss_validation_failed_see_checks";goto failed;}
+#else
+    e=server_session_provision_probe(candidate->origin,candidate->site,candidate->access_key,result.epoch,&probe);
+    if(e!=ESP_OK||probe.dns!=PROVISION_CHECK_PASS||probe.tls!=PROVISION_CHECK_PASS||
+       probe.auth!=PROVISION_CHECK_PASS||probe.bootstrap!=PROVISION_CHECK_PASS||probe.ready!=PROVISION_CHECK_PASS) {
         failure="server_validation_failed_see_layered_checks";goto failed;
     }
+#endif
     if(!wifi_link_has_ip()||wifi_link_session()!=result.epoch||now_ms()>=setup.deadline) {
         failure="candidate_epoch_or_window_expired";goto failed;
     }
@@ -362,13 +446,19 @@ static void candidate_run(config_setup_candidate_t *candidate, bool persist)
         failure="candidate_epoch_or_window_expired_before_commit";goto failed;
     }
     if(!persist) {
+#if CONFIG_CAB_R1_WSS
+        e=wifi_link_provision_candidate_end();station=false;
+        if(e!=ESP_OK){failure="candidate_uplink_cleanup_unconfirmed";goto failed;}
+#endif
         wipe(candidate,sizeof *candidate);
-        state("verified","");
+        candidate_status("verified","",wifi,&probe);
+#if !CONFIG_CAB_R1_WSS
         if(ap_open()!=ESP_OK){window_leave();return;}
+#endif
         led_status_set_provisioning_state(LED_PROVISION_WAIT);
         return;
     }
-    state("committing","");uint32_t revision=0;
+    candidate_status("committing","",wifi,&probe);uint32_t revision=0;
     e=config_store_setup_commit(setup.saved.revision,candidate,&revision);
     if(e!=ESP_OK) {
         if(config_store_revision()!=setup.saved.revision)atomic_store(&setup.frozen,true);
@@ -382,19 +472,30 @@ static void candidate_run(config_setup_candidate_t *candidate, bool persist)
     /* Terminal status is read-only, bounded by the existing setup deadline. */
     int64_t observe_until=now_ms()+15000;
     if(observe_until>setup.deadline)observe_until=setup.deadline;
+#if CONFIG_CAB_R1_WSS
+    (void)wifi_link_provision_candidate_end();
+    while(now_ms()<observe_until)vTaskDelay(pdMS_TO_TICKS(100));
+#else
     if(observe_until>now_ms()&&ap_open()==ESP_OK) {
         while(now_ms()<observe_until)vTaskDelay(pdMS_TO_TICKS(100));
     }
+#endif
     (void)ap_close();vTaskDelay(pdMS_TO_TICKS(2200));
-    wipe(&setup.saved,sizeof setup.saved);wipe(setup.password,sizeof setup.password);wipe(setup.csrf,sizeof setup.csrf);
+    lock();wipe(&setup.saved,sizeof setup.saved);unlock();
+    wipe(setup.password,sizeof setup.password);wipe(setup.csrf,sizeof setup.csrf);
     esp_restart();return;
 failed:
-    wipe(candidate,sizeof *candidate);state("failed",failure);
+#if CONFIG_CAB_R1_WSS
+    /* Retire only the transient STA. Keep AP, HTTP/DNS, lease, deadline and CSRF
+     * unchanged, including if STA cleanup could not be confirmed. */
+    if(station)(void)wifi_link_provision_candidate_end();
+#endif
+    wipe(candidate,sizeof *candidate);candidate_status("failed",failure,wifi,&probe);
     led_status_set_provisioning_state(LED_PROVISION_FAIL);
-    /* For pre-validation errors AP may still be open. Stop then reopen the SAME
-     * finite window with the same password, never persist failed candidates. */
     if(now_ms()>=setup.deadline)window_leave();
+#if !CONFIG_CAB_R1_WSS
     else if(ap_close()!=ESP_OK||ap_open()!=ESP_OK)window_leave();
+#endif
 }
 static void candidate_verify(config_setup_candidate_t *candidate) { candidate_run(candidate,true); }
 static void physical_press(void *context)
@@ -405,16 +506,16 @@ static void physical_press(void *context)
 }
 static void owner(void *unused)
 {
-    (void)unused;setup.startup_error=config_store_setup_snapshot(&setup.saved);
-    if(setup.startup_error==ESP_OK&&setup.saved.revision!=setup.startup_revision)
+    (void)unused;config_setup_snapshot_t boot={0};
+    setup.startup_error=config_store_setup_snapshot(&boot);
+    if(setup.startup_error==ESP_OK&&boot.revision!=setup.startup_revision)
         setup.startup_error=ESP_ERR_INVALID_STATE;
-    bool needs_wifi=setup.saved.wifi_state==CONFIG_WIFI_ABSENT;
+    bool needs_wifi=boot.wifi_state==CONFIG_WIFI_ABSENT;
 #if CONFIG_CAB_ETHERNET_W5500 && CONFIG_CAB_ERP_GATEWAY
     /* A genuinely configured wired-only gateway need not enter WiFi maintenance.
      * Identity alone is insufficient: first setup must remain reachable when
      * the server credentials are absent. Physical admission is unchanged. */
-    if(setup.saved.identity_ready&&setup.saved.values.origin[0]&&setup.saved.values.site[0]&&
-       setup.saved.values.access_key[0]) {
+    if(boot.identity_ready&&boot.values.origin[0]&&boot.values.site[0]&&boot.values.access_key[0]) {
 #if CONFIG_CAB_ETHERNET_CELLULAR_ONLY
         /* Either field uplink may acquire its IP after startup. */
         needs_wifi=false;
@@ -423,6 +524,7 @@ static void owner(void *unused)
 #endif
     }
 #endif
+    wipe(&boot,sizeof boot);
     if(setup.startup_error==ESP_OK&&needs_wifi)setup.startup_error=window_enter();
     xSemaphoreGive(setup.startup);
     for(;;) {
@@ -433,17 +535,22 @@ static void owner(void *unused)
         if(command.action==ENTER&&!atomic_load(&setup.active)) {
             if(window_enter()!=ESP_OK)led_status_set_provisioning_state(LED_PROVISION_FAIL);
         } else if(atomic_load(&setup.active)) {
-            /* Allow the HTTP 202 to flush before disconnecting its own client. */
+            /* Let HTTP 202 flush before cancel, or before RF channel movement
+             * during APSTA association/scan (the AP interface remains alive). */
             vTaskDelay(pdMS_TO_TICKS(200));
             if(command.action==VERIFY)candidate_verify(&command.candidate);
             else if(command.action==PREVERIFY)candidate_run(&command.candidate,false);
             else if(command.action==CANCEL)window_leave();
             else if(command.action==RESCAN) {
                 state("scanning","");
+#if CONFIG_CAB_R1_WSS
+                scan_networks();state("waiting","");
+                if(now_ms()>=setup.deadline)window_leave();
+#else
                 if(ap_close()!=ESP_OK){atomic_store(&setup.frozen,true);window_leave();}
-                else {setup.network_count=0;(void)wifi_link_provision_scan(setup.networks,32,&setup.network_count);
-                    state("waiting","");
+                else {scan_networks();state("waiting","");
                     if(now_ms()>=setup.deadline||ap_open()!=ESP_OK)window_leave();}
+#endif
             }
         }
         wipe(&command,sizeof command);

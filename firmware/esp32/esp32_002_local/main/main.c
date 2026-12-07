@@ -10,6 +10,9 @@
 #include "led_status.h"
 #include "nvs_flash.h"
 #include "ota_manager.h"
+#if CONFIG_CAB_R1_WSS
+#include "ota_service.h"
+#endif
 #include "runtime_events.h"
 #include "runtime_random.h"
 #include "serial_console.h"
@@ -84,6 +87,12 @@ void app_main(void)
                                      esp_timer_get_time() / 1000, NULL);
         if (error != ESP_OK) ESP_LOGW(TAG, "Boot event not durable: %s", esp_err_to_name(error));
     } else ESP_LOGE(TAG, "Event storage unavailable: %s", esp_err_to_name(events));
+#if CONFIG_CAB_R1_WSS
+    if (events == ESP_OK) {
+        esp_err_t boot_report=ota_service_report_boot();
+        if (boot_report!=ESP_OK) ESP_LOGW(TAG,"OTA boot report deferred: %s",esp_err_to_name(boot_report));
+    }
+#endif
 
     // A corrupt config is not replaced by guessed identities or default credentials.
     if (configuration != ESP_OK) {
@@ -161,7 +170,11 @@ void app_main(void)
 #ifdef CONFIG_CAB_ERP_GATEWAY
         healthy = healthy && server == ESP_OK;
 #endif
+#if CONFIG_CAB_R1_WSS
+        error = ota_service_confirm_boot_health(healthy);
+#else
         error = ota_manager_confirm_health(healthy);
+#endif
         if (error != ESP_OK) ESP_LOGE(TAG, "OTA health confirmation: %s", esp_err_to_name(error));
         if (!healthy || error != ESP_OK) return;
     } else if (error != ESP_OK) {

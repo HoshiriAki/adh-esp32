@@ -2,10 +2,14 @@
 #include "ota_release_policy.h"
 #include "adh_local.h"
 #include "erp_https.h"
-#include "server_session.h"
 #include "network_manager.h"
 #include "esp_app_desc.h"
+#if CONFIG_CAB_R1_WSS
+#include "nvs.h"
+#else
+#include "server_session.h"
 #include "esp_system.h"
+#endif
 #include "esp_timer.h"
 #include "cJSON.h"
 #include "event_journal.h"
@@ -14,7 +18,9 @@
 #include <string.h>
 
 #define OTA_RESPONSE_MAX 3072
+#if !CONFIG_CAB_R1_WSS
 static int64_t s_next_poll;
+#endif
 /* Trusted release policy is build input, never manifest/configuration data. */
 static const ota_policy_t policy = {
     .target = OTA_RELEASE_TARGET, .model = OTA_RELEASE_MODEL,
@@ -23,34 +29,51 @@ static const ota_policy_t policy = {
 };
 static ota_service_status_t s_status = {.phase = "idle", .last_result = ESP_OK};
 static bool service_enabled(void)
-{ return policy.target[0] && policy.public_key_pem[0] && policy.running_release; }
+{
+    return policy.target[0] && policy.public_key_pem[0] && policy.running_release
+#if CONFIG_CAB_R1_WSS
+        && policy.model
+#endif
+        ;
+}
 void ota_service_status(ota_service_status_t *out)
 {
     if (!out) return;
     *out = s_status;
     out->enabled = service_enabled();
     out->running_release = policy.running_release;
-    if (!out->enabled) { out->phase = "disabled"; out->last_result = ESP_ERR_NOT_SUPPORTED; }
+    if (!out->enabled) {
+#if CONFIG_CAB_R1_WSS
+        out->phase = "release_policy_unqualified";
+#else
+        out->phase = "disabled";
+#endif
+        out->last_result = ESP_ERR_NOT_SUPPORTED;
+    }
 }
 static esp_err_t service_result(const char *phase, esp_err_t result)
 {
     s_status.phase = phase; s_status.last_result = result; return result;
 }
-static void ota_event(const char *phase, uint32_t counter, esp_err_t result, bool durable)
+static esp_err_t ota_event_record(const char *phase, uint32_t counter, esp_err_t result,
+                                  bool durable, bool healthy)
 {
     char payload[192];
     int n = snprintf(payload, sizeof payload,
-        "{\"phase\":\"%s\",\"release_counter\":%lu,\"result\":%d,\"boot_health_confirmed\":false}",
-        phase, (unsigned long)counter, (int)result);
-    if (n <= 0 || (size_t)n >= sizeof payload) return;
+        "{\"phase\":\"%s\",\"release_counter\":%lu,\"result\":%d,\"boot_health_confirmed\":%s}",
+        phase, (unsigned long)counter, (int)result, healthy ? "true" : "false");
+    if (n <= 0 || (size_t)n >= sizeof payload) return ESP_ERR_INVALID_SIZE;
     uint64_t uptime_ms = (uint64_t)(esp_timer_get_time() / 1000);
-    /* Best effort only: staged is not durable; full/failed journal must never
-     * cause repeated install or falsely mark the new boot healthy. */
-    if (durable)
-        (void)event_journal_append(RUNTIME_EVENT_OTA, payload, (size_t)n, uptime_ms, NULL);
-    else
-        (void)event_journal_submit(RUNTIME_EVENT_OTA, payload, (size_t)n, uptime_ms);
+    return durable ? event_journal_append(RUNTIME_EVENT_OTA, payload, (size_t)n, uptime_ms, NULL)
+                   : event_journal_submit(RUNTIME_EVENT_OTA, payload, (size_t)n, uptime_ms);
 }
+#if !CONFIG_CAB_R1_WSS
+static void ota_event(const char *phase, uint32_t counter, esp_err_t result, bool durable)
+{
+    /* Preserve legacy best-effort semantics for the fixture/legacy profile. */
+    (void)ota_event_record(phase, counter, result, durable, false);
+}
+#endif
 /* Bound parser recursion before cJSON allocates/recurses, and reject decoded
  * NULs so C-string comparisons cannot ignore hidden suffixes. */
 static bool bounded_json(const char *s, size_t size)
@@ -159,8 +182,9 @@ esp_err_t ota_service_parse_manifest(const char *json, size_t size,
 done:
     cJSON_Delete(root); return err;
 }
-/* Keep the manifest session generation bound through boot commit, not only
- * the network generation captured later by the stream factory. */
+#if !CONFIG_CAB_R1_WSS
+/* Legacy fixture only. Keep the manifest session generation bound through
+ * boot commit, not only the generation captured later by the stream factory. */
 typedef struct { ota_transport_t base; void *stream; uint32_t generation; } bound_stream_t;
 static esp_err_t bound_open(void *ctx, const char *url, void **stream)
 {
@@ -249,3 +273,277 @@ esp_err_t ota_service_tick(void)
     }
     return err;
 }
+#else
+/* Single handoff record separate from the general journal namespace, in the
+ * existing event_log partition. Never touches the application/config NVS.
+ * Persist the exact image identity before changing native boot selection. */
+#define OTA_ATTEMPT_SCHEMA 1u
+#define OTA_ATTEMPT_VERIFIED 1u
+#define OTA_ATTEMPT_COMMITTED 2u
+typedef struct {
+    uint32_t schema, stage, counter;
+    ota_boot_image_t image;
+    char version[OTA_VERSION_MAX];
+} ota_attempt_t;
+static const char ota_partition[] = "event_log";
+static const char ota_namespace[] = "ota_status";
+static const char ota_key[] = "attempt_v1";
+static ota_attempt_t s_committed;
+static bool s_commit_saved;
+static bool s_commit_reported;
+
+static esp_err_t attempt_load(ota_attempt_t *attempt)
+{
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open_from_partition(ota_partition, ota_namespace, NVS_READONLY, &handle);
+    if (err != ESP_OK) return err;
+    size_t size = sizeof *attempt;
+    err = nvs_get_blob(handle, ota_key, attempt, &size);
+    nvs_close(handle);
+    if (err != ESP_OK) return err;
+    if (size != sizeof *attempt || attempt->schema != OTA_ATTEMPT_SCHEMA || !attempt->counter ||
+        (attempt->stage != OTA_ATTEMPT_VERIFIED && attempt->stage != OTA_ATTEMPT_COMMITTED) ||
+        !attempt->version[0] || !memchr(attempt->version, 0, sizeof attempt->version))
+        return ESP_ERR_INVALID_STATE;
+    return ESP_OK;
+}
+
+static esp_err_t attempt_store(const ota_attempt_t *attempt)
+{
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open_from_partition(ota_partition, ota_namespace, NVS_READWRITE, &handle);
+    if (err != ESP_OK) return err;
+    err = attempt ? nvs_set_blob(handle, ota_key, attempt, sizeof *attempt)
+                  : nvs_erase_key(handle, ota_key);
+    if (!attempt && err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+    if (err == ESP_OK) err = nvs_commit(handle);
+    nvs_close(handle);
+    return err;
+}
+
+static void capture_release(uint32_t counter, const char version[OTA_VERSION_MAX])
+{
+    s_status.counter = counter;
+    if (version) {
+        memcpy(s_status.version, version, sizeof s_status.version);
+        s_status.version[sizeof s_status.version - 1] = 0;
+    } else {
+        memset(s_status.version, 0, sizeof s_status.version);
+    }
+}
+
+static esp_err_t report(const char *phase, esp_err_t result, bool healthy)
+{
+    (void)service_result(phase, result);
+    return ota_event_record(phase, s_status.counter, result, true, healthy);
+}
+
+static esp_err_t finish_boot(const ota_attempt_t *attempt, const char *phase, esp_err_t result, bool healthy)
+{
+    esp_err_t err = report(phase, result, healthy);
+    /* Keep a marker on journal failure. A reset between durable append and
+     * retiring it can report the same release phase again, never another install. */
+    if (err == ESP_OK && attempt) err = attempt_store(NULL);
+    return err;
+}
+
+esp_err_t ota_service_report_boot(void)
+{
+    if (s_committed.counter) return ESP_ERR_INVALID_STATE; /* never reconcile an unbooted commit */
+    ota_attempt_t attempt;
+    esp_err_t err = attempt_load(&attempt);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        bool pending;
+        err = ota_manager_pending(&pending);
+        if (err != ESP_OK || !pending) return err;
+        const esp_app_desc_t *app = esp_app_get_description();
+        capture_release(policy.running_release, app ? app->version : NULL);
+        return report("pending_verify", ESP_OK, false);
+    }
+    if (err != ESP_OK) return err;
+    capture_release(attempt.counter, attempt.version);
+    ota_boot_image_state_t state;
+    err = ota_manager_observe_boot(&attempt.image, &state);
+    if (err != ESP_OK) return report("failed", err, false); /* retain uncertain metadata */
+    switch (state) {
+    case OTA_BOOT_PENDING_VERIFY:
+        /* Native running state proves boot selection even if reset interrupted
+         * the call between native commit and its post-commit journal append. */
+        if (attempt.stage == OTA_ATTEMPT_VERIFIED) {
+            attempt.stage = OTA_ATTEMPT_COMMITTED;
+            (void)attempt_store(&attempt);
+            (void)report("boot_committed", ESP_OK, false);
+        }
+        return report("pending_verify", ESP_OK, false);
+    case OTA_BOOT_VALID:
+        if (attempt.counter == policy.running_release)
+            return finish_boot(&attempt, "healthy", ESP_OK, true);
+        return report("failed", ESP_ERR_INVALID_VERSION, false);
+    case OTA_BOOT_ROLLED_BACK:
+        if (attempt.stage == OTA_ATTEMPT_COMMITTED)
+            return finish_boot(&attempt, "rolled_back", ESP_ERR_INVALID_STATE, false);
+        /* A precommit interruption may leave old INVALID metadata in this slot. */
+        return finish_boot(&attempt, "failed", ESP_ERR_INVALID_STATE, false);
+    case OTA_BOOT_NOT_SELECTED:
+        return finish_boot(&attempt, "failed", ESP_ERR_INVALID_STATE, false);
+    }
+    return ESP_ERR_INVALID_STATE;
+}
+
+esp_err_t ota_service_confirm_boot_health(bool healthy)
+{
+    bool pending = false;
+    esp_err_t err = ota_manager_pending(&pending);
+    if (err != ESP_OK) return err;
+    if (!pending) return ESP_ERR_INVALID_STATE;
+    ota_attempt_t attempt;
+    esp_err_t loaded = attempt_load(&attempt);
+    const ota_attempt_t *tracked = loaded == ESP_OK ? &attempt : NULL;
+    if (tracked) capture_release(attempt.counter, attempt.version);
+    else {
+        const esp_app_desc_t *app = esp_app_get_description();
+        capture_release(policy.running_release, app ? app->version : NULL);
+    }
+    if (healthy && tracked) {
+        ota_boot_image_state_t state;
+        err = ota_manager_observe_boot(&attempt.image, &state);
+        if (err == ESP_OK && (state != OTA_BOOT_PENDING_VERIFY || attempt.counter != policy.running_release))
+            err = ESP_ERR_INVALID_VERSION;
+    } else if (healthy && loaded != ESP_ERR_NVS_NOT_FOUND) {
+        err = loaded;
+    }
+    if (!healthy || err != ESP_OK) {
+        esp_err_t why = err == ESP_OK ? ESP_ERR_INVALID_STATE : err;
+        (void)report("failed", why, false);
+        esp_err_t rollback = ota_manager_confirm_health(false); /* generally reboots */
+        return rollback == ESP_OK ? why : rollback;
+    }
+    err = ota_manager_confirm_health(true);
+    if (err == ESP_OK && tracked) {
+        ota_boot_image_state_t state;
+        err = ota_manager_observe_boot(&attempt.image, &state);
+        if (err == ESP_OK && state != OTA_BOOT_VALID) err = ESP_ERR_INVALID_STATE;
+    }
+    if (err != ESP_OK) {
+        (void)report("failed", err, false);
+        return err;
+    }
+    (void)finish_boot(tracked, "healthy", ESP_OK, true);
+    return ESP_OK;
+}
+
+typedef struct {
+    ota_attempt_t attempt;
+    uint32_t generation;
+    bool deferred;
+    bool (*safe)(void *);
+    void *ctx;
+} ota_install_context_t;
+
+static esp_err_t announced_acquire(void *opaque)
+{
+    ota_install_context_t *tx = opaque;
+    esp_err_t err = adh_local_maintenance_acquire();
+    if (err != ESP_OK) { tx->deferred = true; return err; }
+    if (tx->safe(tx->ctx) && network_manager_is_current(tx->generation)) return ESP_OK;
+    adh_local_maintenance_release();
+    tx->deferred = true;
+    return ESP_ERR_INVALID_STATE;
+}
+
+static void announced_release(void *opaque)
+{ (void)opaque; adh_local_maintenance_release(); }
+
+static esp_err_t announced_downloaded(void *opaque)
+{ (void)opaque; return report("downloaded", ESP_OK, false); }
+
+static esp_err_t announced_verified(void *opaque, const ota_boot_image_t *image)
+{
+    ota_install_context_t *tx = opaque;
+    if (!tx->safe(tx->ctx)) { tx->deferred = true; return ESP_ERR_INVALID_STATE; }
+    tx->attempt.image = *image;
+    esp_err_t err = report("verified", ESP_OK, false);
+    if (err == ESP_OK) err = attempt_store(&tx->attempt);
+    if (err == ESP_OK && !tx->safe(tx->ctx)) { tx->deferred = true; return ESP_ERR_INVALID_STATE; }
+    return err;
+}
+
+esp_err_t ota_service_persist_boot_commit(void)
+{
+    if (!s_committed.counter) return ESP_ERR_INVALID_STATE;
+    if (s_commit_reported) return ESP_OK;
+    esp_err_t err = ESP_OK;
+    if (!s_commit_saved) {
+        err = attempt_store(&s_committed);
+        if (err != ESP_OK) return err;
+        s_commit_saved = true;
+    }
+    err = report("boot_committed", ESP_OK, false);
+    if (err == ESP_OK) s_commit_reported = true;
+    return err;
+}
+
+esp_err_t ota_service_install_announced(const char *json, size_t len, const char *origin,
+                                        const char *authorization, uint32_t generation,
+                                        bool (*maintenance_safe)(void *), void *ctx)
+{
+    if (s_committed.counter) return ESP_ERR_INVALID_STATE; /* do not replace an already committed boot */
+    capture_release(0, NULL);
+    if (!service_enabled()) return service_result("release_policy_unqualified", ESP_ERR_NOT_SUPPORTED);
+    if (!origin || !authorization || !*authorization || !generation || !maintenance_safe)
+        return service_result("failed", ESP_ERR_INVALID_ARG);
+    if (!network_manager_is_current(generation)) return service_result("failed", ESP_ERR_INVALID_STATE);
+    s_status.last_check_ms = (uint64_t)(esp_timer_get_time() / 1000);
+    ota_manifest_t manifest;
+    bool available;
+    esp_err_t err = ota_service_parse_manifest(json, len, &available, &manifest);
+    if (err != ESP_OK || !available) {
+        if (err == ESP_OK) err = ESP_ERR_INVALID_ARG;
+        (void)report("failed", err, false);
+        return err;
+    }
+    capture_release(manifest.release_counter, manifest.version);
+    if (!https_ota_origin_matches(origin, manifest.url)) {
+        (void)report("failed", ESP_ERR_INVALID_ARG, false);
+        return ESP_ERR_INVALID_ARG;
+    }
+    ota_install_context_t tx = {.generation = generation, .safe = maintenance_safe, .ctx = ctx};
+    err = attempt_load(&tx.attempt);
+    if (err != ESP_ERR_NVS_NOT_FOUND) {
+        if (err == ESP_OK) err = ESP_ERR_INVALID_STATE;
+        (void)report("failed", err, false);
+        return err;
+    }
+    event_journal_stats_t stats;
+    err = event_journal_get_stats(&stats);
+    if (err == ESP_OK) err = stats.storage_error;
+    if (err != ESP_OK) return service_result("deferred", err);
+    /* Initial headroom for announced/downloaded/verified/boot_committed. Other
+     * producers can still race, so final boot persistence remains retryable. */
+    if (stats.durable_count + stats.staged_count > EVENT_JOURNAL_CAPACITY - 4u)
+        return service_result("deferred", ESP_ERR_NO_MEM);
+    tx.attempt = (ota_attempt_t){.schema = OTA_ATTEMPT_SCHEMA, .stage = OTA_ATTEMPT_VERIFIED,
+                                 .counter = manifest.release_counter};
+    memcpy(tx.attempt.version, manifest.version, sizeof tx.attempt.version);
+    err = report("announced", ESP_OK, false);
+    if (err == ESP_OK) {
+        const https_ota_binding_t binding = {.origin = origin, .authorization = authorization,
+                                              .generation = generation};
+        ota_transport_t transport = https_ota_transport_announced(&binding);
+        const ota_maintenance_t maintenance = {.ctx = &tx, .acquire = announced_acquire,
+                                                .release = announced_release};
+        const ota_install_observer_t observer = {.ctx = &tx, .downloaded = announced_downloaded,
+                                                 .verified = announced_verified};
+        err = ota_manager_install_observed(&manifest, &policy, &transport, &maintenance, &observer);
+    }
+    if (err != ESP_OK) {
+        (void)report(tx.deferred ? "deferred" : "failed", err, false);
+        return err;
+    }
+    tx.attempt.stage = OTA_ATTEMPT_COMMITTED;
+    s_committed = tx.attempt;
+    (void)service_result("boot_committed", ESP_OK);
+    (void)ota_service_persist_boot_commit();
+    return ESP_OK; /* worker explicitly reboots only after durable handoff */
+}
+#endif

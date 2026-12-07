@@ -40,8 +40,15 @@ esp_err_t wifi_link_provision_ap_stop(void);
 esp_err_t wifi_link_provision_candidate(const char *ssid, const char *password,
                                        uint32_t timeout_ms, wifi_setup_result_t *result);
 esp_err_t wifi_link_provision_restore(bool had_credentials);
+#if CONFIG_CAB_R1_WSS
+/* During R1 setup APSTA stays active. End invalidates/disconnects only the
+ * temporary STA and drains its events; an unconfirmed stop inhibits new STA
+ * attempts, but does not close the AP. Resolve the AP netif before portal bind. */
+esp_err_t wifi_link_provision_candidate_end(void);
+esp_err_t wifi_link_provision_ap_ifname(char *out, size_t capacity);
+#endif
 
-#if CONFIG_CAB_ETHERNET_W5500
+#if CONFIG_CAB_ETHERNET_W5500 || CONFIG_CAB_R1_WSS
 #include "esp_netif.h"
 /* Interface binding is independent of the active Network Manager route. */
 esp_netif_t *wifi_link_netif(void);
@@ -51,9 +58,11 @@ esp_err_t wifi_link_make_default(void);
 esp_err_t wifi_link_start(void);
 bool wifi_link_get_ip(char *out, size_t size);
 bool wifi_link_has_ip(void);
+/* Physical STA epoch; R1 bound transports may use a temporary setup epoch. */
 uint32_t wifi_link_session(void);
 /* Task-context short boundary shared with Manager promotion. No SDK, callbacks,
- * event groups or logs while held. session_locked requires this lock. */
+ * event groups or logs while held. session_locked requires this lock and returns
+ * no network-selectable Wi-Fi epoch during R1 setup, even if STA has IP. */
 void wifi_link_session_lock(void);
 void wifi_link_session_unlock(void);
 uint32_t wifi_link_session_locked(void);

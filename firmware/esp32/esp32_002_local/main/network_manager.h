@@ -36,6 +36,8 @@ void network_manager_wifi_changed_locked(void);
 /* The modem publishes ready renewals and loss after checking PDP eligibility. */
 void network_manager_publish_cellular(bool ready);
 bool network_manager_cellular_available(void);
+/* Physical PDP eligibility revision, independent of selected application generation. */
+uint64_t network_manager_cellular_epoch(void);
 uint32_t network_manager_generation(void);
 bool network_manager_is_current(uint32_t generation);
 network_transport_t network_manager_transport(void);

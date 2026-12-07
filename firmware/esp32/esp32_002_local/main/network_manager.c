@@ -155,6 +155,15 @@ bool network_manager_cellular_available(void)
     return ready;
 }
 
+uint64_t network_manager_cellular_epoch(void)
+{
+    wifi_link_session_lock();
+    expire_cell_locked(esp_timer_get_time());
+    const uint64_t epoch = cell_expires_at ? cell_revision : 0;
+    wifi_link_session_unlock();
+    return epoch;
+}
+
 /* Lock order is Wi-Fi session then Ethernet state. The driver callbacks take
  * only Ethernet state, so physical epoch reads can stay pinned through commit. */
 static void lock_routes(void)

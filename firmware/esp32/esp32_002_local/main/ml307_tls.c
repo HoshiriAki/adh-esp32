@@ -24,13 +24,18 @@ struct ml307_tls_stream {
     mbedtls_ssl_config config;
     ml307_socket_t *socket;
     uint32_t generation;
-    int64_t deadline;
+    int64_t deadline, io_deadline;
     size_t remaining, total;
-    bool lease, configured, chunked, eof, chunk_crlf;
+    bool lease, configured, chunked, eof, chunk_crlf, polling, polled;
+    bool (*physical_valid)(void *);
+    void *physical_context;
 };
 bool ml307_tls_valid(ml307_tls_stream_t *s)
 {
-    return s && s->lease && !s->socket->broken && esp_timer_get_time()<s->deadline &&
+    if (!s || !s->lease || s->socket->broken) return false;
+    int64_t now=esp_timer_get_time();
+    if ((s->deadline && now>=s->deadline) || (s->io_deadline && now>=s->io_deadline)) return false;
+    return s->physical_valid ? s->physical_valid(s->physical_context) :
         network_manager_is_current(s->generation) && network_manager_transport()==NETWORK_CELLULAR;
 }
 static bool io_valid(void *ctx) { return ml307_tls_valid(ctx); }
@@ -48,6 +53,14 @@ static int bio_read(void *ctx,unsigned char *p,size_t n)
 {
     ml307_tls_stream_t *s=ctx;
     if(!ml307_tls_valid(s))return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    if (s->polling) {
+        /* At most one complete MIPRD per caller poll. TLS may need more than
+         * 512 bytes to reconstruct a record; keep that state across WANT_READ. */
+        if (s->polled) return MBEDTLS_ERR_SSL_WANT_READ;
+        s->polled=true;
+        int r=ml307_socket_poll(s->socket,p,n,s->io_deadline/1000);
+        return r<0 ? MBEDTLS_ERR_SSL_INTERNAL_ERROR : r ? r : MBEDTLS_ERR_SSL_WANT_READ;
+    }
     int r=ml307_socket_read(s->socket,p,n);
     return r>0?r:MBEDTLS_ERR_SSL_INTERNAL_ERROR;
 }
@@ -118,17 +131,9 @@ static bool safe_header(const char *s)
     for(;*s;s++)if((unsigned char)*s<32 || (unsigned char)*s>126)return false;
     return true;
 }
-esp_err_t ml307_tls_open(const char *url,const char *auth,const char *json,ml307_tls_stream_t **out,int *status)
+static esp_err_t open_authenticated(const char *host,bool (*physical_valid)(void *),void *context,
+                                    uint32_t pinned_generation,ml307_tls_stream_t **out)
 {
-    if(!out||!status)return ESP_ERR_INVALID_ARG;
-    *out=NULL;*status=0;
-    if(!url || strncmp(url,"https://",8) || strlen(url)>512 || !safe_header(auth))return ESP_ERR_INVALID_ARG;
-    const char *authority=url+8,*path=strchr(authority,'/');
-    size_t hostlen=path?(size_t)(path-authority):strlen(authority);
-    if(!hostlen || hostlen>253)return ESP_ERR_INVALID_ARG;
-    char host[254];memcpy(host,authority,hostlen);host[hostlen]=0;
-    for(const char *p=host;*p;p++)if(!((*p>='a'&&*p<='z')||(*p>='A'&&*p<='Z')||(*p>='0'&&*p<='9')||*p=='.'||*p=='-'))return ESP_ERR_INVALID_ARG;
-    for(const char *p=url;*p;p++)if((unsigned char)*p<33||(unsigned char)*p>126||*p=='#'||*p=='\\')return ESP_ERR_INVALID_ARG;
     /* No insecure bootstrap when disconnected clock has not been provisioned or
      * synchronized. X.509 then enforces both notBefore and notAfter. */
     if(time(NULL)<1735689600){
@@ -139,7 +144,8 @@ esp_err_t ml307_tls_open(const char *url,const char *auth,const char *json,ml307
     }
     ml307_tls_stream_t *s=calloc(1,sizeof *s);if(!s)return ESP_ERR_NO_MEM;
     mbedtls_ssl_init(&s->ssl);mbedtls_ssl_config_init(&s->config);
-    s->generation=network_manager_generation();s->deadline=esp_timer_get_time()+60000000;
+    if (!physical_valid) s->generation=pinned_generation ? pinned_generation : network_manager_generation();
+    s->physical_valid=physical_valid;s->physical_context=context;s->deadline=esp_timer_get_time()+60000000;
     const char *stage="AT lease";
     esp_err_t e=ml307_at_acquire(&s->socket);
     if(e!=ESP_OK)goto bad;
@@ -164,6 +170,36 @@ esp_err_t ml307_tls_open(const char *url,const char *auth,const char *json,ml307
         e=ESP_ERR_INVALID_RESPONSE;
         goto bad;
     }
+    *out=s;
+    return ESP_OK;
+ bad:
+#ifdef ESP_PLATFORM
+    ESP_LOGW("ml307_tls","%s failed (%d)",stage,e);
+#else
+    (void)stage;
+#endif
+    ml307_tls_close(s);return e;
+}
+
+static esp_err_t open_http(const char *url,const char *auth,const char *json,uint32_t pinned_generation,
+                           int64_t pinned_deadline,ml307_tls_stream_t **out,int *status)
+{
+    if(!out||!status)return ESP_ERR_INVALID_ARG;
+    *out=NULL;*status=0;
+    if(!url || strncmp(url,"https://",8) || strlen(url)>512 || !safe_header(auth))return ESP_ERR_INVALID_ARG;
+    const char *authority=url+8,*path=strchr(authority,'/');
+    size_t hostlen=path?(size_t)(path-authority):strlen(authority);
+    if(!hostlen || hostlen>253)return ESP_ERR_INVALID_ARG;
+    char host[254];memcpy(host,authority,hostlen);host[hostlen]=0;
+    for(const char *p=host;*p;p++)if(!((*p>='a'&&*p<='z')||(*p>='A'&&*p<='Z')||(*p>='0'&&*p<='9')||*p=='.'||*p=='-'))return ESP_ERR_INVALID_ARG;
+    for(const char *p=url;*p;p++)if((unsigned char)*p<33||(unsigned char)*p>126||*p=='#'||*p=='\\')return ESP_ERR_INVALID_ARG;
+    ml307_tls_stream_t *s=NULL;
+    if(pinned_generation && (!network_manager_is_current(pinned_generation) ||
+                             esp_timer_get_time()>=pinned_deadline))return ESP_ERR_INVALID_STATE;
+    esp_err_t e=open_authenticated(host,NULL,NULL,pinned_generation,&s);
+    if(e!=ESP_OK)return e;
+    if(pinned_generation && s->deadline>pinned_deadline)s->deadline=pinned_deadline;
+    const char *stage="HTTP validation";
     char request[1600];size_t body=json?strlen(json):0;
     if(body>65536){e=ESP_ERR_INVALID_SIZE;goto bad;}
     int n=snprintf(request,sizeof request,"%s %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\nAccept-Encoding: identity\r\n%s%s%s%sContent-Length: %u\r\n\r\n",
@@ -174,7 +210,7 @@ esp_err_t ml307_tls_open(const char *url,const char *auth,const char *json,ml307
     stage="HTTP headers";
     e=headers(s,status);if(e!=ESP_OK)goto bad;
     /* Redirect status is returned, never followed; no credentials replay. */
-    if(!json)s->deadline=esp_timer_get_time()+1200000000LL;
+    if(!json)s->deadline=pinned_generation ? pinned_deadline : esp_timer_get_time()+1200000000LL;
     *out=s;return ESP_OK;
  bad:
 #ifdef ESP_PLATFORM
@@ -183,6 +219,47 @@ esp_err_t ml307_tls_open(const char *url,const char *auth,const char *json,ml307
     (void)stage;
 #endif
     ml307_tls_close(s);return e;
+}
+esp_err_t ml307_tls_open(const char *url,const char *auth,const char *json,ml307_tls_stream_t **out,int *status)
+{ return open_http(url,auth,json,0,0,out,status); }
+
+esp_err_t ml307_tls_open_pinned(const char *url,const char *auth,uint32_t generation,
+                               int64_t deadline_us,ml307_tls_stream_t **out,int *status)
+{
+    if (!generation || !auth || !*auth || deadline_us<=0) return ESP_ERR_INVALID_ARG;
+    return open_http(url,auth,NULL,generation,deadline_us,out,status);
+}
+
+esp_err_t ml307_tls_stream_open(const char *hostname,bool (*physical_valid)(void *),void *context,
+                                ml307_tls_stream_t **out)
+{
+    if (!out) return ESP_ERR_INVALID_ARG;
+    *out=NULL;
+    if (!hostname || !physical_valid) return ESP_ERR_INVALID_ARG;
+    if (!physical_valid(context)) return ESP_ERR_INVALID_STATE;
+    esp_err_t e=open_authenticated(hostname,physical_valid,context,0,out);
+    if (e==ESP_OK) (*out)->deadline=0; /* persistent, only operation windows */
+    return e;
+}
+int ml307_tls_stream_read(ml307_tls_stream_t *s,void *buffer,size_t size,int64_t deadline)
+{
+    if (!s || !s->physical_valid || !buffer || !size || !ml307_tls_valid(s)) return -1;
+    if (deadline-esp_timer_get_time()<50000) return 0;
+    s->io_deadline=deadline;
+    s->polling=true;s->polled=false;
+    int r=mbedtls_ssl_read(&s->ssl,buffer,size);
+    s->polling=false;s->io_deadline=0;
+    if (!ml307_tls_valid(s)) return -1;
+    return r==MBEDTLS_ERR_SSL_WANT_READ ? 0 : r>0 ? r : -1;
+}
+int ml307_tls_stream_write(ml307_tls_stream_t *s,const void *buffer,size_t size,int64_t deadline)
+{
+    if (!s || !s->physical_valid || !buffer || !size || !ml307_tls_valid(s) || esp_timer_get_time()>=deadline) return -1;
+    s->io_deadline=deadline;
+    int r=mbedtls_ssl_write(&s->ssl,buffer,size);
+    bool success=r>0 && ml307_tls_valid(s);
+    s->io_deadline=0;
+    return success ? r : -1;
 }
 int ml307_tls_read(ml307_tls_stream_t *s,void *buffer,size_t size)
 {
@@ -221,7 +298,14 @@ void ml307_tls_close(ml307_tls_stream_t *s)
     mbedtls_ssl_free(&s->ssl);
     if(s->configured)esp_crt_bundle_detach(&s->config);
     mbedtls_ssl_config_free(&s->config);
-    if(s->lease) {s->socket->io.valid=NULL;s->socket->io.ctx=NULL;ml307_at_release();}
+    if(s->lease) {
+        s->socket->io.valid=NULL;s->socket->io.ctx=NULL;
+        /* The owner still holds the lease. Do not wait on a stale physical
+         * fence when closing its own socket, or enter legacy's 30s close. */
+        if(s->physical_valid && !s->socket->broken && s->socket->connected)
+            (void)ml307_socket_close_until(s->socket,esp_timer_get_time()/1000+1500);
+        ml307_at_release();
+    }
     free(s);
 }
 esp_err_t ml307_tls_post(const char *url,const char *json,const char *auth,char *response,size_t capacity,int *status)

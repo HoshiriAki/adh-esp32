@@ -66,10 +66,11 @@ int ml307_socket_sync_clock(ml307_socket_t *s)
     }
     return -1;
 }
-static int event_command(ml307_socket_t *s,const char *cmd,const char *event)
+static int event_command_until(ml307_socket_t *s,const char *cmd,const char *event,int64_t end)
 {
-    if (send_command(s,cmd)) return -1;
-    bool ok=false, got=false; int64_t end=s->io.now(s->io.ctx)+30000;
+    if ((end && s->io.now(s->io.ctx)>=end) || send_command(s,cmd)) return fail(s);
+    if (!end) end=s->io.now(s->io.ctx)+30000; /* existing blocking HTTPS budget */
+    bool ok=false, got=false;
     while (next_line(s,end)>0) {
         if (!strcmp(s->line,"OK")) ok=true;
         if (!strcmp(s->line,event)) got=true;
@@ -79,11 +80,19 @@ static int event_command(ml307_socket_t *s,const char *cmd,const char *event)
     }
     return -1;
 }
-int ml307_socket_close(ml307_socket_t *s)
+static int event_command(ml307_socket_t *s,const char *cmd,const char *event)
+{
+    return event_command_until(s,cmd,event,0);
+}
+int ml307_socket_close_until(ml307_socket_t *s,int64_t deadline_ms)
 {
     if (s->broken) return -1;
-    int r=event_command(s,"AT+MIPCLOSE=0","+MIPCLOSE: 0");
+    int r=event_command_until(s,"AT+MIPCLOSE=0","+MIPCLOSE: 0",deadline_ms);
     s->connected=false; s->unread=0; return r;
+}
+int ml307_socket_close(ml307_socket_t *s)
+{
+    return ml307_socket_close_until(s,0);
 }
 int ml307_socket_open(ml307_socket_t *s,const char *host,unsigned port)
 {
@@ -140,32 +149,41 @@ int ml307_socket_write(ml307_socket_t *s,const void *data,size_t size)
 }
 static int nibble(char c)
 { if (c>='0'&&c<='9') return c-'0'; if (c>='A'&&c<='F') return c-'A'+10; if(c>='a'&&c<='f') return c-'a'+10;return -1; }
+static int cached_read(ml307_socket_t *s,void *data,size_t size,int64_t deadline)
+{
+    char cmd[48]; snprintf(cmd,sizeof cmd,"AT+MIPRD=0,%u",(unsigned)size);
+    if (send_command(s,cmd)) return -1;
+    unsigned count=0; bool got=false;
+    while (next_line(s,deadline)>0) {
+        if (!strncmp(s->line,"+MIPRD:",7)) {
+            unsigned id,unread; int offset=0;
+            if (got || sscanf(s->line,"+MIPRD: %u,%u,%u,%n",&id,&unread,&count,&offset)!=3 ||
+                offset<=0 || id!=0 || count>size || strlen(s->line+offset)!=2*count) return fail(s);
+            for (unsigned i=0;i<count;i++) {
+                int a=nibble(s->line[offset+2*i]),b=nibble(s->line[offset+2*i+1]);
+                if (a<0 || b<0) return fail(s);
+                ((unsigned char *)data)[i]=(unsigned char)((a<<4)|b);
+            }
+            got=true; s->unread=unread;
+        }
+        if (!strcmp(s->line,"OK")) return !count && s->peer_closed ? fail(s) : (int)count;
+    }
+    return -1;
+}
+int ml307_socket_poll(ml307_socket_t *s,void *data,size_t size,int64_t deadline)
+{
+    if (!alive(s) || !s->connected || !data || !size) return -1;
+    if (s->io.now(s->io.ctx)>=deadline) return 0; /* no AT command yet */
+    return cached_read(s,data,size>CHUNK ? CHUNK : size,deadline);
+}
 int ml307_socket_read(ml307_socket_t *s,void *data,size_t size)
 {
     if (!alive(s) || !s->connected || !data || !size) return -1;
     if (size>CHUNK) size=CHUNK;
     int64_t deadline=s->io.now(s->io.ctx)+COMMAND_MS;
     while (alive(s) && s->io.now(s->io.ctx)<deadline) {
-        char cmd[48]; snprintf(cmd,sizeof cmd,"AT+MIPRD=0,%u",(unsigned)size);
-        if (send_command(s,cmd)) return -1;
-        unsigned count=0; bool got=false;
-        while (next_line(s,deadline)>0) {
-            if (!strncmp(s->line,"+MIPRD:",7)) {
-                unsigned id,unread; int offset=0;
-                if (got || sscanf(s->line,"+MIPRD: %u,%u,%u,%n",&id,&unread,&count,&offset)!=3 ||
-                    offset<=0 || id!=0 || count>size || strlen(s->line+offset)!=2*count) return fail(s);
-                for (unsigned i=0;i<count;i++) {
-                    int a=nibble(s->line[offset+2*i]),b=nibble(s->line[offset+2*i+1]);
-                    if (a<0 || b<0) return fail(s);
-                    ((unsigned char *)data)[i]=(unsigned char)((a<<4)|b);
-                }
-                got=true; s->unread=unread;
-            }
-            if (!strcmp(s->line,"OK")) break;
-        }
-        if (s->broken) return -1;
-        if (count) return (int)count;
-        if (s->peer_closed)return fail(s);
+        int count=cached_read(s,data,size,deadline);
+        if (count) return count;
         /* Poll even if receive indication was lost, with bounded 50ms IO wait. */
         unsigned char c; int n=s->io.read(s->io.ctx,&c,1,50);
         if (n<0) return fail(s);

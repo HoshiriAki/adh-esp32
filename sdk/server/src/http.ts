@@ -3,7 +3,7 @@ import { DeviceServer } from './server.js';
 /** Minimal adapter for an existing Node HTTP(S) server. TLS / trusted proxy,
  * connection/rate limits and request timeout policy remain host responsibilities.
  * Do not attach to untrusted plaintext HTTP in production. */
-export function nodeHandler(sdk:DeviceServer):(req:IncomingMessage,res:ServerResponse)=>Promise<void>{
+export function nodeHandler(sdk:Pick<DeviceServer,'handle'>):(req:IncomingMessage,res:ServerResponse)=>Promise<void>{
  return async(req,res)=>{
   const fail=(status:number,code:string)=>{res.writeHead(status,{'content-type':'application/json','connection':'close'});res.end(JSON.stringify({error:code}));};
   const all=(name:string)=>req.rawHeaders.filter((_,i)=>i%2===0&&req.rawHeaders[i]!.toLowerCase()===name).length;

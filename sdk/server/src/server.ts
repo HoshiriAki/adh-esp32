@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { type EspOtaManifest, parseEspOtaManifest, assertSameOriginImageUrl } from './ota.js';
 import { command, common, decodeJson, event, hello, integer, keys, manifestRequest, ProtocolError, report, requireThat, text, UUID, validatePrincipal, type Command, type DeviceEvent, type ManifestRequest, type Outcome, type Principal } from './protocol.js';
 import { type DeviceStore, type DeviceTransaction, type SessionRecord } from './store.js';
+import { DEVICE_LINK_PATH, linkPrincipal } from './link-wire.js';
 export interface SdkRequest {method:string;path:string;authorization:string|undefined;body:Uint8Array;contentType?:string}
 export interface SdkResponse {status:number;headers:Record<string,string>;body:Uint8Array}
 export type Authenticate=(bearer:string)=>Promise<Principal|null>;
@@ -17,21 +18,53 @@ export function staticBearerAuth(entries:ReadonlyArray<{token:string;principal:P
  return async token=>{const digest=createHash('sha256').update(token).digest();let found:Principal|null=null;for(const e of configured)if(timingSafeEqual(digest,e.digest)){requireThat(!found,500,'ambiguous_credential');found=e.principal;}return found?structuredClone(found):null;};
 }
 const json=(status:number,body:unknown):SdkResponse=>({status,headers:{'content-type':'application/json','cache-control':'no-store'},body:Buffer.from(JSON.stringify(body))});
+async function firmwareImage(origin:string,ota:Pick<OtaProvider,'image'>|undefined,p:Principal,path:string,body:Uint8Array):Promise<SdkResponse>{
+ requireThat(body.length===0);assertSameOriginImageUrl(origin+path,origin);
+ const image=await ota?.image(p,path);requireThat(image,404,'not_found');
+ const manifest=parseEspOtaManifest(image.manifest);assertSameOriginImageUrl(manifest.url,origin);
+ requireThat(manifest.url===origin+path&&image.bytes.byteLength===manifest.image_size&&createHash('sha256').update(image.bytes).digest('hex')===manifest.sha256,500,'image_integrity');
+ return {status:200,headers:{'content-type':'application/octet-stream','content-length':String(image.bytes.byteLength),'cache-control':'no-store'},body:image.bytes};
+}
+function requestPath(path:string):void {
+ requireThat(path.startsWith('/')&&!/[?#\\\x00-\x20]/.test(path)&&path.length<=256,404,'not_found');
+}
+async function authenticateBearer(auth:Authenticate,header:string|undefined):Promise<Principal>{
+ requireThat(/^Bearer [\x21-\x7e]{1,192}$/.test(header??''),401,'unauthorized');
+ const p=await auth(header!.slice(7));requireThat(p,401,'unauthorized');return p;
+}
+export interface DeviceImageServerOptions extends Pick<SdkOptions,'origin'|'authenticate'|'onError'> {ota?:Pick<OtaProvider,'image'>}
+/** GET-only HTTPS data plane for R1. It never handles command/session/manifest POSTs. */
+export class DeviceImageServer {
+ constructor(private readonly options:DeviceImageServerOptions){assertSameOriginImageUrl(options.origin+'/firmware.bin',options.origin);}
+ async handle(request:SdkRequest):Promise<SdkResponse>{
+  try{
+   requireThat(request.method==='GET',405,'get_required');requestPath(request.path);
+   requireThat(request.path!==DEVICE_LINK_PATH&&!request.path.startsWith('/api/device/v1/')&&!request.path.startsWith('/api/lockers/gateway/'),404,'not_found');
+   const p=await authenticateBearer(this.options.authenticate,request.authorization);
+   linkPrincipal(p);return await firmwareImage(this.options.origin,this.options.ota,p,request.path,request.body);
+  }catch(error){
+   if(error instanceof ProtocolError)return json(error.status,{error:error.code});
+   try{this.options.onError?.(new Error('firmware_image_failure'));}catch{/* observer cannot alter response */}
+   return json(500,{error:'internal_error'});
+  }
+ }
+}
 function ack(b:{version:1;deviceId:string;bootId:string;generation:number;sessionNonce:string;requestId:string},type:string,sessionId:string){return {version:1,type,deviceId:b.deviceId,bootId:b.bootId,generation:b.generation,sessionNonce:b.sessionNonce,requestId:b.requestId,sessionId};}
 const eventContent=(e:DeviceEvent)=>JSON.stringify([e.sequence,e.uptimeMs,e.eventType,e.encoding,e.payload]);
+/** Legacy HTTP protocol v0/v1 only; do not mount on the R1 control plane. */
 export class DeviceServer {
  private readonly now:()=>number;private readonly lease:number;private readonly origin:string;
  constructor(private readonly options:SdkOptions){this.now=options.clock??Date.now;this.lease=options.leaseMs??60000;integer(this.lease,5000,120000);assertSameOriginImageUrl(options.origin+'/firmware.bin',options.origin);this.origin=options.origin;}
  private async session(tx:DeviceTransaction,id:string,generation?:number,allowPending=false):Promise<SessionRecord>{
-  const s=await tx.getSession(id);requireThat(s&&s.expiresAt>this.now()&&(allowPending||s.ready)&&(generation===undefined||generation===s.generation),409,'invalid_session');return s;
+  const s=await tx.getSession(id);requireThat(s&&!s.link&&s.expiresAt>this.now()&&(allowPending||s.ready)&&(generation===undefined||generation===s.generation),409,'invalid_session');return s;
  }
- private async readyForPoll(tx:DeviceTransaction,p:Principal):Promise<void>{if(p.protocol===0)return;const sessions=await tx.listSessions();requireThat(sessions.some(s=>s.ready&&s.expiresAt>this.now()),409,'session_not_ready');}
+ private async readyForPoll(tx:DeviceTransaction,p:Principal):Promise<void>{if(p.protocol===0)return;const sessions=await tx.listSessions();requireThat(sessions.some(s=>!s.link&&s.ready&&s.expiresAt>this.now()),409,'session_not_ready');}
  /** Business-only issuance API, never exposed as a device HTTP endpoint. UUID,
   * coordinates, mapping, hold and expiry immutable forever. */
  async issueCommand(principal:Principal,value:Command):Promise<void>{
   validatePrincipal(principal);const c=structuredClone(value);const expiry=command(c);requireThat(c.siteId===principal.siteId,403,'identity_mismatch');
   await this.options.store.transaction(principal,async tx=>{
-   const old=await tx.getCommand(c.id);if(old){requireThat(['id','siteId','mappingVersion','holdMs','row','column','expiresAt'].every(k=>old.command[k as keyof Command]===c[k as keyof Command]),409,'command_immutable');return;}
+   const old=await tx.getCommand(c.id);if(old){requireThat(!old.link&&['id','siteId','mappingVersion','holdMs','row','column','expiresAt'].every(k=>old.command[k as keyof Command]===c[k as keyof Command]),409,'command_immutable');return;}
    const now=this.now();requireThat(expiry>now&&expiry-now<=17000,409,'command_ttl');requireThat(expiry>await tx.getExpiryWatermark(),409,'expiry_watermark');
    await tx.putCommand({command:c,state:'queued'});await tx.setExpiryWatermark(expiry);
   });
@@ -42,9 +75,8 @@ export class DeviceServer {
    const p=await this.options.authenticate(request.authorization!.slice(7));requireThat(p,401,'unauthorized');validatePrincipal(p);
    requireThat(request.path.startsWith('/')&&!/[?#\\\x00-\x20]/.test(request.path)&&request.path.length<=256,404,'not_found');
    if(request.method==='GET'){
-    requireThat(p.protocol!==0,403,'legacy_disabled');requireThat(request.body.length===0);assertSameOriginImageUrl(this.origin+request.path,this.origin);
-    const image=await this.options.ota?.image(p,request.path);requireThat(image,404,'not_found');const manifest=parseEspOtaManifest(image.manifest);assertSameOriginImageUrl(manifest.url,this.origin);requireThat(manifest.url===this.origin+request.path&&image.bytes.byteLength===manifest.image_size&&createHash('sha256').update(image.bytes).digest('hex')===manifest.sha256,500,'image_integrity');
-    return {status:200,headers:{'content-type':'application/octet-stream','content-length':String(image.bytes.byteLength),'cache-control':'no-store'},body:image.bytes};
+    requireThat(p.protocol!==0,403,'legacy_disabled');
+    return await firmwareImage(this.origin,this.options.ota,p,request.path,request.body);
    }
    requireThat(request.method==='POST',405,'post_required');requireThat(/^application\/json(?:;\s*charset=utf-8)?$/i.test(request.contentType??''),415,'json_required');
    const b=decodeJson(request.body);const path=request.path;
@@ -83,7 +115,7 @@ export class DeviceServer {
      // Never lease a later command while one result is unresolved. A lost poll
      // reply is not proof that FC10 was not sent: issued is deliberately one-shot.
      if(records.some(r=>r.state==='issued'))return json(200,{command:null});
-     const next=records.filter(r=>r.state==='queued'&&Date.parse(r.command.expiresAt)>this.now()&&Date.parse(r.command.expiresAt)-this.now()<=17000).sort((a,b)=>Date.parse(a.command.expiresAt)-Date.parse(b.command.expiresAt))[0];
+     const next=records.filter(r=>!r.link&&r.state==='queued'&&Date.parse(r.command.expiresAt)>this.now()&&Date.parse(r.command.expiresAt)-this.now()<=17000).sort((a,b)=>Date.parse(a.command.expiresAt)-Date.parse(b.command.expiresAt))[0];
      if(!next)return json(200,{command:null});await tx.putCommand({...next,state:'issued'});return json(200,{command:next.command});
     });
    }
@@ -92,7 +124,7 @@ export class DeviceServer {
     // Pending receipts may arrive without a current v1 session. The principal
     // still owns this exact site/device and the command must have been issued.
     return await this.options.store.transaction(p,async tx=>{
-     const old=await tx.getCommand(id);requireThat(old&&old.state!=='queued',409,'unknown_command');requireThat(!old.outcome||old.outcome===outcome,409,'result_conflict');
+     const old=await tx.getCommand(id);requireThat(old&&!old.link&&old.state!=='queued',409,'unknown_command');requireThat(!old.outcome||old.outcome===outcome,409,'result_conflict');
      await tx.putCommand({...old,state:'terminal',outcome});return json(200,{operation:{id,status:{accepted:'completed',not_sent:'failed',unknown:'needs_review'}[outcome]}});
     });
    }

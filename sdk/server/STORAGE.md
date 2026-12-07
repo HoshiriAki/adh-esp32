@@ -1,9 +1,44 @@
 # Durable store contract (normative)
 
-`DeviceStore` is the production integration seam, not a database implementation.
-`MemoryDemoStore` is only a bounded test/demo implementation: **restart destroys
-replay defenses, event accounting and physical-command safety history**. TLS does
-not make RAM durable. The Python simulator has the same RAM-only limitation.
+`DeviceStore` is the storage integration seam. `SqliteDeviceStore` is an opt-in
+reference adapter using Node 22.13+ built-in SQLite without an extra package.
+`MemoryDemoStore` is only a test/demo implementation: **restart destroys replay
+defenses, event accounting and physical-command safety history**. TLS does not
+make RAM durable. The Python simulator has the same RAM-only limitation.
+
+## Local SQLite reference adapter
+
+Use `await SqliteDeviceStore.open(approvedAbsoluteDirectory)` and inject the
+result into `DeviceLinkV2({store, ...})`. Nothing opens a database by default; an
+external store can still be injected unchanged. Provision an existing private,
+canonical directory on a reliable local disk; no relative paths, symlinked
+components, shared network volume, or world-readable directories. The adapter
+uses the fixed name `device-ledger.sqlite` and SQLite's own local lock/journal
+files, and rejects non-regular/link database files. It uses `BEGIN IMMEDIATE`,
+rollback journaling, and `synchronous=EXTRA`; competing processes use SQLite
+locking, with a short busy timeout. The WSS live-owner rule still applies.
+
+Capacity accounts for replay, session, command, event, audit and pending outbox
+rows together. Default: 10,000 rows per principal, 64 MiB in the main database,
+16 KiB per record. Provision disk headroom for the rollback journal. Reaching a
+limit fails closed rather than evicting history. Operational deployment needs
+capacity management/backup and a planned audited archival policy; this adapter
+does not automatically archive, prune, replicate or elect a WSS host. Back up
+using a SQLite-consistent method (or after all handles are closed), never copy
+a live main file without checking the transaction/journal state.
+
+First insert of an event or first terminal command transition writes a local
+business outbox entry within the same transaction. Business consumers may use
+`readOutbox(principal)` and `acknowledgeOutbox(principal, kind, id)`: process with
+an idempotency key containing principal/kind/id, then acknowledge only after
+its independent durable downstream commit. Outbox ACK removes the delivery
+entry, never the event or command ledger. The reference adapter does not call an
+ERP service or establish an exactly-once remote side effect. Graceful SDK host
+shutdown should stop accepting work and `await store.close()`.
+
+The SQLite tests close/reopen the actual file, verify rollback/conflicts and
+recover after terminating a subprocess inside an incomplete transaction. They
+are not power-loss, replication, deployment, or hardware/process qualification.
 
 ## Transaction guarantees
 
@@ -41,7 +76,53 @@ Use parameterized SQL, constraints and conditional updates; do not implement
 lock is a simple implementation; SERIALIZABLE + transaction retry is another.
 Do not leak device state across credential ownership or provisioning migrations.
 
-## Exact atomic boundaries
+## R1 WebSocket transaction boundaries
+
+- Persist `SessionRecord.link`, `CommandRecord.link`, and the typed `LinkAuditRecord`
+  as part of their records; dropping optional v2 fields silently is unsafe. A missing
+  `link` field means legacy HTTP, not a v2 record that may be reconstructed. Never
+  move a command UUID between lanes. Enforce at most one issued command across both
+  lanes; use separate legacy provisioning and do not mount legacy on the R1 origin.
+- On valid HMAC proof atomically reserve HELLO/proof message IDs and client nonce,
+  and create a pending session. `SYNC` is reconciliation, never command claiming.
+  Only `READY` atomically retires old ready sessions and advances the per-principal
+  v2 activation sequence. Retain latest activation sequence/generation and retired
+  boot markers even after closing or expiring sessions, including backup/restore.
+  Live dispatch is serialized on one actor per principal (see README); database
+  transaction isolation alone does not elect a live socket owner across hosts.
+- Issue commits the immutable command and shared expiry watermark before any
+  socket send. Claim commits `issued` before first delivery. A crash after claim
+  and before socket send is ambiguous: v2 may retry the **same** UUID and expiry
+  only while eligible and before observing a durable receipt. Never turn expiry,
+  absence of SYNC state, a deferred reply, or an unacknowledged cancel into a
+  physical non-execution verdict. A retained missing result blocks later work.
+- `COMMAND_RECEIVED`, `COMMAND_ACCEPTED`, and `COMMAND_STATE started` are separate
+  monotonic observations within the issued state. A terminal result, outcome
+  ledger/outbox and `mechanicalConfirmed:false` commit atomically before
+  `RESULT_ACK`. An identical retry across sessions does not change the ledger;
+  a conflict closes the link without ACK. UNKNOWN is immutable and requires
+  audited operational reconciliation; SDK exposes no method to clear it.
+- Cutover only: with the legacy control ingress disabled, retain legacy UUIDs in
+  the same principal store. An authenticated `SYNC.pendingCommandId` matching an
+  already issued/terminal legacy UUID permits its result (and identical retries)
+  in that ready session. Persist `reconciledOnLink` without converting its lane.
+  Missing or queued UUIDs reject SYNC before READY; investigate/import audited
+  history instead of inventing a result. This does not permit legacy delivery,
+  legacy polling, or unsigned/manual-device authority on the v2 link.
+- `EVENT` uses the existing event/business-outbox atomic boundary. Transport
+  generation/session/msg IDs do not change logical event identity. The R1 frame
+  wraps the same decimal uint64 sequence/uptime and immutable hexadecimal payload.
+- When enabling diagnostics, implement `getLinkAudit`/`putLinkAudit` with keys
+  `(principal, kind, id)`. Audit request authorization/expiry and response binding
+  to the owning session. `LOG_ACK` requires durable insertion (or identical
+  deduplication); log records have a narrow allowlist, not arbitrary text. If audit
+  support is missing, diagnostics/log ACK fail closed; do not fake an ACK.
+- Add bounded indexing/transaction timeouts in the adapter. Preserve activation,
+  replay keys, unresolved commands, event UUIDs and expiry audit if archiving, and
+  do not drop history just to relieve live queue pressure. Persist sanitized DTOs
+  with access controls. Do not expose the access key or unredacted auth failures.
+
+## Legacy HTTP atomic boundaries
 
 1. HELLO: reserve request ID and nonce + create pending session atomically. Nonce
    uniqueness spans boots/generations, so replay cannot be hidden by changing boot.

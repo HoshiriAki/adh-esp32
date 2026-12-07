@@ -3,13 +3,88 @@
 A small TypeScript protocol adapter for an **existing** business server. No runtime
 packages, Web framework, database driver, ERP replacement, or device runtime.
 Runtime dependencies are Node built-ins only. Development dependencies are
-TypeScript and Node type declarations. The authoritative wire contract is
-[DEVICE_PROTOCOL_V1](../../firmware/esp32/esp32_002_local/docs/DEVICE_PROTOCOL_V1.md),
-[ota_service.c](../../firmware/esp32/esp32_002_local/main/ota_service.c) and
-[ota_manager.c](../../firmware/esp32/esp32_002_local/main/ota_manager.c), not the
-RAM-only Python simulator.
+TypeScript and Node type declarations. See the
+[R1 engineering workpackage](../../firmware/esp32/esp32_002_local/docs/R1_WORKPACKAGE.md),
+[ESP32 v2 wire implementation](../../firmware/esp32/esp32_002_local/main/r1_wire.c), and
+[store contract](STORAGE.md). The RAM-only Python simulator is not a production adapter.
 
-## Ethernet v1 compatibility / deployment order
+## R1 production integration: WSS v2 only
+
+```ts
+import { DeviceLinkV2, DeviceImageServer, nodeDeviceLinkV2Upgrade, nodeHandler } from '@adh/device-server';
+
+// Inject your DeviceStore, or explicitly opt into the local SQLite reference
+// (Node >=22.13): await SqliteDeviceStore.open(approvedAbsoluteDirectory).
+const link = new DeviceLinkV2({
+  origin: 'https://devices.example.com',
+  store: yourDurableStore,
+  // Resolve the immutable provisioned device/site/model/hardware tuple. Return
+  // exact key bytes, not a bearer digest, hex encoding, or a normalized string.
+  resolveAccessKey: lookupProvisionedDeviceKey,
+});
+const imageHandler = nodeHandler(new DeviceImageServer({
+  origin: 'https://devices.example.com',
+  authenticate: authenticateImageBearer,
+  ota: { image: fetchVettedImmutableRelease },
+}));
+// Install on an actual Node HTTPS server. Do not trust X-Forwarded-Proto.
+httpsServer.on('upgrade', nodeDeviceLinkV2Upgrade(link));
+// Route only your immutable firmware image GETs to imageHandler in the existing
+// HTTPS request handler. Regular GET /api/device/v2/link is not a WSS connection.
+```
+
+`GET /api/device/v2/link` upgrades only over TLS 1.2+ as configured by the host
+and selects exactly `adh.v2`. Do not mount `DeviceServer` (alias
+`LegacyDeviceServer`) on the R1 device origin. There is no HTTP control fallback.
+Keep one live SDK actor/process for a given authenticated principal; if multiple
+processes accept upgrades, route that principal and its business API calls to the
+same actor, with exclusive failover and the same durable store. The transaction
+boundary protects storage across processes but is not a shared live socket router.
+Configure TLS trust/renewal, ingress limits, and credential-resolver/database timeouts.
+
+A valid `HELLO` → `CHALLENGE` → `AUTH_PROOF` → `SESSION_ESTABLISHED` → `SYNC` →
+`SYNC_RESULT` does **not** authorize delivery. Only the device's subsequent
+`READY` commits the selection and fences the old connection. Server IDs, boot,
+session and nonces are lowercase 32-hex, and generation is `uint32` except zero.
+Each text message is an exact 11-key v2 envelope, at most 4096 UTF-8 bytes, depth
+8 and 192 JSON nodes. Expiry is strictly after creation, at most 120 seconds;
+clock skew into the future is capped at 5 seconds. The WebSocket parser rejects
+unmasked client frames, extensions in frames, binary data, invalid UTF-8, bad
+control frames, and oversized fragmentation. Limits: 16 fragments, 15 seconds
+per incomplete frame, 25 seconds per fragmented message, 8 waiting inbound
+messages, and 32 KiB buffered writes. Backpressure closes rather than silently
+dropping an ACK; reconnect reconciles persisted work.
+
+The business API `link.issueCommand(principal, command)` uses the existing
+immutable `Command` DTO. v2 maps `id` to both `commandId` and `idempotencyKey`,
+and maps canonical `expiresAt` to `expiresAtMs`. Expiry strictly increases at
+issuance and remains immutable across pushes; maximum TTL is 17 seconds. One
+issued command at a time, bounded waiting queue (64 pending by default), no
+later push while an issued result or a synchronized durable result is unresolved.
+If no durable receipt arrived, the link retries an eligible push with a new
+message ID and the same command/expiry; receipt, acceptance, and execution start
+are not terminal. An issued command does not become `not_sent` merely because of
+timeout or master restart. `link.cancelCommand` can close unissued work locally;
+issued cancellation is a persisted request, not proof of physical non-execution.
+An UNKNOWN result is immutable and holds later delivery for audited review.
+For cutover, disable legacy ingress and retain its ledger in the same principal
+store. A ready v2 device can reconcile an already issued/terminal legacy UUID
+only when that exact UUID was named in `SYNC`; it is never pushed over v2.
+`RESULT_ACK`, `EVENT_ACK` and `LOG_ACK` echo the relevant message ID and are sent
+only after the matching durable transaction completes.
+
+Use `link.announceOta(principal, vettedManifest)` for a release the trusted host
+has authorized; the wire payload is `{schema:1,available:true,manifest}`.
+`announceConfig(principal, revision)` reports availability only, not a remote
+write to the device. `requestDiagnostic(principal, request, authorize)` checks a
+host operator authorizer, persists the request, then sends the allowlisted
+operation; response correlation, expiry and device/session are checked. No
+arbitrary shell, file, memory, or actuation operations are exposed. Structured
+log ingestion is allowlisted; avoid logging raw device bodies or credentials.
+The image HTTPS stream keeps Bearer authentication and SHA-256 byte integrity;
+it must not be used to route commands, manifest polls, or diagnostic requests.
+
+## Legacy-only v1 Ethernet compatibility / deployment order
 
 `status.transport` accepts exactly `wifi | ethernet | cellular | none`; unknown
 values are still rejected. This is an enum-only v1 extension: no new DTO fields,
@@ -54,7 +129,7 @@ and release-counter rejection. It downloads SHA-pinned mbedTLS 2.28.9 unless
 `MBEDTLS_SOURCE` selects a local source tree. No private key is written. Neither
 the Node tests nor this cross-language check constitutes hardware OTA acceptance.
 
-## Embed without replacing your HTTP service
+## Embed the legacy HTTP API on a separate compatibility origin
 
 ```ts
 import { DeviceServer, nodeHandler, staticBearerAuth } from './dist/src/index.js';

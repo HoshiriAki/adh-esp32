@@ -4,6 +4,11 @@
 #include <stdint.h>
 #include "esp_err.h"
 
+/* Blob and console patch layouts stay compatible with v2, including rollback.
+ * R1 product policy defaults cellular on only when the authoritative source has
+ * no enabled field. A stored v2 zero may be either the old implicit default or
+ * an explicit operator choice; preserve it. Changing that policy requires an
+ * explicit versioned product migration or authenticated operator configuration. */
 #define CONFIG_STORE_SCHEMA 2
 #define CONFIG_STORE_PATCH_MAX 4096
 #define CONFIG_SETUP_TOKEN_MAX 192

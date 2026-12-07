@@ -1,5 +1,11 @@
 /* A deliberately small, single-worker, AP-address-bound portal. No server framework. */
 #include "provision_portal.h"
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#if CONFIG_CAB_R1_WSS
+#include "wifi_link.h"
+#endif
+#endif
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -392,6 +398,18 @@ static int bind_socket(int type, unsigned port) {
     int fd = socket(AF_INET, type, 0);
     if (fd < 0) return -1;
     if (fd >= FD_SETSIZE) { close(fd); return -1; }
+#if defined(ESP_PLATFORM) && CONFIG_CAB_R1_WSS
+    /* lwIP can accept a local-address packet arriving on another netif. Bind
+     * both TCP and UDP PCBs to the AP's actual input/output interface before any
+     * address bind/listen, and fail closed if physical confinement fails. */
+    struct ifreq interface = {0};
+    if (wifi_link_provision_ap_ifname(interface.ifr_name, sizeof interface.ifr_name) != ESP_OK ||
+        !interface.ifr_name[0] || !memchr(interface.ifr_name, 0, sizeof interface.ifr_name) ||
+        setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, &interface, sizeof interface) != 0) {
+        close(fd);
+        return -1;
+    }
+#endif
     int yes = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr = p.addr};
     if (bind(fd, (struct sockaddr *)&a, sizeof a) || fcntl(fd, F_SETFL, O_NONBLOCK) < 0 ||

@@ -103,6 +103,14 @@ bool erp_journal_find(const char *id, erp_journal_t *entry)
     return false;
 }
 
+bool erp_journal_has_unknown(void)
+{
+    if (!loaded) return true;
+    for (unsigned i = 0; i < store.count; ++i)
+        if (store.records[i].outcome == ERP_GATEWAY_UNKNOWN) return true;
+    return false;
+}
+
 esp_err_t erp_journal_save(const erp_journal_t *entry)
 {
     if (!loaded) return ESP_ERR_INVALID_STATE;

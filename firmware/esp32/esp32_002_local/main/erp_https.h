@@ -24,7 +24,46 @@ esp_err_t https_post_diagnosed(const char *url, const char *json, const char *au
 // A bounded, certificate-validated HTTPS POST. The caller interprets the HTTP status.
 esp_err_t https_post(const char *url, const char *json, const char *authorization,
                      char *response, size_t capacity, int *status);
+#if CONFIG_CAB_R1_WSS
+typedef struct {
+    const char *origin;        /* authenticated configured HTTPS DNS origin */
+    const char *authorization; /* credential for that origin, never manifest input */
+    uint32_t generation;      /* accepted WSS announcement's immutable generation */
+} https_ota_binding_t;
+/* Pure validation, no connection or credential access. Keep it identical at
+ * manifest admission and when constructing the actual authenticated GET. */
+#include <string.h>
+static inline bool https_ota_origin_matches(const char *origin, const char *url)
+{
+    if (!origin || !url || strncmp(origin, "https://", 8)) return false;
+    size_t n = strlen(origin);
+    if (n <= 8 || n >= 128 || strncmp(url, origin, n) || url[n] != '/' || url[n + 1] == '/') return false;
+    /* Strict configured DNS authority: no userinfo, port, path, IP or query. */
+    const char *label = origin + 8;
+    bool nonnumeric = false;
+    for (const char *p = label; ; ++p) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '.' || !c) {
+            if (p == label || p - label > 63 || *label == '-' || p[-1] == '-') return false;
+            if (!c) break;
+            label = p + 1;
+        } else {
+            bool alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+            if (!alpha && (c < '0' || c > '9') && c != '-') return false;
+            nonnumeric |= alpha || c == '-';
+        }
+    }
+    if (!nonnumeric) return false;
+    for (const unsigned char *p = (const unsigned char *)url + n; *p; ++p)
+        if (*p < 0x21 || *p > 0x7e || *p == '#' || *p == '\\' || *p == '@') return false;
+    return true;
+}
+/* Binding and strings must remain alive during the synchronous attempt. No
+ * poll, redirect, new generation or control-session permission is acquired. */
+ota_transport_t https_ota_transport_announced(const https_ota_binding_t *binding);
+#else
 ota_transport_t https_ota_transport(void);
+#endif
 
 /* Explicit native candidates: never change default route. With W5500 enabled,
  * DNS UDP and TLS TCP are bound to the selected interface and captured epoch.

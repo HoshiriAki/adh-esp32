@@ -1,3 +1,6 @@
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include "config_store.h"
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +39,12 @@ static const field_t fields[] = {
     {"cell_cfg","baud",U32,0}, {"cell_cfg","apn",STR,100}
 };
 #define COUNT (sizeof fields / sizeof fields[0])
+enum { CELL_ENABLED = 15 };
+#if CONFIG_CAB_R1_WSS
+#define CELL_ENABLED_DEFAULT 1u
+#else
+#define CELL_ENABLED_DEFAULT 0u
+#endif
 typedef struct { uint16_t size; uint8_t present, reserved; uint8_t data[VALUE_MAX]; } value_t;
 typedef struct { uint32_t magic, schema, revision; value_t values[COUNT]; uint32_t crc; } snapshot_t;
 static snapshot_t current;
@@ -168,6 +177,20 @@ esp_err_t config_store_init(void)
         if(e==ESP_OK) {
             if(n!=sizeof current || current.magic!=0x32474643u || current.schema!=CONFIG_STORE_SCHEMA ||
                 !current.revision || current.crc!=crc32(&current,offsetof(snapshot_t,crc)) || !valid(&current)) return ESP_ERR_INVALID_STATE;
+#if CONFIG_CAB_R1_WSS
+            /* R1 product policy: only absence proves no configured value. v2
+             * persisted zero for both implicit defaults and explicit disables;
+             * there is no provenance bit and old namespaces can be stale. */
+            if(!current.values[CELL_ENABLED].present) {
+                if(current.revision==UINT32_MAX)return ESP_ERR_INVALID_STATE;
+                set_number(&current.values[CELL_ENABLED],CELL_ENABLED_DEFAULT,1);
+                ++current.revision;
+                e=persist(&current);
+                if(e!=ESP_OK){uncertain=true;return e;}
+                /* Reboot reads back the atomic blob before deciding whether a
+                 * migration is needed; a durable write with a lost ACK is not repeated. */
+            }
+#endif
             ready=true; return ESP_OK;
         }
     }
@@ -182,7 +205,7 @@ esp_err_t config_store_init(void)
     /* Missing flags NEVER inherit compile-time lab/legacy settings. */
     if(!current.values[3].present)set_number(&current.values[3],0,1);
     if(!current.values[14].present)set_number(&current.values[14],1,1);
-    if(!current.values[15].present)set_number(&current.values[15],0,1);
+    if(!current.values[CELL_ENABLED].present)set_number(&current.values[CELL_ENABLED],CELL_ENABLED_DEFAULT,1);
     if(!valid(&current))return ESP_ERR_INVALID_ARG;
     e=persist(&current); if(e==ESP_OK)ready=true;else uncertain=true; return e;
 }

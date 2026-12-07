@@ -274,10 +274,10 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
           <div class="validation-item"><span>DNS 解析</span><span class="validation-state" id="check-dns">—</span></div>
           <div class="validation-item"><span>TLS 证书 / 主机名</span><span class="validation-state" id="check-tls">—</span></div>
           <div class="validation-item"><span>设备身份认证</span><span class="validation-state" id="check-auth">—</span></div>
-          <div class="validation-item"><span>Session Bootstrap</span><span class="validation-state" id="check-bootstrap">—</span></div>
+          <div class="validation-item"><span id="label-bootstrap">Session Bootstrap</span><span class="validation-state" id="check-bootstrap">—</span></div>
           <div class="validation-item"><span>Session Ready</span><span class="validation-state" id="check-ready">—</span></div>
         </div>
-        <p class="site-limit">Site ID：仅格式检查，远端绑定未验证。</p>
+        <p class="site-limit" id="site-limit">Site ID：仅格式检查，远端绑定未验证。</p>
         <p class="validation-error" id="validation-error"></p>
       </div>
 
@@ -426,7 +426,11 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
   let latestStatus=null,operationBusy=false,verifiedCandidate=null,deviceReading=false,deviceEpoch=0;
   const token=document.querySelector('meta[name="setup-token"]').content;
   const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-  function allPass(s){return ['wifi','dns','tls','auth','bootstrap','ready'].every(k=>s?.checks?.[k]==='pass');}
+  function allPass(s){
+    const c=s?.checks,base=['wifi','dns','tls','auth','bootstrap'];
+    if(!base.every(k=>c?.[k]==='pass'))return false;
+    return c.mode==='r1_wss'?c.site_binding==='pass'&&c.ready==='not_run':c.ready==='pass';
+  }
   function candidate(){return {ssid:selectedNetwork?.ssid||'',password:$('wifi-password').value,
     origin:$('server-origin').value.trim(),site:$('site-id').value.trim(),access_key:$('access-key').value};}
   function sameCandidate(a,b){return a&&Object.keys(b).every(k=>a[k]===b[k]);}
@@ -663,8 +667,11 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
     return null;
   }
   const checkNames=['wifi','dns','tls','auth','bootstrap','ready'];
-  const checkLabels={wifi:'Wi-Fi / DHCP',dns:'DNS 解析',tls:'TLS 证书 / 主机名',auth:'设备身份认证',bootstrap:'Session Bootstrap',ready:'Session Ready'};
   function renderChecks(checks,tag,error){
+    const r1=(checks?.mode??latestStatus?.checks?.mode)==='r1_wss';
+    $('label-bootstrap').textContent=r1?'WSS 认证与同步':'Session Bootstrap';
+    $('site-limit').textContent=r1?(checks?.site_binding==='pass'?'Site ID：WSS 已验证绑定。本次验证不启用业务会话。':
+      'Site ID：远端绑定尚未验证。本次验证不会接收业务指令。'):'Site ID：仅格式检查，远端绑定未验证。';
     $('validation-box').classList.add('visible');
     $('validation-tag').textContent=tag;
     $('validation-tag').className='validation-tag'+(tag==='验证通过'?' success':tag==='验证失败'?' error':'');
@@ -686,7 +693,9 @@ h2{margin:0;font-size:clamp(23px,5vw,29px);line-height:1.2;letter-spacing:-.045e
       const initial=await getStatus();
       if(!initial.identity_ready||initial.reboot_required)throw Error('设备身份未就绪或需要重启');
       await api('/api/preverify',input);
-      renderChecks({},'已提交','设备将断开热点，请重新连接原热点以读取结果。');
+      renderChecks(initial.checks?.mode==='r1_wss'?{mode:'r1_wss'}:{},'已提交',initial.checks?.mode==='r1_wss'?
+        '配置热点保持开启。若手机因 Wi-Fi 信道变化暂时掉线，请重新连接原热点以读取结果。':
+        '设备将断开热点，请重新连接原热点以读取结果。');
       const result=await waitOperation(initial.operation+1,['verified','failed'],s=>{
         if(s)renderChecks(s.checks,'验证中',s.error||'');
         else renderChecks({},'等待连接','等待原配置热点恢复，尚未确认结果。');

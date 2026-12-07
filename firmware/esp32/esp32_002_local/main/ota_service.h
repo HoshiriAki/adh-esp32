@@ -6,17 +6,41 @@ typedef struct {
     bool enabled; /* trusted build policy is provisioned, not a remote switch */
     const char *phase; /* immutable static literal; never free */
     esp_err_t last_result; /* last actual service transition/check, not throttle */
-    uint64_t last_check_ms; /* monotonic query-attempt time; zero before first query */
+    uint64_t last_check_ms; /* monotonic attempt time; zero before first attempt */
     uint32_t running_release; /* trusted compiled counter, zero means unprovisioned */
+    uint32_t counter; /* announced/reconciled release counter, 0 if unknown */
+    char version[OTA_VERSION_MAX]; /* announced/reconciled version; JSON-escape on wire */
 } ota_service_status_t;
-/* Same network-worker owner as tick; no cross-task snapshot synchronization.
- * Reports service facts only, not download percentage or successful new boot. */
+/* Same network-worker owner as installation; boot owner may use this before
+ * activation. No cross-task snapshot synchronization or download percentage. */
 void ota_service_status(ota_service_status_t *out);
 /* Bounded strict parser: schema=1, available bool, optional signed manifest.
  * Caller must still verify its signature against trusted release policy. */
 esp_err_t ota_service_parse_manifest(const char *json, size_t size,
                                      bool *available, ota_manifest_t *manifest);
-/* Single network-worker owner only. Uses server_session_post and the shared
- * HTTPS stream identity. No-op when unprovisioned/legacy; poll <=hourly, retry
- * <=5min. An authenticated accepted update reboots only AFTER boot commit. */
+#if CONFIG_CAB_R1_WSS
+/* Sole worker, only after WSS session/target/expiry/generation authorization.
+ * json is the strict signed-manifest response envelope with available=true.
+ * origin and authorization come from authenticated local configuration, NOT
+ * the frame. They must remain immutable for the call. No manifest polling.
+ * The caller quiesces new business admission through the attempt and reboot.
+ * maintenance_safe is mandatory, nonblocking, called UNDER the ADH lease;
+ * do not check that lease's own busy flag, reacquire it, or use WSS liveness
+ * as command permission. It must reject unresolved UNKNOWN/critical results.
+ * ESP_OK = native boot committed, NOT healthy, and never restarts implicitly. */
+esp_err_t ota_service_install_announced(const char *json, size_t len, const char *origin,
+                                        const char *authorization, uint32_t generation,
+                                        bool (*maintenance_safe)(void *), void *ctx);
+/* On boot commit keep admission closed; retry this from the same worker if
+ * the journal is busy/full. Explicitly restart only after ESP_OK. Idempotent
+ * within the current boot; never installs or changes the boot partition. */
+esp_err_t ota_service_persist_boot_commit(void);
+/* Boot owner only, before worker activation. Call report after event journal
+ * init. Reconciliation never changes boot health. Use confirm only with the
+ * real bounded startup self-test result; it calls native rollback on failure. */
+esp_err_t ota_service_report_boot(void);
+esp_err_t ota_service_confirm_boot_health(bool healthy);
+#else
+/* Legacy regression/alternate profile only. No symbol in R1 production. */
 esp_err_t ota_service_tick(void);
+#endif

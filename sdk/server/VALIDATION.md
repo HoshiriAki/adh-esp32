@@ -1,5 +1,36 @@
 # SDK development host validation (pre-commit)
 
+## R1 WSS v2
+
+Copy the SDK sources/tests and manifests to a **new** run directory outside
+this checkout. Run the pinned install and full Node suite there. The R1 TLS
+fixture generates ephemeral localhost certs and tests TLS trust/hostname,
+plaintext rejection, `adh.v2`, masked and fragmented frames, READY gating,
+bidirectional messages and backpressure. Controlled transactions test ACK
+ordering, failing commits, session fencing, expired commands, cancellation,
+push retry, and replay/deduplication. The restart test recreates the SDK over
+one retained test store; it is not proof of actual machine/DB durability.
+
+To test actual C parity after `pnpm build`, set `MAIN` to the ESP32 `main/`
+sources, `CJSON_DIR` to `components/json/cJSON` of the pinned ESP-IDF v5.5.6
+checkout, and `RUN` to a fresh run directory. From the isolated SDK directory:
+
+```sh
+gcc -std=c11 -Wall -Wextra -Werror -I "$MAIN" -I "$CJSON_DIR" \
+  test/r1-wire-cross.c "$MAIN/r1_wire.c" "$CJSON_DIR/cJSON.c" -lm \
+  -o "$RUN/r1-wire-oracle"
+node test/r1-wire-cross.mjs "$RUN/r1-wire-oracle"
+```
+
+The bridge exercises the actual device decoder and command validator against
+an SDK-issued WSS payload, feeds its C-encoded durable receipt back through the
+SDK transaction, and compares the HMAC transcript bytes. It also verifies six
+negative fixtures. Capture command output, exit codes, compiler versions, input
+hashes and binary hashes in a new evidence run. No real device, deployed server,
+full network transport, or production storage adapter is covered by this check.
+
+## Historical v1 validation
+
 This is the initial development check, not the final delivery commit evidence.
 The integration lead's final clean-commit records additionally cover subsequent
 wire-boundary tests, actual C/Node verification and all five firmware builds.

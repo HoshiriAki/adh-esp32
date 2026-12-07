@@ -63,6 +63,8 @@ esp_err_t telemetry_snapshot(char *json, size_t capacity, network_transport_t li
         last, (unsigned long)operation.unknown_count, ota_json, network_manager_state(), ml307_at_https_available()?"true":"false");
     return n < 0 || (size_t)n >= capacity ? ESP_ERR_INVALID_SIZE : ESP_OK;
 }
+#if !CONFIG_CAB_R1_WSS
+/* Preserved for R0 Host compatibility. R1 consumes the same durable head over WSS. */
 static const cJSON *unique(const cJSON *o, const char *name)
 {
     const cJSON *found = NULL, *p;
@@ -103,3 +105,4 @@ esp_err_t telemetry_upload_one(void)
     cJSON_Delete(ack);
     return accepted ? event_journal_ack(event.id) : ESP_ERR_INVALID_RESPONSE;
 }
+#endif

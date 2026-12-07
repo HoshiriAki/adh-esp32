@@ -33,6 +33,12 @@ static _Atomic uint32_t session, fence_ack;
 static uint32_t fence_sequence;
 static atomic_bool http_ready, radio_active, provisioning, normal_enabled;
 static atomic_bool candidate_live, candidate_associated, candidate_dhcp;
+#if CONFIG_CAB_R1_WSS
+/* The setup owner is the only writer of the attempt bit; the event loop acks
+ * teardown even after the candidate epoch has already been invalidated. */
+static bool candidate_attempt;
+static atomic_bool candidate_disconnected;
+#endif
 static _Atomic int candidate_failure;
 static bool driver_initialized, wifi_registered, ip_registered, fence_registered;
 static bool reconnect_created, ap_running, previous_http_ready;
@@ -46,7 +52,14 @@ void wifi_link_session_lock(void) { portENTER_CRITICAL(&session_mux); }
 void wifi_link_session_unlock(void) { portEXIT_CRITICAL(&session_mux); }
 uint32_t wifi_link_session_locked(void)
 {
-    return atomic_load(&provisioning) && !atomic_load(&candidate_live) ? 0 : atomic_load(&session);
+#if CONFIG_CAB_R1_WSS
+    /* Network Manager must not select a temporary provisioning STA. The direct
+     * transport getter below still exposes its narrowly scoped physical epoch. */
+    if (atomic_load(&provisioning)) return 0;
+#else
+    if (atomic_load(&provisioning) && !atomic_load(&candidate_live)) return 0;
+#endif
+    return atomic_load(&session);
 }
 static void publish_locked(uint32_t epoch)
 {
@@ -62,6 +75,10 @@ static void validity_clear(int setup, int live)
     wifi_link_session_lock();
     if (setup >= 0) atomic_store(&provisioning, setup != 0);
     if (live >= 0) atomic_store(&candidate_live, live != 0);
+#if CONFIG_CAB_R1_WSS
+    if (setup < 0 && atomic_load(&provisioning)) atomic_store(&session, 0);
+    else
+#endif
     publish_locked(0);
     wifi_link_session_unlock();
     if (events) xEventGroupClearBits(events, connected_ip);
@@ -72,6 +89,9 @@ bool wifi_link_radio_active(void) { return atomic_load(&radio_active); }
 static uint32_t next_epoch(void)
 {
     /* Caller holds session_mux. */
+#if CONFIG_CAB_R1_WSS
+    if (sequence == UINT32_MAX) return 0; /* Never reuse a fencing epoch. */
+#endif
     if (++sequence == 0) ++sequence;
     return sequence;
 }
@@ -105,9 +125,19 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             xEventGroupSetBits(events, scan_done);
             return;
         }
+#if CONFIG_CAB_R1_WSS
+        if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+            atomic_store(&candidate_disconnected, true);
+            /* Owner may be draining an invalidated attempt. */
+            if (!atomic_load(&candidate_live)) {
+                xEventGroupSetBits(events, setup_changed);
+                return;
+            }
+        }
+#endif
         /* Never stage provisioning events in the normal journal/LED/retry path.
-         * stop + event-loop fence precedes each new candidate; START alone is
-         * not association, and an IP alone can never mint a candidate epoch. */
+         * A disconnect/stop and event-loop fence precede each new candidate;
+         * START and stale DHCP alone can never mint a candidate epoch. */
         if (!atomic_load(&candidate_live)) return;
         if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED && data) {
             const wifi_event_sta_connected_t *ev = data;
@@ -149,7 +179,11 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             if (live) {
                 candidate_address = ev->ip_info.ip.addr;
                 atomic_store(&candidate_dhcp, true);
+#if CONFIG_CAB_R1_WSS
+                atomic_store(&session, candidate_epoch);
+#else
                 publish_locked(candidate_epoch);
+#endif
             }
             wifi_link_session_unlock();
             if (live) xEventGroupSetBits(events, connected_ip);
@@ -220,7 +254,11 @@ static void reconnect_task(void *arg)
 uint32_t wifi_link_session(void)
 {
     wifi_link_session_lock();
+#if CONFIG_CAB_R1_WSS
+    uint32_t epoch = atomic_load(&session);
+#else
     uint32_t epoch = wifi_link_session_locked();
+#endif
     wifi_link_session_unlock();
     return epoch;
 }
@@ -241,7 +279,7 @@ bool wifi_link_get_ip(char *out, size_t size)
     int len = snprintf(out, size, IPSTR, IP2STR(&info.ip));
     return len > 0 && (size_t)len < size;
 }
-#if CONFIG_CAB_ETHERNET_W5500
+#if CONFIG_CAB_ETHERNET_W5500 || CONFIG_CAB_R1_WSS
 esp_netif_t *wifi_link_netif(void) { return sta; }
 esp_err_t wifi_link_get_ifname(char *out, size_t capacity)
 {
@@ -328,7 +366,12 @@ static esp_err_t radio_stop(void)
             runtime_random_wifi_started(false);
         } /* Otherwise RF/SAR remains conservatively active. */
     }
-    if (stopped == ESP_OK) ap_running = false;
+    if (stopped == ESP_OK) {
+        ap_running = false;
+#if CONFIG_CAB_R1_WSS
+        candidate_attempt = false;
+#endif
+    }
     esp_err_t error = event_fence();
     /* An already-running callback may have observed candidate_live before stop.
      * Fence waits for it, then invalidate again so RF-off never keeps a session. */
@@ -365,8 +408,17 @@ static esp_err_t configure_sta(const char *ssid, const char *password)
     memcpy(config.sta.ssid, ssid, s);
     memcpy(config.sta.password, password, p);
     config.sta.threshold.authmode = p ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-    esp_err_t error = esp_wifi_set_mode(WIFI_MODE_STA);
-    return error == ESP_OK ? esp_wifi_set_config(WIFI_IF_STA, &config) : error;
+    esp_err_t error = ESP_OK;
+#if CONFIG_CAB_R1_WSS
+    /* AP start configured APSTA already. Updating the inactive STA must never
+     * switch to STA-only mode or change the AP's SSID, DHCP or socket bindings. */
+    if (!ap_running)
+#endif
+        error = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (error == ESP_OK) error = esp_wifi_set_config(WIFI_IF_STA, &config);
+    volatile unsigned char *wipe = (volatile unsigned char *)&config;
+    for (size_t i = 0; i < sizeof config; ++i) wipe[i] = 0;
+    return error;
 }
 
 static esp_err_t stored_station(void)
@@ -450,12 +502,23 @@ static bool safe_utf8(const unsigned char *s, size_t n)
 
 esp_err_t wifi_link_provision_scan(wifi_setup_network_t *out, size_t capacity, size_t *count)
 {
-    if (!owned() || ap_running) return ESP_ERR_INVALID_STATE;
+    if (!owned()) return ESP_ERR_INVALID_STATE;
+#if !CONFIG_CAB_R1_WSS
+    if (ap_running) return ESP_ERR_INVALID_STATE;
+#endif
     if (!count || (!out && capacity) || capacity > 64) return ESP_ERR_INVALID_ARG;
     *count = 0;
-    esp_err_t error = radio_stop();
-    if (error == ESP_OK) error = esp_wifi_set_mode(WIFI_MODE_STA);
-    if (error == ESP_OK) error = radio_start();
+    /* Rescan on the existing APSTA radio; initial discovery uses STA alone. */
+    esp_err_t error = ESP_OK;
+#if CONFIG_CAB_R1_WSS
+    if (ap_running) error = wifi_link_provision_candidate_end();
+    else
+#endif
+    {
+        error = radio_stop();
+        if (error == ESP_OK) error = esp_wifi_set_mode(WIFI_MODE_STA);
+        if (error == ESP_OK) error = radio_start();
+    }
     /* Country CN restricts the 2.4 GHz channel set. Active dwell is bounded per
      * channel; no auto-connect occurs in provisioning mode, including STA_START. */
     wifi_scan_config_t scan = {0};
@@ -494,10 +557,12 @@ esp_err_t wifi_link_provision_scan(wifi_setup_network_t *out, size_t capacity, s
     free(records);
     /* Release the SDK scan list even on allocation/get-record failure or cap=0. */
     esp_err_t cleared = esp_wifi_clear_ap_list();
-    esp_err_t stopped = radio_stop();
     if (error == ESP_OK) error = cleared;
-    if (error == ESP_OK) error = stopped;
-    return error;
+#if CONFIG_CAB_R1_WSS
+    if (ap_running) return error;
+#endif
+    esp_err_t stopped = radio_stop();
+    return error == ESP_OK ? stopped : error;
 }
 
 esp_err_t wifi_link_provision_ap_start(const char *ssid, const char *password)
@@ -530,8 +595,14 @@ esp_err_t wifi_link_provision_ap_start(const char *ssid, const char *password)
     config.ap.pairwise_cipher = WIFI_CIPHER_TYPE_CCMP;
     config.ap.channel = 1;
     config.ap.max_connection = 1;
+#if CONFIG_CAB_R1_WSS
+    error = esp_wifi_set_mode(WIFI_MODE_APSTA);
+#else
     error = esp_wifi_set_mode(WIFI_MODE_AP);
+#endif
     if (error == ESP_OK) error = esp_wifi_set_config(WIFI_IF_AP, &config);
+    volatile unsigned char *wipe = (volatile unsigned char *)&config;
+    for (size_t i = 0; i < sizeof config; ++i) wipe[i] = 0;
     if (error == ESP_OK) error = radio_start();
     /* Default AP_START handler must bring the netif up before the caller binds
      * its portal sockets and before we assert DHCP server readiness. */
@@ -551,14 +622,55 @@ esp_err_t wifi_link_provision_ap_stop(void)
     return radio_stop();
 }
 
+#if CONFIG_CAB_R1_WSS
+esp_err_t wifi_link_provision_ap_ifname(char *out, size_t capacity)
+{
+    if (!out || capacity < 8) return ESP_ERR_INVALID_ARG;
+    if (!owned() || !ap_running || !ap_netif) return ESP_ERR_INVALID_STATE;
+    return esp_netif_get_netif_impl_name(ap_netif, out);
+}
+
+esp_err_t wifi_link_provision_candidate_end(void)
+{
+    if (!owned() || !ap_running) return ESP_ERR_INVALID_STATE;
+    validity_clear(-1, 0);
+    if (!candidate_attempt) return ESP_OK;
+    if (!atomic_load(&candidate_disconnected)) {
+        esp_err_t error = esp_wifi_disconnect();
+        if (error != ESP_OK && error != ESP_ERR_WIFI_NOT_CONNECT) return error;
+        int64_t deadline = esp_timer_get_time() + 2000000;
+        while (!atomic_load(&candidate_disconnected)) {
+            int64_t remaining = deadline - esp_timer_get_time();
+            if (remaining <= 0) return ESP_ERR_TIMEOUT;
+            TickType_t ticks = pdMS_TO_TICKS((uint32_t)((remaining + 999) / 1000));
+            xEventGroupWaitBits(events, setup_changed, pdTRUE, pdFALSE, ticks ? ticks : 1);
+        }
+    }
+    /* Disconnect was observed. Drain any callback already handling IP or a
+     * disconnect before rearming, including a repeat attempt on the same SSID. */
+    esp_err_t error = event_fence();
+    if (error == ESP_OK) candidate_attempt = false;
+    return error;
+}
+#endif
+
 esp_err_t wifi_link_provision_candidate(const char *ssid, const char *password,
                                        uint32_t timeout_ms, wifi_setup_result_t *result)
 {
-    if (!owned() || ap_running) return ESP_ERR_INVALID_STATE;
+    if (!owned()) return ESP_ERR_INVALID_STATE;
+#if CONFIG_CAB_R1_WSS
+    if (!ap_running) return ESP_ERR_INVALID_STATE;
+#else
+    if (ap_running) return ESP_ERR_INVALID_STATE;
+#endif
     if (!ssid || !password || !result || !timeout_ms || timeout_ms > 60000) return ESP_ERR_INVALID_ARG;
     memset(result, 0, sizeof *result);
     result->failure = WIFI_SETUP_DRIVER_ERROR;
+#if CONFIG_CAB_R1_WSS
+    esp_err_t error = wifi_link_provision_candidate_end();
+#else
     esp_err_t error = radio_stop();
+#endif
     if (error == ESP_OK) error = configure_sta(ssid, password);
     if (error != ESP_OK) return error;
     memcpy(candidate_ssid, ssid, strlen(ssid) + 1);
@@ -566,6 +678,10 @@ esp_err_t wifi_link_provision_candidate(const char *ssid, const char *password,
     candidate_epoch = next_epoch();
     result->epoch = candidate_epoch;
     wifi_link_session_unlock();
+    if (!result->epoch) return ESP_ERR_INVALID_STATE;
+#if CONFIG_CAB_R1_WSS
+    atomic_store(&candidate_disconnected, false);
+#endif
     atomic_store(&candidate_associated, false);
     atomic_store(&candidate_dhcp, false);
     atomic_store(&candidate_failure, WIFI_SETUP_OK);
@@ -573,8 +689,13 @@ esp_err_t wifi_link_provision_candidate(const char *ssid, const char *password,
     wifi_link_session_lock();
     atomic_store(&candidate_live, true);
     wifi_link_session_unlock();
+#if CONFIG_CAB_R1_WSS
+    error = esp_wifi_connect();
+    candidate_attempt = error == ESP_OK;
+#else
     error = radio_start();
     if (error == ESP_OK) error = esp_wifi_connect();
+#endif
     int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
     while (error == ESP_OK && atomic_load(&candidate_live) && !atomic_load(&candidate_dhcp)) {
         int64_t remaining = deadline - esp_timer_get_time();
@@ -590,7 +711,11 @@ esp_err_t wifi_link_provision_candidate(const char *ssid, const char *password,
     if (error != ESP_OK) result->failure = WIFI_SETUP_DRIVER_ERROR;
     else if (result->failure == WIFI_SETUP_OK)
         result->failure = result->associated ? WIFI_SETUP_DHCP_TIMEOUT : WIFI_SETUP_ASSOC_TIMEOUT;
+#if CONFIG_CAB_R1_WSS
+    esp_err_t stopped = wifi_link_provision_candidate_end();
+#else
     esp_err_t stopped = radio_stop();
+#endif
     if (stopped != ESP_OK) { result->failure = WIFI_SETUP_DRIVER_ERROR; return stopped; }
     return error != ESP_OK ? error : ESP_ERR_TIMEOUT;
 }

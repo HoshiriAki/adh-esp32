@@ -18,4 +18,6 @@ enum { ERP_JOURNAL_HISTORY_CAPACITY = 64 };
 // Beyond this bounded window, deduplication requires immutable server expiry.
 esp_err_t erp_journal_load(erp_journal_t *entry);
 bool erp_journal_find(const char *id, erp_journal_t *entry);
+/* Owner task only. Unreadable/unloaded history is conservatively unresolved. */
+bool erp_journal_has_unknown(void);
 esp_err_t erp_journal_save(const erp_journal_t *entry);

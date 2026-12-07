@@ -24,7 +24,12 @@ void ml307_socket_init(ml307_socket_t *, const ml307_socket_io_t *);
 int ml307_socket_open(ml307_socket_t *, const char *hostname, unsigned port);
 int ml307_socket_write(ml307_socket_t *, const void *, size_t);
 int ml307_socket_read(ml307_socket_t *, void *, size_t);
+/* One documented cached read transaction; confirmed empty is 0, never EOF.
+ * Malformed/incomplete/ambiguous transactions poison the socket. Deadlines are
+ * absolute in io.now() milliseconds. The original HTTPS APIs are unchanged. */
+int ml307_socket_poll(ml307_socket_t *, void *, size_t, int64_t deadline_ms);
 int ml307_socket_close(ml307_socket_t *);
+int ml307_socket_close_until(ml307_socket_t *, int64_t deadline_ms);
 /* Used only by the same UART lease holder for registration probes. */
 int ml307_socket_command(ml307_socket_t *, const char *command);
 /* Unauthenticated network UTC bootstrap, actual TCP_IP §3.15. */
