@@ -1,0 +1,17 @@
+{
+  "archives_verified": 2,
+  "custody_record_objects_verified": 1,
+  "downloaded_objects": 9,
+  "duplicate_content_groups": 18,
+  "finished_utc": "2026-12-07T07:34:50.347059+00:00",
+  "hardware_record_objects_verified": 0,
+  "integrity": "PASS",
+  "manifest_sha256": "a70f96c30ab9da50143ca84c57b96b28dbc7ce4c9662c1d27d0291290f1470a2",
+  "members_verified": 142,
+  "mode": "retrieve",
+  "qualification_decision": "NONE_BY_TOOL",
+  "schema": "adh.r0.custody.audit.v1",
+  "started_utc": "2026-12-07T07:34:43.148105+00:00",
+  "transport": "https",
+  "workpackage_id": "ADH-R0-CLOSEOUT-20261207"
+}

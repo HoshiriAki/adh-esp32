@@ -6,6 +6,7 @@
 
 - [新开发分支](https://github.com/HoshiriAki/adh-esp32/tree/esp32-integrated-development)
 - **[R0 完整工程 WorkPackage / 下一 Agent 接手入口](firmware/esp32/esp32_002_local/docs/R0_WORKPACKAGE.md)**
+- **[ADH-R0-CLOSEOUT-20261207：唯一交付报告、公开原件与硬件门禁](firmware/esp32/esp32_002_local/docs/R0_CLOSEOUT.md)**
 - [R0：PR #23 现场固件业务基线与回归资格](firmware/esp32/esp32_002_local/docs/FIELD_BASELINE_R0.md)
 - [R0 本地执行任务：Host 回归与现场 profile 构建](firmware/esp32/esp32_002_local/docs/R0_LOCAL_EXECUTION_TASK.md)
 - [ADH Full-Duplex-Only 通信架构约束](firmware/esp32/esp32_002_local/docs/ADH_FULL_DUPLEX_COMMUNICATION_CONTRACT.md)
@@ -41,7 +42,7 @@
 
 - **G0.1 软件资格已通过，R0 整体仍 BLOCKED。** 2026-12-07 在精确源码 `28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc` 重新执行全部 25 项 Host，25 PASS / 0 FAIL；Mutation 5/5、负控通过，ESP-IDF v5.5.6 黄浦现场 profile 构建通过。见 [G0.1 正式修复报告](firmware/esp32/esp32_002_local/docs/G0_1_HOST_REGRESSION_REPAIR.md)与[机器证据 JSON](firmware/esp32/esp32_002_local/docs/G0_1_HOST_REGRESSION_EVIDENCE.json)。
 - **历史实测保留：** 2026-12-06 在精确 `62c86acba3ef8073d1842354566c9c0544506e324261ecc644dba430010f7921` 的原始执行为 20 PASS / 5 FAIL（25 项），当日黄浦构建、镜像校验及工作区完整性检查通过；新资格没有覆盖这份[历史证据](firmware/esp32/esp32_002_local/docs/R0_VERIFICATION.md#historical-execution--2026-12-06)。
-- [R0 工程包](firmware/esp32/esp32_002_local/docs/R0_WORKPACKAGE.md)是现态权威入口；架构、契约、配置及实现差距材料中的 `62c86ac` 结果是该次执行的快照。G0.1 的交付 HEAD `db74c59af705a265446be5ee6ac378bdfdb6e3be416796e2c84e163f4a7f6e44` 与本次 docs-only 同步均不是运行时复验源码；此次 Host、Mutation、构建均 `NOT_RUN`。原始日志/制品仍由 Owner 本地保管。
+- [R0 工程包](firmware/esp32/esp32_002_local/docs/R0_WORKPACKAGE.md)是现态权威入口；架构、契约、配置及实现差距材料中的 `62c86ac` 结果是该次执行的快照。G0.1 的交付 HEAD `db74c59af705a265446be5ee6ac378bdfdb6e3be416796e2c84e163f4a7f6e44` 与本次 docs-only 同步均不是运行时复验源码；这些文档或保管提交并非新的 Host、Mutation、构建执行。原始日志/制品的已批准公共取回入口及其限制见 [Closeout 报告](firmware/esp32/esp32_002_local/docs/R0_CLOSEOUT.md)。
 
 ```ini
 G0_1_HOST_REGRESSION=PASS
@@ -54,7 +55,8 @@ HOST_TESTS_FAIL=0
 MUTATION_DETECTION=5/5
 FIELD_PROFILE_BUILD=PASS
 G0_2_HARDWARE_QUALIFICATION=PENDING
-G0_3_EVIDENCE_CUSTODY=PENDING
+G0_3_EVIDENCE_CUSTODY=PASS_FOR_APPROVED_PUBLIC_ORIGINALS
+INDEPENDENT_RETRIEVAL=PASS_FOR_APPROVED_PUBLIC_ORIGINALS
 G0_4_OWNER_ACCEPTANCE=PENDING
 HARDWARE_QUALIFICATION=NOT_RUN
 OWNER_ACCEPTANCE=PENDING

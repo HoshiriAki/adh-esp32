@@ -13,7 +13,7 @@
 | 当前授权 | 仅本次证据只读核验、指定五份文档同步及向集成分支追加 docs-only 提交；无需且不重新执行 G0.1，不修改 PR23 来源、Head、Base 或状态 |
 | 写权协调 | 本轮所有写入限文档；下一执行者重读远端和工作区，协调不并发覆盖。仓库未实现 Agent 租约/机器 fencing，交接文本不能强制撤销其他写者 |
 | in-flight effects | 本轮无设备/真实 ERP 副作用。未查询现场设备，不推断现场 operation 队列、NVS、运行槽或机械状态为空/确定 |
-| 当前阻塞 | G0.1 Host Regression = PASS。R0 等待 G0.2 硬件资格（NOT_RUN）、G0.3 证据保管/独立取得、G0.4 Owner 正式验收，后三者均 PENDING。小型 factory Recovery/安全迁移包另属 R4/发布缺口，不要求 R0 提前实现 |
+| 当前阻塞 | G0.1 PASS；[Closeout](R0_CLOSEOUT.md)已验证 G0.3 两份既有获准原包的公开保管和独立取得。R0 仍等待 G0.2（无台架、NOT_RUN）和 G0.4 Owner 正式验收；未来敏感硬件记录需获准保管位置。小型 factory Recovery/安全迁移包属 R4/发布，不要求 R0 提前实现 |
 
 可以立即继续的是只读审查、核验证据摘要、准备下一工作包及其授权申请。不得把本文件当成重跑 G0.1、修改生产代码、开柜、擦写或发布的许可。
 
@@ -82,7 +82,7 @@ R0自身必要硬件验收不能因计划还有R5而被自动豁免；R5是后�
 
 ### G0.2–G0.4 当前交接
 
-以下工作包均未由本次同步启动；**G0.1 已关闭，G0.2 / G0.3 / G0.4 均 PENDING，R0 BLOCKED，R1 NOT_AUTHORIZED**。
+以下是同一 [ADH-R0-CLOSEOUT-20261207](R0_CLOSEOUT.md) 的独立门禁，不另开工作包。**G0.1 已关闭，G0.3 对两个获准公开原包通过；G0.2 / G0.4 未完成，R0 BLOCKED，R1 NOT_AUTHORIZED**。
 
 #### G0.2 — Hardware Qualification
 
@@ -92,7 +92,7 @@ R0自身必要硬件验收不能因计划还有R5而被自动豁免；R5是后�
 
 #### G0.3 — Evidence Custody & Independent Retrieval
 
-- **当前证据：** [G0.1 `availability`](G0_1_HOST_REGRESSION_EVIDENCE.json#L1211) 记录 Owner 本地 `G0_1_raw_evidence.zip`，5,480,201 bytes，SHA-256 `4069039ef78f9c06d5ab35ad33310b9ded009cf599a7e6338f08a42dc6cb011f`。公开仓库仅提供摘要、哈希及结构化索引，未提供原件远端 URI；历史原包亦不被该 ZIP 替代。
+- **当前证据：** 历史 R0 与 G0.1 保持分别归档。[Closeout](R0_CLOSEOUT.md#3-证据保管架构与资产)提供已获准并通过匿名取回复验的原件和清单。原 [G0.1 `availability`](G0_1_HOST_REGRESSION_EVIDENCE.json#L1211) 保留当时的 Owner 本地状态，不覆盖旧证据。
 - **交付：** 经 Owner 批准存放位置、访问权限、长期保管责任与脱敏边界；将原始日志、构建制品与各自 JSON 路径/大小/哈希关联。记录下一 Agent 获准取得方式、对包及成员的完整性验证、独立下载/访问验收，以及保留与撤销安排。
 - **权限/停止：** 不预设 GitHub Release 或公共远端。不得擅自上传完整 ZIP、生产凭据、NVS、密钥或敏感设备信息；如原件不适合远端共享，应记录受控保管、可执行访问程序及对 R0 验收的影响，交 Owner 裁决；不可假称可独立取得。
 

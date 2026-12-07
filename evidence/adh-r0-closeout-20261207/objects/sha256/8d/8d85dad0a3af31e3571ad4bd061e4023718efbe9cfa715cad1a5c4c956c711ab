@@ -1,0 +1,22 @@
+{
+  "workpackage_id": "ADH-R0-CLOSEOUT-20261207",
+  "record_id": "CUSTODY-PUBLIC-READBACK",
+  "stage": "CUSTODY-AUDIT",
+  "source": {
+    "commit": "28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc",
+    "tree": "33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a"
+  },
+  "observed_utc": "2026-12-07T07:34:50.347059+00:00",
+  "executor": "local engineering agent (clean unelevated WSL receiver)",
+  "qualification_decision": "NONE_BY_TOOL",
+  "limitations": [
+    "GitHub anonymous actual download of the approved exact archives and checkpoint audit, not a separate physical host",
+    "No hardware test or Owner acceptance",
+    "Initial PowerShell receipt normalized the recorded UTC to a local offset; rejected by validator; this record keeps the exact recorder UTC string."
+  ],
+  "attachments": [
+    "public-github-retrieval.json",
+    "public-github-offline.json",
+    "public-github-source-proof.txt"
+  ]
+}

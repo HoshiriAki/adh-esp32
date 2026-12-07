@@ -28,7 +28,7 @@
 | Negative Controls | **PASS**；编译失败和无关 abort 均未被计为检出 |
 | Field Build | **PASS**；ESP-IDF v5.5.6，黄浦现场 profile，exit 0；factory 容量警告保留 |
 | Hardware | **NOT_RUN**；G0.2 PENDING |
-| Evidence Custody | **G0.3 PENDING**；公开结构化证据与哈希可取，原包仅 Owner 本地 |
+| Evidence Custody | G0.1 当时仅 Owner 本地；后续 [Closeout](R0_CLOSEOUT.md#3-证据保管架构与资产) 已通过 GitHub 匿名取回两个获准公开原件；不涵盖未来敏感硬件证据 |
 | Owner Acceptance | **PENDING**；G0.4 尚未正式验收 |
 | R0 Overall | **BLOCKED**；R1 不获授权 |
 
@@ -74,7 +74,7 @@
 - 源码：Git精确提交及其正常source archive，不能把本地缓存/构建目录/生产NVS/日志包塞入源码树。
 - 现场发布归档：现存[huangpu制品](../release/huangpu-20261205/README.md)保持原样，不把新构建覆盖其原BIN。
 - SDK：[server SDK](../../../../sdk/server/README.md)已有源码；本包未新生成/发布SDK，也未新增SDK资格，不声称不存在。其HTTP-v1消费者是R3切换盘点对象。
-- 新构建应用/ELF与原始证据包：独立外部Owner保管，摘要与hash在索引；不是Release/可直接刷机bundle。**远端原包下载位置尚缺**，不得伪造已发布链接。
+- 新构建应用/ELF与原始证据包：历史索引保留当时状态；[Closeout](R0_CLOSEOUT.md#3-证据保管架构与资产)记录后来获准发布的原包、固定 Git 地址和独立校验。不是 Release，也不是可直接刷机 bundle。
 
 ## 4. 权限、责任与停止条件
 
@@ -111,7 +111,8 @@ MUTATION_DETECTION=5/5
 FIELD_PROFILE_BUILD=PASS
 ARTIFACT_INTEGRITY=PASS_FOR_ARCHIVE_AND_LOCAL_BUILD_DIGESTS
 G0_2_HARDWARE_QUALIFICATION=PENDING
-G0_3_EVIDENCE_CUSTODY=PENDING
+G0_3_EVIDENCE_CUSTODY=PASS_FOR_APPROVED_PUBLIC_ORIGINALS
+INDEPENDENT_RETRIEVAL=PASS_FOR_APPROVED_PUBLIC_ORIGINALS
 G0_4_OWNER_ACCEPTANCE=PENDING
 HARDWARE_QUALIFICATION=NOT_RUN
 OWNER_ACCEPTANCE=PENDING
@@ -119,10 +120,10 @@ R0_DELIVERY_STATUS=BLOCKED
 R1_STATUS=NOT_AUTHORIZED
 ```
 
-**仍未关闭的 R0 项**（分包范围、产出和单独授权见[当前交接](R0_MIGRATION_HANDOFF.md#g02g04-当前交接)）：
+**当前收敛**统一见 [ADH-R0-CLOSEOUT-20261207](R0_CLOSEOUT.md)，以下是独立门禁，不是另开的工作包：
 
-1. **G0.2 硬件资格：** 按 [HW-01 至 HW-17](R0_VERIFICATION.md#5-真实硬件验收矩阵)取得指定柜机、镜像与环境的实测结论；未授权不接设备。
-2. **G0.3 证据保管与独立取得：** 确定获准存放位置、读取权限、长期责任和下载后验证；公开仓库提供索引与哈希，不等于原件公开可取。
-3. **G0.4 Owner 正式验收：** 基于 G0.1 PASS、G0.2 真实硬件结论及 G0.3 保管/可取得性结论，由 Owner 正式接受或退回。Agent 不代签；只有正式接受后才讨论 R1，仍需另行授权。
+1. **G0.2 硬件资格未运行：** 无已授权台架；按 [HW-01 至 HW-17](R0_VERIFICATION.md#5-真实硬件验收矩阵)取得指定柜机、镜像与环境的实测结论，未授权不接设备。
+2. **G0.3 两份获准原包保管/独立取得通过：** 已从固定 GitHub commit 下载并重验。未来敏感实机证据未纳入公开授权，须在采集前确认其受控保管位置。
+3. **G0.4 Owner 正式验收未完成：** 基于软件、硬件和证据审查，由 Owner 正式接受或退回。Agent 不代签；只有正式接受后才讨论 R1，仍需另行授权。
 
 本次归档同步没有增加运行时证据，不是现场完整资格或发布批准。Factory Recovery 容量/缺件是 R4/发布缺口，禁止据此声称已可安全迁移或发布，也**不要求在 R0 提前实现 R4**；风险须如实记录、交接，由 Owner 按 R0 范围裁决，不能形成 R0→R4→R0 的循环前置。

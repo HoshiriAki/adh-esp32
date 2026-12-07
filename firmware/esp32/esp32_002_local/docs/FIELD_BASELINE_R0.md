@@ -291,11 +291,11 @@ PR #23 的现场归档和一次单格 365 ms 记录可作为历史现场证据�
 | 最新 Host：G0.1 `28c0726` | **PASS** | 2026-12-07 全量 25/25、0 FAIL；原五项独立复现并专项复验，Mutation 5/5、负控 PASS；见 [G0.1 执行索引](G0_1_HOST_REGRESSION_EVIDENCE.json#L342) |
 | 最新 Build：G0.1 `28c0726` 黄浦现场 IDF | **PASS** | ESP-IDF v5.5.6、原 defaults 顺序、外部构建 exit 0；[现场构建证据](G0_1_HOST_REGRESSION_EVIDENCE.json#L827)保留 factory 告警，不是硬件资格 |
 | 历史现场 BIN/hash 与前后完整性 | **PASS** | 历史 SHA 匹配；358 个受控文件源副本前后一致；新构建不是 bit-for-bit 声明 |
-| 完整工程资料 | **DOCUMENTED / OWNER_ACCEPTANCE_PENDING** | [工程包](R0_WORKPACKAGE.md)汇总架构、契约、实现、配置和证据；G0.3 原始证据仍仅 Owner 本地 |
+| 完整工程资料 | **DOCUMENTED / OWNER_ACCEPTANCE_PENDING** | [工程包](R0_WORKPACKAGE.md)汇总架构、契约、实现、配置和证据；[Closeout](R0_CLOSEOUT.md)已独立复核两份获准公开原包，未来敏感硬件证据未在其范围 |
 | W5500 + ML307R 最新整机长稳 | **NOT_RUN** | 历史单项工作能力不替代本轮联合资格 |
 | 40 格全量物理映射/动作 | **NOT_RUN** | 现有记录不足以证明全部 40 格均已实测 |
 | OTA 断电/Recovery 实机资格 | **NOT_RUN** | 不能以 A/B 设计或 Host 测试代替 |
-| R0 完整业务回归资格 | **BLOCKED** | G0.1 已关闭；G0.2 硬件资格、G0.3 证据保管与取得、G0.4 Owner 正式验收均 PENDING。[交接](R0_MIGRATION_HANDOFF.md#g02g04-当前交接)列出边界；Recovery 缺件属 R4/发布，不要求在 R0 提前实现，R1 未获授权 |
+| R0 完整业务回归资格 | **BLOCKED** | G0.1 已关闭、G0.3 两份获准公开原包已复核；G0.2 真实硬件与 G0.4 Owner 正式验收未完成。见 [Closeout](R0_CLOSEOUT.md)；Recovery 缺件属 R4/发布，不要求在 R0 提前实现，R1 未获授权 |
 
 PR #23 当前没有可核实的 GitHub Actions workflow run 记录。本轮未触发 Actions，也未连接硬件、烧录、操作 COM/eFuse、部署或执行真实开柜动作。
 

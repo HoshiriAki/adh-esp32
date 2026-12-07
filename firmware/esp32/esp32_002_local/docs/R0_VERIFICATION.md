@@ -28,10 +28,10 @@
 | [`targeted_retest`](G0_1_HOST_REGRESSION_EVIDENCE.json#L218) | 五项原失败均有独立专项复验，全部 PASS |
 | [`mutation`](G0_1_HOST_REGRESSION_EVIDENCE.json#L751) / [`mutation.negative_controls`](G0_1_HOST_REGRESSION_EVIDENCE.json#L802) | 两个未变异基线通过；对应断言检出 5/5；编译失败与无关 abort 两类负控 PASS |
 | [`field_build`](G0_1_HOST_REGRESSION_EVIDENCE.json#L827) | ESP-IDF v5.5.6 黄浦现场 profile PASS；保留 factory 超限警告，构建不授予刷写许可 |
-| [`availability`](G0_1_HOST_REGRESSION_EVIDENCE.json#L1211) | GitHub 可读结构化索引与哈希；原始日志/新制品仅 Owner 本地，`remote_uri: null` |
+| [`availability`](G0_1_HOST_REGRESSION_EVIDENCE.json#L1211) | G0.1 执行时仅 Owner 本地，`remote_uri: null` 原样保留；后续固定提交下载和校验见 [Closeout 独立取得](R0_CLOSEOUT.md#4-独立取得与证据审查) |
 | [`status`](G0_1_HOST_REGRESSION_EVIDENCE.json#L1221) | G0.1 Host PASS；Hardware NOT_RUN；Owner PENDING；R0 BLOCKED |
 
-G0.2 硬件资格、G0.3 证据保管/独立取得与 G0.4 Owner 正式验收均 `PENDING`，见[交接边界](R0_MIGRATION_HANDOFF.md#g02g04-当前交接)。R1 未获授权。
+G0.2 硬件资格、G0.4 Owner 正式验收仍 `PENDING`；G0.3 通过范围只包含 [Closeout 已实际取得的两份获准原包](R0_CLOSEOUT.md#4-独立取得与证据审查)。未来实机证据另需获准保管位置。R1 未获授权。
 
 ## Historical Execution — 2026-12-06
 
@@ -153,6 +153,6 @@ HW-02的软件BUILD_PASS单独成立，不把整机矩阵改为HARDWARE_PASS。�
 
 ## 6. 证据保管、失效与验收
 
-历史 R0 与 G0.1 各自的完整日志、ZIP 和构建产物仍**仅 Owner 本地**；GitHub 持久化的是两份独立索引及对应来源、方法、结果、摘要和哈希。G0.3 需要确定获准保管与独立取得方式，不能把可读索引、已核对哈希或可重跑说成原始证据已远端可取；本次未上传原件。
+原索引中的本地保管标记属于其记录时点。后续 [Closeout 保管与独立取得](R0_CLOSEOUT.md#4-独立取得与证据审查)在 Owner 对确切范围的公开许可下保管并实际从 GitHub 匿名取得两份原包，验证大小、哈希和成员关联；不是只回读索引。未来敏感实机证据不适用此公开许可。
 
 摘要/哈希不是真实性签名或 Owner 签收。源码、测试、依赖、工具链或 profile 变化须按受影响范围重新资格验证，新 SHA 不能继承旧 PASS；本轮文档提交仅引用既有证据，Host/Mutation/Build 均 `NOT_RUN`。R0 仍 `BLOCKED`；G0.2–G0.4 的责任及权限见[交接](R0_MIGRATION_HANDOFF.md#g02g04-当前交接)，R1 未获授权。
