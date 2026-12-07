@@ -22,7 +22,7 @@ int r1_transport_write(r1_transport_t *s,const void *p,size_t n,int64_t deadline
 { return ml307_tls_stream_write(s->tls,p,n,deadline); }
 void r1_transport_close(r1_transport_t *s) { if(s) ml307_tls_close(s->tls); }
 
-static void send(r1_link_t *link,const char *type,const char *corr,cJSON *payload,char id[33])
+static void send_message(r1_link_t *link,const char *type,const char *corr,cJSON *payload,char id[33])
 {
     assert(payload && r1_link_send(link,type,corr,payload,id)==ESP_OK);
     cJSON_Delete(payload);
@@ -44,7 +44,7 @@ int main(int argc,char **argv)
     assert(cJSON_AddStringToObject(p,"eventId",event_id) && cJSON_AddStringToObject(p,"sequence","1") &&
            cJSON_AddNumberToObject(p,"type",7) && cJSON_AddStringToObject(p,"uptimeMs","20") &&
            cJSON_AddStringToObject(p,"payloadHex","7b7d"));
-    send(link,"EVENT","",p,event_message);
+    send_message(link,"EVENT","",p,event_message);
     bool delivered=false, event_acked=false, result_acked=false;
     const int64_t deadline=esp_timer_get_time()+10000000;
     while (esp_timer_get_time()<deadline && !(event_acked && result_acked)) {
@@ -57,11 +57,11 @@ int main(int argc,char **argv)
             assert(!delivered && r1_wire_command(&message,credentials.site,r1_link_utc_ms(),&cmd));
             assert(!strcmp(cmd.id,command_id) && cmd.row==10 && cmd.column==4);
             p=cJSON_CreateObject(); assert(p && cJSON_AddStringToObject(p,"commandId",cmd.id));
-            send(link,"COMMAND_RECEIVED",message.id,p,NULL);
+            send_message(link,"COMMAND_RECEIVED",message.id,p,NULL);
             delivered=true;
             p=cJSON_CreateObject(); assert(p && cJSON_AddStringToObject(p,"commandId",cmd.id) &&
                 cJSON_AddStringToObject(p,"outcome","not_sent") && cJSON_AddFalseToObject(p,"mechanicalConfirmed"));
-            send(link,"COMMAND_RESULT","",p,result_message);
+            send_message(link,"COMMAND_RESULT","",p,result_message);
         } else if (!strcmp(message.type,"RESULT_ACK")) {
             assert(delivered && !result_acked && !strcmp(message.correlation,result_message));
             assert(!strcmp(r1_wire_string(message.payload,"commandId"),command_id));
