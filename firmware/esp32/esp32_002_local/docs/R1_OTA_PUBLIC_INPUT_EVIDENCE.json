@@ -1,0 +1,137 @@
+{
+  "schema": "adh.r1.evidence-supplement.v1",
+  "repository": "HoshiriAki/adh-esp32",
+  "branch": "esp32-integrated-development",
+  "workpackage_id": "ADH-R1-20261207",
+  "delivery_base": "80847c03059e8b5579c7184914faa8daa215e3f4c27d410c302b0f7f5f7fba50",
+  "execution_subject": {
+    "commit": "300dccba057700b1f34dc83d682135c5bc3430f36ea5c183a9a89ae82e0a427b",
+    "tree": "c55d0137b3486f65ab56f8073fef0f7a79d455e0600b24c4506f6c102420ef3d"
+  },
+  "change_scope": "external public-input utility and host fixtures only; no application, SDK or profile change",
+  "runs": [
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "ota-public-input-16a658b46a9745a8a5d3ee921c1fb744",
+      "test_id": "ota-public-input",
+      "executor": "local engineering workbench",
+      "profile": "host-public-input-fixtures",
+      "started_utc": "2026-12-07T16:39:28.287447+00:00",
+      "expected_exit": 0,
+      "verifier": "process",
+      "exit_code": 0,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "300dccba057700b1f34dc83d682135c5bc3430f36ea5c183a9a89ae82e0a427b",
+      "tree": "c55d0137b3486f65ab56f8073fef0f7a79d455e0600b24c4506f6c102420ef3d",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "6e839beeee710f79f7daa4efe174558e654b7f28ca6202db6ab47861601ff64a"
+      },
+      "configuration_inputs": [],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 910,
+          "sha256": "35c7a7ba1c159393b4a958adf83f25e65fb2e91d9c306b96370420fe8d2fb164"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:39:31.181267+00:00",
+      "argv_template": [
+        "python",
+        "tests/test_r1_ota_public_input.py"
+      ],
+      "record_file": {
+        "path": "r1-exact-public-policy-ROxeh5rj/ota-public-input-16a658b46a9745a8a5d3ee921c1fb744/run.json",
+        "size_bytes": 1355,
+        "sha256": "ccd5ef195e29a4e88a71aa3cdf4e8f74762851bc1c33b58700a53628c873473d"
+      }
+    },
+    {
+      "schema": "adh.r1.run.v1",
+      "workpackage_id": "ADH-R1-20261207",
+      "run_id": "release-missing-policy-7ec1810ee58c447a9e92b1309b2cac30",
+      "test_id": "release-missing-policy",
+      "executor": "local engineering workbench",
+      "profile": "yn038-official-negative",
+      "started_utc": "2026-12-07T16:39:31.271587+00:00",
+      "expected_exit": 2,
+      "verifier": "expected-failure",
+      "exit_code": 2,
+      "result": "PASS",
+      "limits": [
+        "no hardware qualification"
+      ],
+      "commit": "300dccba057700b1f34dc83d682135c5bc3430f36ea5c183a9a89ae82e0a427b",
+      "tree": "c55d0137b3486f65ab56f8073fef0f7a79d455e0600b24c4506f6c102420ef3d",
+      "environment": {
+        "path": "environment.txt",
+        "size_bytes": 1260,
+        "sha256": "6e839beeee710f79f7daa4efe174558e654b7f28ca6202db6ab47861601ff64a"
+      },
+      "configuration_inputs": [
+        {
+          "name": "sdkconfig.defaults",
+          "bytes": 615,
+          "sha256": "8dd74db4dc91b3424dc7503e2a82c315f16902284408bd06d0769e974c03f2e3"
+        },
+        {
+          "name": "sdkconfig.r1.yn038.defaults",
+          "bytes": 1014,
+          "sha256": "8c9bfda7b71f52373aca2e1bc492e9538c55e1846d7c5ceb275b67a966e7234d"
+        }
+      ],
+      "artifacts": [],
+      "logs": [
+        {
+          "path": "stdout.log",
+          "size_bytes": 6046,
+          "sha256": "36608bb0a76d6835b999984d9b2c4052078f6adf49a95a04e8c03390f8086d18"
+        },
+        {
+          "path": "stderr.log",
+          "size_bytes": 570,
+          "sha256": "c8d05829b3c145b8419ac1d9bd95eb6bfdae7c82b4da502fa43cfc3f063ce108"
+        }
+      ],
+      "finished_utc": "2026-12-07T16:40:12.407572+00:00",
+      "argv_template": [
+        "python",
+        "$IDF_PATH/tools/idf.py",
+        "-B",
+        "$EVIDENCE/r1-exact-public-policy-ROxeh5rj/release-missing-policy-7ec1810ee58c447a9e92b1309b2cac30/build",
+        "-D",
+        "SDKCONFIG=$EVIDENCE/r1-exact-public-policy-ROxeh5rj/release-missing-policy-7ec1810ee58c447a9e92b1309b2cac30/sdkconfig",
+        "-D",
+        "SDKCONFIG_DEFAULTS=$APP/sdkconfig.defaults;$APP/sdkconfig.r1.yn038.defaults",
+        "build"
+      ],
+      "record_file": {
+        "path": "r1-exact-public-policy-ROxeh5rj/release-missing-policy-7ec1810ee58c447a9e92b1309b2cac30/run.json",
+        "size_bytes": 2360,
+        "sha256": "32669267ee66644bfa4a37b1694d23ddd1d38913a7e720e399075571aa4fbdfc"
+      }
+    }
+  ],
+  "public_input_fixture_cases": 7,
+  "raw_owner_zip": {
+    "path": "ADH-R1-ota-public-input-evidence.zip",
+    "size_bytes": 9360,
+    "sha256": "b5115c883fa5a822037d18108a2f0e1232931503a4f9c54e03df55bed9a2f1a6"
+  },
+  "approved_release_inputs_provided": false,
+  "official_candidate": "BLOCKED_APPROVED_RELEASE_POLICY_NOT_PROVIDED",
+  "field_qualification": "DEFERRED_NOT_RUN",
+  "synthetic_fixture_keys": "ephemeral, not archived or used for release",
+  "assembled_utc": "2026-12-07T16:40:41.277882+00:00"
+}

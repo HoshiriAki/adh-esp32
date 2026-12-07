@@ -53,6 +53,23 @@ R1_FIELD_QUALIFICATION=DEFERRED_NOT_RUN
 R1_DELIVERY=ENGINEERING_IMPLEMENTATION_NOT_RELEASED
 ```
 
-To produce the official candidate, the release owner must provide an **approved external public-input header** through `ADH_OTA_RELEASE_HEADER` with `OTA_RELEASE_TARGET`, `OTA_RELEASE_MODEL`, `OTA_RELEASE_COUNTER` and `OTA_RELEASE_PUBLIC_KEY_PEM`. The signing private key is neither required for the build nor accepted in this repository. Compile `sdkconfig.defaults` plus [sdkconfig.r1.yn038.defaults](../sdkconfig.r1.yn038.defaults) with native rollback; never apply the unqualified test override in official builds. Repeat evidence and static checks against its exact config and image. Confirm the production service adapter and its durable storage/credential policy before deployment; test execution here did not access the production endpoint.
+To produce the official candidate, the release owner must provide an **approved external public-input header** through `ADH_OTA_RELEASE_HEADER` with `OTA_RELEASE_TARGET`, `OTA_RELEASE_MODEL`, `OTA_RELEASE_COUNTER` and `OTA_RELEASE_PUBLIC_KEY_PEM`. The signing private key is neither required for the build nor accepted in this repository. Confirm the production service adapter and its durable storage/credential policy before deployment; test execution here did not access the production endpoint.
+
+A [public-input helper](../tools/prepare_r1_ota_policy.py) is available if the owner supplies the RSA SPKI public PEM plus the SHA-256 fingerprint of its DER via an independently approved channel. It checks the RSA parameters and firmware signature-size limits, matches the fingerprint, checks the exact supplied target/model and counter bounds, and generates a data-only C header with a separate SHA-256 audit. It does not approve keys or choose values. A previous counter of zero is valid only when the owner has confirmed this is the first release.
+
+From the application directory, set the six owner input variables to the **approved** values, and use new paths outside the checkout:
+
+```sh
+python tools/prepare_r1_ota_policy.py \
+  --public-key "$OWNER_RSA_PUBLIC_PEM" \
+  --approved-spki-sha256 "$OWNER_APPROVED_SPKI_SHA256" \
+  --target "$OWNER_RELEASE_TARGET" --model "$OWNER_RELEASE_MODEL" \
+  --previous-counter "$OWNER_PREVIOUS_COUNTER" --counter "$OWNER_RELEASE_COUNTER" \
+  --output-directory "$EXTERNAL_POLICY_DIR"
+```
+
+Only after checking `policy-preflight.json` and the header hash, supply its absolute path as `-D ADH_OTA_RELEASE_HEADER=/absolute/path/adh_r1_ota_policy.h`. Compile `sdkconfig.defaults` plus [sdkconfig.r1.yn038.defaults](../sdkconfig.r1.yn038.defaults) with native rollback and a fresh external SDKCONFIG. Never apply the unqualified test override in official builds. Bind the supplied header, exact config and image to a new `record_r1.py` run; repeat the static findings and image checks. This is **not** a flash command.
+
+[Public-input helper evidence](R1_OTA_PUBLIC_INPUT_EVIDENCE.json) records seven host cases plus the independently rerun formal missing-header rejection (exit `2`) at exact tool-only commit `300dccba057700b1f34dc83d682135c5bc3430f36ea5c183a9a89ae82e0a427b`, Tree `c55d0137b3486f65ab56f8073fef0f7a79d455e0600b24c4506f6c102420ef3d`. The host cases include real fixture RSA validation, compiling C literals, private/mixed input rejection, different algorithms, malformed input and counter rollback rejection. Synthetic inputs did not enter the repository or build any image. No authorized release inputs were available; the runtime and tested image remain bound to the existing receipt-recovery source, not to this tool-only follow-up.
 
 [Field handoff and HW-01–HW-17](R1_FIELD_HANDOFF.md) preserve the full field matrix and OTA/Factory recovery stops. No hardware, real cabinet, production network/business, NVS, eFuse, merge, deploy or release occurred. No production or field qualification is granted by this report.
