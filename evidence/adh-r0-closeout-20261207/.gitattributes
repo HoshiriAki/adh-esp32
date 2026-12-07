@@ -1,0 +1,2 @@
+# Content-addressed objects are exact evidence bytes, including text logs.
+objects/sha256/** binary

@@ -1,0 +1,14 @@
+{
+  "archives_verified": 2,
+  "duplicate_content_groups": 18,
+  "finished_utc": "2026-12-07T07:25:47.894276+00:00",
+  "hardware_record_objects_verified": 0,
+  "integrity": "PASS",
+  "manifest_sha256": "58999b3a6f49dd3d6397b023df0799d88b4e46dfb33484e21e4c8bd8b43e0a05",
+  "members_verified": 142,
+  "mode": "verify",
+  "qualification_decision": "NONE_BY_TOOL",
+  "schema": "adh.r0.custody.audit.v1",
+  "started_utc": "2026-12-07T07:25:47.720733+00:00",
+  "workpackage_id": "ADH-R0-CLOSEOUT-20261207"
+}

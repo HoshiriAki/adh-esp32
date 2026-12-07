@@ -1,0 +1,60 @@
+{
+  "schema": "adh.r0.hardware-plan.v1",
+  "workpackage_id": "ADH-R0-CLOSEOUT-20261207",
+  "plan_only": true,
+  "field_baseline": "HoshiriAki/adh-esp32#23",
+  "candidate_software_subject": {
+    "commit": "28c072618eff1115c13f1451ee573b54bebdea2a39a7c6cce01dfff680cca4bc",
+    "tree": "33d8d2840f7bbad97bed95219db7cf8ce0b4fd7d6b11af395abce2687c590c6a",
+    "profile": "huangpu-20261205",
+    "built_image_sha256": "cd7544f38e25f7dce1282e0ec9959316cd0a48f429288a6cccfa7e241de69eaa",
+    "device_observed_running_this_image": "UNKNOWN"
+  },
+  "readiness": {
+    "bench_authorization_ref": null,
+    "isolated_bench_and_target_identity": "NOT_CONFIRMED",
+    "physical_fault_injection": "NOT_AUTHORIZED",
+    "approved_recovery_and_active_slot": "NOT_CONFIRMED",
+    "factory_default_flashing": "FORBIDDEN",
+    "hardware_qualification": "NOT_RUN"
+  },
+  "cases": [
+    {"id":"HW-01","expected":"Read-only target label/version/installed layout/active slot and running image identity agree with the selected authorized qualification subject; report any archive difference.","evidence":"Board/fixture label, firmware/slot readback, source and binary hash, timestamp.","result":"NOT_RUN"},
+    {"id":"HW-02","expected":"Exact toolchain and build artifact hash trace to sanctioned test image; independently bind the resulting image to the real board and boot slot.","evidence":"G0.1 field build receipt (software only), independent board/slot/image observation.","result":"NOT_RUN"},
+    {"id":"HW-03","expected":"HX118 cold boot and approved unplug/replug exhibit expected USB/VCP/RX and generation transitions, stale state never authorizes actuation.","evidence":"USB and runtime logs, connector/fixture and observed before/after generation.","result":"NOT_RUN"},
+    {"id":"HW-04","expected":"E100 FW/model/capability checked; invalid identity/response rejected on approved non-production fixture.","evidence":"Controller identity/response trace, accept/reject decision and observed side effects.","result":"NOT_RUN"},
+    {"id":"HW-05","expected":"All row 1..10 × column 1..4 map one-to-one to physical labels; mechanical result is separately observed, no aliases.","evidence":"40 independent entries with row, column, command, controller ACK, board state, mechanical feedback and attached original evidence.","result":"NOT_RUN"},
+    {"id":"HW-06","expected":"One approved single-cell request; record command, controller ACK, board state and mechanical outcome separately; no unintended movement.","evidence":"Correlated operation ID, trace and observed actual cell/lock result.","result":"NOT_RUN"},
+    {"id":"HW-07","expected":"Approved harness simulates missing/corrupt ACK after possible submission; persist UNKNOWN, no automatic FC10 retransmit, reconcile manually if outcome uncertain.","evidence":"Controlled harness event, TX count, ledger and mechanical outcome/unknown.","result":"NOT_RUN"},
+    {"id":"HW-08","expected":"Authorized fault windows before/after FC10; reboot reconciles or reports state without replaying physical action.","evidence":"Power/fixture time correlation, ledger and report, physical and wire counts before/after.","result":"NOT_RUN"},
+    {"id":"HW-09","expected":"W5500 establishes PHY/link, DHCP, DNS, TLS and application server authentication over Ethernet on the approved isolated endpoint.","evidence":"Interface, carrier, address, DNS/TLS and authenticated server observation.","result":"NOT_RUN"},
+    {"id":"HW-10","expected":"Eth link/address loss transitions to real Cellular carrier, renews qualification and rejects stale authorization; no unsafe physical replay.","evidence":"Fault chronology, transport/session generations and authenticated Cellular responses.","result":"NOT_RUN"},
+    {"id":"HW-11","expected":"Restored Ethernet makes authenticated promotion in correct order; interrupted operation reconciles without replay.","evidence":"Observed healthy Cellular, restored native link/TLS/application authentication, promotion and durable outcomes.","result":"NOT_RUN"},
+    {"id":"HW-12","expected":"ML307R registration, attached context/PDP/IP and actual authenticated traffic are observed; SIM registration alone cannot pass.","evidence":"Redacted SIM status, radio signal, PDP/IP/DNS/TLS/application response and carrier.","result":"NOT_RUN"},
+    {"id":"HW-13","expected":"Positive/negative clock offset and time validity exercised in isolated fixture; invalid TLS dates never bypass verification.","evidence":"Time source, clock observations, certificate validity window and application trust decisions.","result":"NOT_RUN"},
+    {"id":"HW-14","expected":"R0 legacy-mode long run over agreed duration; observe constrained stack/heap/resources, reconnects, auth, faults and persisted events.","evidence":"Agreed envelope, UTC start/end and resource trajectories, failure/recovery history; no WSS claim.","result":"NOT_RUN"},
+    {"id":"HW-15","expected":"Approved provisioning interruption and recovery preserve control boundaries and expected AP/STA behavior; no disclosure of credentials.","evidence":"Config revision, transitions, lease/rollback observations; sensitive inputs omitted.","result":"NOT_RUN"},
+    {"id":"HW-16","expected":"Only after approved installed layout, active/inactive slots, signed image and real recovery path are proved, observe integrity, interruption/resume, boot validation and rollback.","evidence":"Device/slot/layout/signed image/approved recovery evidence and reboot trajectory. No default factory flashing.","result":"NOT_RUN"},
+    {"id":"HW-17","expected":"Agreed multi-cycle 40-cell workload, concurrent messages and transport interruptions preserve operation uniqueness, physical results and receipts across recovery.","evidence":"Workload, repeats, cell-by-cell trace, persisted event/receipt reconciliation and resource log.","result":"NOT_RUN"}
+  ],
+  "observation_template_not_ingestible_until_populated": {
+    "workpackage_id":"ADH-R0-CLOSEOUT-20261207",
+    "record_id":null,
+    "test_id":null,
+    "device":{"approved_bench_alias":null,"restricted_identity_reference":null},
+    "firmware":{"commit":null,"tree":null,"image_sha256":null},
+    "hardware":{"board_revision":null,"module_variants":null,"line_harness_ref":null,"installed_partition_ref":null,"active_slot":null},
+    "environment":{"toolchain":null,"power":null,"network_fixture":null,"isolated_server_ref":null},
+    "authorization_ref":null,
+    "applicability_approval_ref":null,
+    "preconditions":[],"procedure":[],"expected":null,"actual":null,"limitations":[],
+    "observed_utc":null,"executor":null,"result":"NOT_RUN","attachments":[],
+    "electrical_measurements":[],"network_observations":[],"physical_observations":[],"cells":[]
+  },
+  "nested_observation_fields": {
+    "electrical_measurements":["measurement_point","instrument_model","mode","range","powered_state","probe_connection","value_and_unit","repeat_values","evidence_ref"],
+    "network_observations":["interface","bearer","address","dns","tls","connection_state","server_response","failure_or_recovery","evidence_ref"],
+    "physical_observations":["command","controller_ack","board_state","mechanical_feedback","evidence_ref"],
+    "cells":["row","column","command","controller_ack","board_state","mechanical_feedback","attachment","result"]
+  }
+}

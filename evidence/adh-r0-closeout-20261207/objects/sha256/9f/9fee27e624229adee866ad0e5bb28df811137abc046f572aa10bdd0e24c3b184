@@ -1,0 +1,84 @@
+{
+  "workpackage_id": "ADH-R0-CLOSEOUT-20261207",
+  "same_host_clean_process_https_rehearsal": "PASS",
+  "isolation": "fresh WSL ext4 receiver, minimal environment, separate source copy and caller-selected protocol; NOT an independent second host/storage account",
+  "original_archive_objects": 2,
+  "archive_members": 142,
+  "hardened_negatives_rejected": 6,
+  "manifest_sha256": "58999b3a6f49dd3d6397b023df0799d88b4e46dfb33484e21e4c8bd8b43e0a05",
+  "durable_approved_remote_originals": "NOT_RUN",
+  "hardware": "NOT_RUN",
+  "owner_acceptance": "PENDING",
+  "results": {
+    "allowed": {
+      "archives_verified": 2,
+      "downloaded_objects": 2,
+      "duplicate_content_groups": 18,
+      "finished_utc": "2026-12-07T07:25:47.581966+00:00",
+      "hardware_record_objects_verified": 0,
+      "integrity": "PASS",
+      "manifest_sha256": "58999b3a6f49dd3d6397b023df0799d88b4e46dfb33484e21e4c8bd8b43e0a05",
+      "members_verified": 142,
+      "mode": "retrieve",
+      "qualification_decision": "NONE_BY_TOOL",
+      "schema": "adh.r0.custody.audit.v1",
+      "started_utc": "2026-12-07T07:25:47.084723+00:00",
+      "transport": "https",
+      "workpackage_id": "ADH-R0-CLOSEOUT-20261207"
+    },
+    "no-token": {
+      "failure": "object retrieval failed (403): manifests/sha256/58999b3a6f49dd3d6397b023df0799d88b4e46dfb33484e21e4c8bd8b43e0a05.json",
+      "finished_utc": "2026-12-07T07:25:48.050161+00:00",
+      "integrity": "FAIL",
+      "mode": "retrieve",
+      "schema": "adh.r0.custody.audit.v1",
+      "started_utc": "2026-12-07T07:25:48.043693+00:00",
+      "workpackage_id": "ADH-R0-CLOSEOUT-20261207"
+    },
+    "untrusted-ca": {
+      "failure": "object retrieval failed (transport/TLS): manifests/sha256/58999b3a6f49dd3d6397b023df0799d88b4e46dfb33484e21e4c8bd8b43e0a05.json",
+      "finished_utc": "2026-12-07T07:25:48.191654+00:00",
+      "integrity": "FAIL",
+      "mode": "retrieve",
+      "schema": "adh.r0.custody.audit.v1",
+      "started_utc": "2026-12-07T07:25:48.173637+00:00",
+      "workpackage_id": "ADH-R0-CLOSEOUT-20261207"
+    },
+    "missing-object": {
+      "failure": "object retrieval failed (404): objects/sha256/a5/a5d9bfca3fffcccf8204e700c630283ab9d2369cee1fe3bf3f61560e5054f934",
+      "finished_utc": "2026-12-07T07:25:48.338811+00:00",
+      "integrity": "FAIL",
+      "mode": "retrieve",
+      "schema": "adh.r0.custody.audit.v1",
+      "started_utc": "2026-12-07T07:25:48.317240+00:00",
+      "workpackage_id": "ADH-R0-CLOSEOUT-20261207"
+    },
+    "tampered-object": {
+      "failure": "byte size/SHA-256 mismatch: objects/sha256/a5/a5d9bfca3fffcccf8204e700c630283ab9d2369cee1fe3bf3f61560e5054f934",
+      "finished_utc": "2026-12-07T07:25:48.569785+00:00",
+      "integrity": "FAIL",
+      "mode": "retrieve",
+      "schema": "adh.r0.custody.audit.v1",
+      "started_utc": "2026-12-07T07:25:48.480753+00:00",
+      "workpackage_id": "ADH-R0-CLOSEOUT-20261207"
+    },
+    "redirect": {
+      "failure": "redirect refused; configure the approved final origin",
+      "finished_utc": "2026-12-07T07:25:48.703142+00:00",
+      "integrity": "FAIL",
+      "mode": "retrieve",
+      "schema": "adh.r0.custody.audit.v1",
+      "started_utc": "2026-12-07T07:25:48.695965+00:00",
+      "workpackage_id": "ADH-R0-CLOSEOUT-20261207"
+    },
+    "wrong-source": {
+      "failure": "archive/member provenance differs from frozen originals",
+      "finished_utc": "2026-12-07T07:25:49.105762+00:00",
+      "integrity": "FAIL",
+      "mode": "retrieve",
+      "schema": "adh.r0.custody.audit.v1",
+      "started_utc": "2026-12-07T07:25:48.829806+00:00",
+      "workpackage_id": "ADH-R0-CLOSEOUT-20261207"
+    }
+  }
+}

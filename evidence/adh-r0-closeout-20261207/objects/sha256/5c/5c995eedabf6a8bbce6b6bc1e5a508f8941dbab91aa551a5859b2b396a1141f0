@@ -1,0 +1,57 @@
+{
+  "workpackage_id": "ADH-R0-CLOSEOUT-20261207",
+  "checked_utc": "2026-12-07T07:32:37.799641+00:00",
+  "scope": "exact two previously indexed originals: no hardware raw evidence",
+  "manual_scope_review": [
+    "both package histories are host/build only, no actual hardware collection",
+    "no NVS/key files observed; known matches are previously public Git author metadata and binary byte shapes"
+  ],
+  "archives": [
+    {
+      "archive": "R0-evidence.zip",
+      "size_bytes": 5537342,
+      "sha256": "a5d9bfca3fffcccf8204e700c630283ab9d2369cee1fe3bf3f61560e5054f934",
+      "credential_shape_hits": {
+        "private_key_material": 0,
+        "well_known_provider_token": 0,
+        "jwt": 0,
+        "bearer_value": 0,
+        "signed_url": 0,
+        "credential_url": 0,
+        "private_initializer": 0,
+        "device_identifier_pattern": 0,
+        "secret_assignment": 0
+      },
+      "credential_filename_hits": 0,
+      "text_public_author_hits": 2,
+      "binary_email_shape_hits": 12,
+      "members": 60
+    },
+    {
+      "archive": "G0_1_raw_evidence.zip",
+      "size_bytes": 5480201,
+      "sha256": "4069039ef78f9c06d5ab35ad33310b9ded009cf599a7e6338f08a42dc6cb011f",
+      "credential_shape_hits": {
+        "private_key_material": 0,
+        "well_known_provider_token": 0,
+        "jwt": 0,
+        "bearer_value": 0,
+        "signed_url": 0,
+        "credential_url": 0,
+        "private_initializer": 0,
+        "device_identifier_pattern": 0,
+        "secret_assignment": 0
+      },
+      "credential_filename_hits": 0,
+      "text_public_author_hits": 0,
+      "binary_email_shape_hits": 12,
+      "members": 82
+    }
+  ],
+  "decision": "eligible for expressly approved public scope",
+  "limitations": [
+    "pattern scan cannot prove absence of all secrets",
+    "public scope does not apply to future system, NVS, credentials, identifers or customer evidence",
+    "original logs can reveal nonsecret path/toolchain metadata"
+  ]
+}
