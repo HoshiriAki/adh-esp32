@@ -8,7 +8,10 @@
 #include "esp_err.h"
 /* Diagnostic data never contains credentials or server response text. */
 typedef struct {
-    bool connected;
+    bool connected, reused;
+    const char *stage;  /* Last observed native operation; static literals only. */
+    uint32_t dns_ms;
+    size_t received_bytes;
     esp_err_t dns_error;
     int tls_error, certificate_flags;
 } https_diagnostics_t;
@@ -32,6 +35,10 @@ ota_transport_t https_ota_transport(void);
  * diagnosed is ALWAYS Wi-Fi, including when Ethernet is the default route. */
 #if CONFIG_CAB_ETHERNET_W5500
 void https_release_idle_connection(void);
+esp_err_t https_post_observed(const char *url, const char *json, const char *authorization,
+    char *response, size_t capacity, int *status, https_diagnostics_t *diagnostics);
+esp_err_t https_post_observed_until(const char *url, const char *json, const char *authorization,
+    char *response, size_t capacity, int *status, https_diagnostics_t *diagnostics, int64_t latest_finish);
 esp_err_t https_post_wifi(const char *url, const char *json, const char *authorization,
     char *response, size_t capacity, int *status);
 esp_err_t https_post_ethernet(const char *url, const char *json, const char *authorization,

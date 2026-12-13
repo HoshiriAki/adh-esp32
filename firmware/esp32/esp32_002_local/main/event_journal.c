@@ -1,6 +1,7 @@
 #include "event_journal.h"
 
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <string.h>
 #include "runtime_random.h"
 #include "freertos/FreeRTOS.h"
@@ -30,6 +31,7 @@ typedef struct {
 } journal_state_t;
 
 static journal_state_t state, candidate;
+static atomic_uint staged_drops;
 static uint8_t wire[SNAPSHOT_SIZE]; /* scratch protected by mutex: small stacks */
 static QueueHandle_t staging;
 static SemaphoreHandle_t mutex;
@@ -232,7 +234,10 @@ esp_err_t event_journal_submit(uint16_t type, const void *payload, size_t len, u
     event_journal_record_t record;
     esp_err_t error = prepare_record(&record, type, payload, len, uptime);
     if (error != ESP_OK) return error;
-    if (xQueueSend(staging, &record, 0) != pdTRUE) return ESP_ERR_NO_MEM;
+    if (xQueueSend(staging, &record, 0) != pdTRUE) {
+        atomic_fetch_add(&staged_drops, 1);
+        return ESP_ERR_NO_MEM;
+    }
     wake_writer();
     return ESP_OK;
 }
@@ -326,6 +331,7 @@ esp_err_t event_journal_get_stats(event_journal_stats_t *stats)
     if (error != ESP_OK) return error;
     stats->durable_count = state.count;
     stats->staged_count = uxQueueMessagesWaiting(staging);
+    stats->staged_drops = atomic_load(&staged_drops);
     stats->storage_error = storage_error;
     xSemaphoreGive(mutex);
     return ESP_OK;

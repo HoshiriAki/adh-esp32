@@ -22,6 +22,8 @@ typedef struct {
 typedef struct {
     ml307_state_t state;
     bool sim_ready, registered, attached;
+    bool registration_idle, attachment_reported;
+    unsigned reg_status_plus_one; /* zero when the modem has not reported CEREG */
     unsigned rssi;
     ml307_pdp_state_t pdp_state;
     unsigned pdp_context_count, active_cid;
@@ -33,6 +35,9 @@ typedef struct {
  * reserved. 115200 8N1 default; no power/EN assumption. */
 esp_err_t ml307_at_start(void);
 void ml307_at_status(ml307_status_t *out);
+bool ml307_at_try_status(ml307_status_t *out);
+/* Queue a one-shot offline recovery. Only the modem task can execute it. */
+esp_err_t ml307_at_request_reregistration(void);
 #include "ml307_socket.h"
 /* Exclusive UART lease required. Only CGACT? and parameterless CGPADDR are
  * sent; terminal success and complete, consistent parse are both mandatory. */

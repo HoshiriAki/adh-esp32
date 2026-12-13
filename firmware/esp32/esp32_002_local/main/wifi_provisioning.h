@@ -9,3 +9,4 @@ esp_err_t wifi_provisioning_start(bool controller_started, uint32_t startup_revi
  * No remote API can enter this mode. */
 void wifi_provisioning_activate(void);
 bool wifi_provisioning_active(void);
+bool wifi_provisioning_reboot_required(void);

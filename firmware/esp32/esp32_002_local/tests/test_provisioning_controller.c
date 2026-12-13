@@ -272,7 +272,7 @@ static void test_preverify(void) {
     candidate_run(&c,false);assert(!commits&&!strcmp(setup.state,"failed"));
 }
 int main(void) {
-#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY
+#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY || CONFIG_CAB_ETHERNET_ONLY
     reset();snapshot.wifi_state=CONFIG_WIFI_ABSENT;
     owner_running=true;if(!setjmp(escape))owner(NULL);owner_running=false;
     assert(!setup.active&&!paused&&!held&&!portal_starts);

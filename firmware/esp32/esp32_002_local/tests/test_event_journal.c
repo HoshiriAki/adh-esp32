@@ -294,7 +294,9 @@ static void test_full_and_nonblocking(void)
     assert(event_journal_append(1, NULL, 0, 0, NULL) == ESP_ERR_NO_MEM);
     for (unsigned i = 0; i < EVENT_JOURNAL_STAGING_CAPACITY; ++i)
         assert(event_journal_submit(1, NULL, 0, i) == ESP_OK);
+    uint32_t before_drops=stats().staged_drops;
     assert(event_journal_submit(1, NULL, 0, 0) == ESP_ERR_NO_MEM);
+    assert(stats().staged_drops==before_drops+1);
     assert(event_journal_flush_one() == ESP_ERR_NO_MEM);
     assert(stats().staged_count == EVENT_JOURNAL_STAGING_CAPACITY);
     assert(writes == before);

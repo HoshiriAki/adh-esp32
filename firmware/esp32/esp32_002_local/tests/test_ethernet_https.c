@@ -52,8 +52,11 @@ esp_err_t esp_netif_get_dns_info(esp_netif_t *n,int server,esp_netif_dns_info_t 
     d->ip.u_addr.ip4.addr = htonl(0xc0000200u + (unsigned)n->id + (unsigned)server*10); return ESP_OK;
 }
 int fake_socket(int af,int type,int proto) { assert(af == AF_INET && type == SOCK_DGRAM && proto == IPPROTO_UDP); interface_seen=0; return 50; }
+static int nodelay_calls;
+int esp_transport_get_socket(esp_transport_handle_t t) { assert(t->base);return 51; }
 int fake_setsockopt(int fd,int level,int key,const void *v,socklen_t n)
 {
+    if(fd==51) { assert(level==IPPROTO_TCP && key==TCP_NODELAY && n==sizeof(int) && *(const int *)v==1); ++nodelay_calls; return 0; }
     assert(fd == 50 && level == SOL_SOCKET);
     if (key == SO_BINDTODEVICE) { assert(n == sizeof(struct ifreq)); assert(!strcmp(((const struct ifreq *)v)->ifr_name,expected_interface == 3 ? "en3" : "st1")); interface_seen=1; if(fail_bind)return -1; }
     else assert(key == SO_RCVTIMEO || key == SO_SNDTIMEO);
@@ -92,6 +95,8 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t c,int n)
 int esp_http_client_fetch_headers(esp_http_client_handle_t c) { (void)c;return 4; }
 int esp_http_client_read(esp_http_client_handle_t c,char *b,int n)
 {
+    if(read_mode==5){clock_us+=4000000;read_mode=6;return -ESP_ERR_HTTP_EAGAIN;}
+    if(read_mode==6)return 2;
     if(read_mode==1)return 0;
     if(read_mode==2){++generation;return 1;}
     if(read_mode==3){++eth_epoch;return 1;}
@@ -121,12 +126,19 @@ int main(void)
     assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)==ESP_OK);
     assert(dns_calls==initial_dns+2);
     mode=2;
-    assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)!=ESP_OK);
+    assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)!=ESP_OK);
+    assert(diag.reused && !strcmp(diag.stage,"http_sdk"));
     assert(dns_calls==initial_dns+2);
     mode=0;
     assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)==ESP_OK);
     assert(dns_calls==initial_dns+3);
+    assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)==ESP_OK);
+    assert(diag.reused && !strcmp(diag.stage,"http_complete") && diag.received_bytes==2 && !diag.dns_ms);
     https_release_idle_connection();
+    dns_fault=1;
+    assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)!=ESP_OK);
+    assert(!diag.reused && !strcmp(diag.stage,"dns") && diag.dns_error && diag.dns_ms>=5000);
+    dns_fault=0;
     for(dns_fault=1;dns_fault<=7;dns_fault++) {
         clock_us=0;int before=tls_bindings;
         assert(https_post_ethernet("https://candidate.example/path","{}",NULL,response,sizeof response,&status)!=ESP_OK);
@@ -140,6 +152,61 @@ int main(void)
     assert(https_post_ethernet("https://candidate.example/path","{}",NULL,response,sizeof response,&status)==ESP_ERR_INVALID_STATE);change_on_post=0;
     /* All existing continuous I/O deadline cases remain bounded when bound. */
     for(mode=9;mode<=16;mode++) { clock_us=0;assert(https_post_ethernet("https://candidate.example/path","{}",NULL,response,sizeof response,&status)==ESP_ERR_TIMEOUT);assert(clock_us<=20260000); }
+#if CONFIG_CAB_ETHERNET_ONLY
+    /* Warm ticketed poll / receipt / optional event use 2.5s. The next fresh
+     * connection still receives the complete 8s DNS + TLS recovery budget. */
+    const char *operations[] = {"poll", "result", "events", "manifest"};
+    for (unsigned i=0;i<4;i++) {
+        char url[80]; snprintf(url,sizeof url,"https://candidate.example/%s",operations[i]);
+        mode=0;
+        assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)==ESP_OK);
+        mode=10; clock_us=0;
+        assert(https_post_observed(url,"{\"claimRequestId\":\"test\"}","Bearer test",response,sizeof response,&status,&diag)==ESP_ERR_TIMEOUT);
+        int64_t expected = i < 2 ? 1500000 : 2500000;
+        assert(diag.reused && !strcmp(diag.stage,"read") && clock_us>=expected && clock_us<=expected+1000000);
+        clock_us=0;
+        /* Cold connection in the mock expects /path; fresh generic requests use the same deadline. */
+        assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)==ESP_ERR_TIMEOUT);
+        assert(!diag.reused && clock_us>=8000000 && clock_us<=9260000);
+    }
+    /* A new connection can take 3s to handshake. Its first application
+     * read starts the shorter business clock; total still cannot exceed 8s. */
+    mode=17; clock_us=0;
+    assert(https_post_observed("https://candidate.example/poll","{\"claimRequestId\":\"test\"}",
+           "Bearer test",response,sizeof response,&status,&diag)==ESP_ERR_TIMEOUT);
+    assert(!diag.reused && !strcmp(diag.stage,"read") && clock_us==4750000);
+    /* A nearly spent 7s retry chain only permits its remaining 400ms,
+     * even on a cached socket. A cold DNS attempt also obeys the last 400ms. */
+    mode=0;
+    assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)==ESP_OK);
+    int64_t began=clock_us;
+    mode=18;
+    assert(https_post_observed_until("https://candidate.example/poll","{\"claimRequestId\":\"test\"}",
+        "Bearer test",response,sizeof response,&status,&diag,began+400000)==ESP_ERR_TIMEOUT);
+    assert(diag.reused && clock_us-began==400000);
+    dns_fault=1;began=clock_us;
+    assert(https_post_observed_until("https://candidate.example/poll","{\"claimRequestId\":\"test\"}",
+        "Bearer test",response,sizeof response,&status,&diag,began+400000)!=ESP_OK);
+    assert(!diag.reused && !strcmp(diag.stage,"dns") && clock_us-began<=500000);
+    dns_fault=0;
+    int before_nodelay=nodelay_calls;
+    deadline_transport_t socket_case={.deadline=clock_us+20000000,.bound=true};
+    assert(native_capture(NETWORK_ETHERNET,&socket_case.binding)==ESP_OK);
+    esp_transport_handle_t native=deadline_create(&socket_case,"candidate.example");
+    assert(deadline_connect(native,"192.0.2.42",443,8000)==0);
+    assert(deadline_async(native,"192.0.2.42",443,8000)==1);
+    assert(nodelay_calls==before_nodelay+2);
+    esp_transport_destroy(native);
+    for (mode = 9; mode <= 16; ++mode) {
+        clock_us = 0;
+        assert(https_post_observed("https://candidate.example/path", "{}", "Bearer test", response, sizeof response, &status,&diag) == ESP_ERR_TIMEOUT);
+        static const char *const stages[] = {"http_sdk","read","read","write","wait_read","wait_write","connect_tls","connect_tls"};
+        assert(!strcmp(diag.stage,stages[mode-9]));
+        /* The SDK fake advances five seconds in a single EAGAIN call in
+         * mode 9. Other modes advance one second per native callback. */
+        assert(clock_us >= 8000000 && clock_us <= (mode == 9 ? 10260000 : 9260000));
+    }
+#endif
     mode=0;
     ota_transport_t t=https_ota_transport();char b[8];
     for(read_mode=0;read_mode<=4;read_mode++) {
@@ -148,9 +215,13 @@ int main(void)
         if(read_mode==1)mode=6; /* EOF without complete content is not success */
         int got=t.read(s,b,sizeof b);
         assert(read_mode==0 ? got==0 : got<0);
-        if(read_mode==4)assert(clock_us<=2250000); /* DNS .25s + read <=1.5s + native CPU/step */
+        if(read_mode==4)assert(clock_us<=30750000); /* 30s read budget plus bounded DNS and fake clock step */
         mode=0;t.close(s);
     }
+    void *resumed=NULL;clock_us=0;read_mode=5;
+    assert(t.open(NULL,"https://candidate.example/path",&resumed)==ESP_OK);
+    assert(t.read(resumed,b,sizeof b)==2 && t.valid(resumed));
+    t.close(resumed);
     void *s=NULL;clock_us=0;read_mode=0;assert(t.open(NULL,"https://candidate.example/path",&s)==ESP_OK);
     clock_us=900000000;assert(!t.valid(s) && t.read(s,b,sizeof b)<0);t.close(s);
     /* Wi-Fi OTA uses the same selected binding, never an Ethernet default. */
@@ -171,6 +242,6 @@ int main(void)
         memcpy(p,q,19);p[2]=0x81;p[3]=0x80;p[7]=(unsigned char)(i%18);
         (void)native_dns_answer(p,i%513,q,19,address);
     }
-    puts("native HTTPS production C ASan/UBSan PASS: selected DNS server + UDP/TLS interface, original hostname/Host/CA, candidate isolation, TC/ID/question/owner/timeouts/no fallback, epoch invalidation, decorator 20s, Ethernet OTA generation/epoch/short EOF/15min/1.5s read");
+    puts("native HTTPS production C ASan/UBSan PASS: selected DNS server + UDP/TLS interface, original hostname/Host/CA, candidate isolation, TC/ID/question/owner/timeouts/no fallback, epoch invalidation, decorator 20s, Ethernet OTA generation/epoch/short EOF/15min/30s idle and delayed TLS progress");
     return 0;
 }

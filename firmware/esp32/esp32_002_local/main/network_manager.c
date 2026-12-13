@@ -1,6 +1,7 @@
 #include "network_manager.h"
 #include <stdatomic.h>
 #include <stdio.h>
+#include <string.h>
 #include "event_journal.h"
 #include "runtime_events.h"
 #include "esp_log.h"
@@ -21,7 +22,7 @@ static void ethernet_link_session_unlock(void) {}
  * Its link must never become an ERP route or displace a live cellular session. */
 static uint32_t runtime_wifi_epoch_locked(void)
 {
-#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY
+#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY || CONFIG_CAB_ETHERNET_ONLY
     return 0;
 #else
     return wifi_link_session_locked();
@@ -82,6 +83,87 @@ static void wifi_server_failed(void)
     wifi_probe_at = esp_timer_get_time() + WIFI_RECOVERY_INTERVAL_US;
 }
 static _Atomic uint32_t authenticated_epoch;
+#if CONFIG_CAB_ETHERNET_ONLY
+static atomic_uint first_failed_poll, latest_failed_poll;
+void network_manager_note_poll(bool valid)
+{
+    if (valid) {
+        atomic_store(&first_failed_poll, 0);
+        atomic_store(&latest_failed_poll, 0);
+        return;
+    }
+    unsigned now = (unsigned)(esp_timer_get_time() / 1000000);
+    unsigned previous = atomic_load(&latest_failed_poll);
+    if (!previous || now - previous > 35) atomic_store(&first_failed_poll, now);
+    atomic_store(&latest_failed_poll, now);
+}
+bool network_manager_poll_stalled(unsigned now, unsigned limit)
+{
+    unsigned first = atomic_load(&first_failed_poll);
+    unsigned last = atomic_load(&latest_failed_poll);
+    return first && last > first && now >= last && now - last <= 15 && now - first >= limit;
+}
+
+static const char *request_name(const char *url)
+{
+    const char *part = strrchr(url, '/');
+    if (!part) return "other";
+    const char *names[] = {"poll", "ready", "bootstrap", "result", "events", "manifest"};
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i) {
+        if (!strcmp(part + 1, names[i])) return names[i];
+    }
+    return "other";
+}
+
+/* One network worker owns these statistics. Rate limit even if staging is full. */
+static void record_wired_request(const char *name, int64_t started, esp_err_t err, int status,
+                                 const https_diagnostics_t *diag)
+{
+    static int64_t next_detail, window_started;
+    static unsigned suppressed, ok, failed, slow, longest;
+    static uint64_t total_ms;
+    int64_t now = esp_timer_get_time();
+    unsigned ms = (unsigned)((now - started) / 1000);
+    bool success = err == ESP_OK && status == 200;
+    char buf[EVENT_JOURNAL_PAYLOAD_MAX + 1];
+    if (!success) {
+        if (now >= next_detail) {
+            next_detail = now + 30000000;
+            int n = snprintf(buf, sizeof buf,
+                "{\"phase\":\"wired_request_failed\",\"request\":\"%s\",\"espError\":%d,\"httpStatus\":%d,"
+                "\"durationMs\":%u,\"stage\":\"%s\",\"reuse\":%d,\"dnsMs\":%u,\"dnsError\":%d,"
+                "\"tlsError\":%d,\"certFlags\":%d,\"bodyBytes\":%u,\"suppressed\":%u}",
+                name, err, status, ms, diag->stage ? diag->stage : "setup", diag->reused, (unsigned)diag->dns_ms,
+                diag->dns_error, diag->tls_error, diag->certificate_flags, (unsigned)diag->received_bytes, suppressed);
+            if (n > 0 && (size_t)n < sizeof buf)
+                (void)event_journal_submit(RUNTIME_EVENT_NETWORK, buf, (size_t)n, now / 1000);
+            suppressed = 0;
+        } else if (suppressed < UINT32_MAX) ++suppressed;
+    }
+    if (strcmp(name, "poll")) return;
+    if (!window_started) window_started = started ? started : 1;
+    if (success) {
+        ++ok;
+        total_ms += ms;
+        if (ms >= 2000) ++slow;
+        if (ms > longest) longest = ms;
+    } else ++failed;
+    if (now - window_started < 300000000) return;
+    int n = snprintf(buf, sizeof buf,
+        "{\"phase\":\"wired_poll_summary\",\"windowSec\":%u,\"httpOk\":%u,\"failed\":%u,"
+        "\"slow2s\":%u,\"okMeanMs\":%u,\"okMaxMs\":%u}",
+        (unsigned)((now - window_started)/1000000), ok, failed, slow, ok ? (unsigned)(total_ms/ok) : 0, longest);
+    if (n > 0 && (size_t)n < sizeof buf)
+        (void)event_journal_submit(RUNTIME_EVENT_NETWORK, buf, (size_t)n, now / 1000);
+    window_started = now;
+    total_ms = 0;
+    ok = failed = slow = longest = 0;
+}
+#endif
+static atomic_uint last_ack_sec;
+static atomic_int last_ack_route;
+network_transport_t network_manager_last_ack_route(void) { return atomic_load(&last_ack_route); }
+uint32_t network_manager_last_ack_sec(void) { return atomic_load(&last_ack_sec); }
 
 static void invalidate_local(void)
 {
@@ -105,10 +187,14 @@ void network_manager_wifi_changed_locked(void)
 }
 void network_manager_set_cell_transport(network_post_fn post)
 {
+#if CONFIG_CAB_ETHERNET_ONLY
+    (void)post;
+#else
     wifi_link_session_lock();
     invalidate_local();
     cell_post = post;
     wifi_link_session_unlock();
+#endif
 }
 
 static void cell_lost_locked(void)
@@ -136,6 +222,9 @@ network_state_t network_manager_state(void)
 
 void network_manager_publish_cellular(bool ready)
 {
+#if CONFIG_CAB_ETHERNET_ONLY
+    (void)ready;
+#else
     wifi_link_session_lock();
     int64_t now = esp_timer_get_time();
     expire_cell_locked(now);
@@ -144,6 +233,7 @@ void network_manager_publish_cellular(bool ready)
         cell_expires_at = now + CELL_LEASE_US;
     } else if (cell_expires_at) cell_lost_locked();
     wifi_link_session_unlock();
+#endif
 }
 
 bool network_manager_cellular_available(void)
@@ -332,7 +422,7 @@ void network_manager_reject_ethernet_recovery(network_ethernet_promotion_t promo
 
 bool network_manager_confirm_wifi_recovery(uint32_t base, uint32_t link_epoch)
 {
-#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY
+#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY || CONFIG_CAB_ETHERNET_ONLY
     return false;
 #endif
     if (!base || base == UINT32_MAX || network_manager_transport() != NETWORK_CELLULAR ||
@@ -455,6 +545,12 @@ bool network_manager_server_result(uint32_t epoch, bool authenticated)
     network_transport_t used = network_manager_transport();
     if (authenticated) {
         if (used == NETWORK_WIFI) reset_wifi_backoff();
+        if (used == NETWORK_ETHERNET) {
+            ethernet_failures = 0;
+            ethernet_retry_at = 0;
+        }
+        atomic_store(&last_ack_route, used);
+        atomic_store(&last_ack_sec, (unsigned)(esp_timer_get_time() / 1000000));
         atomic_store(&authenticated_epoch, epoch);
         atomic_store(&state, NETWORK_SERVER_READY);
     } else invalidate_local();
@@ -493,9 +589,39 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
 #if CONFIG_CAB_ETHERNET_W5500
     if (used == NETWORK_CELLULAR) https_release_idle_connection();
 #endif
+#if CONFIG_CAB_ETHERNET_ONLY
+    const int64_t started = esp_timer_get_time();
+    https_diagnostics_t diagnostics = {.stage = "setup"};
+    const char *name = request_name(url);
+    bool repeatable = !strcmp(name, "result") || (!strcmp(name, "poll") && strcmp(json, "{}"));
+    const int64_t latest_finish = repeatable ? started + 7000000 : 0;
+    esp_err_t err;
+    for (unsigned attempt = 1;; ++attempt) {
+        int64_t attempt_start = esp_timer_get_time();
+        err = https_post_observed_until(url, json, auth, response, capacity, status, &diagnostics, latest_finish);
+        record_wired_request(name, attempt_start, err, *status, &diagnostics);
+        bool interrupted_io = err != ESP_OK && diagnostics.stage &&
+            (!strcmp(diagnostics.stage, "read") || !strcmp(diagnostics.stage, "write") ||
+             !strcmp(diagnostics.stage, "wait_read") || !strcmp(diagnostics.stage, "wait_write"));
+        if (!repeatable || attempt >= 3 || !interrupted_io || diagnostics.certificate_flags ||
+            esp_timer_get_time() + 250000 >= latest_finish ||
+            !network_manager_is_current(epoch) || !network_manager_server_online()) break;
+        /* An interrupted warm/cold request released its socket. The same
+         * authenticated payload is safe to replay, at most twice. DNS,
+         * certificate, authentication and link faults use normal recovery. */
+    }
+    /* Do not evict a working business session for a late optional upload. Its
+     * journal entry is still pending. The next poll opens a fresh connection. */
+    bool optional_timeout = err == ESP_ERR_TIMEOUT && diagnostics.reused &&
+        (!strcmp(name, "events") || !strcmp(name, "manifest"));
+#else
     esp_err_t err = send(url, json, auth, response, capacity, status);
+#endif
     network_manager_refresh();
     if (!network_manager_is_current(epoch)) return ESP_ERR_INVALID_STATE;
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (optional_timeout) return err;
+#endif
     if (err != ESP_OK || *status == 401 || *status == 403 || *status >= 500) {
         (void)network_manager_server_result(epoch, false);
         return err != ESP_OK ? err : ESP_ERR_INVALID_RESPONSE;

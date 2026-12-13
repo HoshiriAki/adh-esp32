@@ -54,3 +54,13 @@ void network_manager_set_cell_transport(network_post_fn post);
 /* Only a validated application response establishes server reachability. */
 bool network_manager_server_result(uint32_t generation, bool authenticated);
 bool network_manager_server_online(void);
+#if CONFIG_CAB_ETHERNET_ONLY
+/* Track only actual locker poll attempts. Session heartbeats cannot mask a
+ * continuously failing business endpoint. Called from the single ERP worker. */
+void network_manager_note_poll(bool valid);
+bool network_manager_poll_stalled(unsigned now, unsigned limit);
+#endif
+
+/* Boot-monotonic seconds at the last validated active server acknowledgement. */
+uint32_t network_manager_last_ack_sec(void);
+network_transport_t network_manager_last_ack_route(void);

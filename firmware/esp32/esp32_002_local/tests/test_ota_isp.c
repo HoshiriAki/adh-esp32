@@ -1,4 +1,5 @@
 #include "ota_manager.h"
+#include "network_manager.h"
 #include "adh_isp.h"
 #include "ota_service.h"
 #include "cJSON.h"
@@ -88,7 +89,7 @@ esp_err_t esp_ota_get_state_partition(const esp_partition_t *p, esp_ota_img_stat
 esp_err_t esp_ota_mark_app_valid_cancel_rollback(void) { ++validations; return ESP_OK; }
 esp_err_t esp_ota_mark_app_invalid_rollback_and_reboot(void) { ++rollbacks; return ESP_OK; }
 esp_err_t esp_ota_begin(const esp_partition_t *p, size_t n, esp_ota_handle_t *h)
-{ assert(p == &destination && n == sizeof test_image && locked); *h = 1; return failure == FAIL_BEGIN ? ESP_FAIL : ESP_OK; }
+{ assert(p == &destination && n == OTA_WITH_SEQUENTIAL_WRITES && locked); *h = 1; return failure == FAIL_BEGIN ? ESP_FAIL : ESP_OK; }
 esp_err_t esp_ota_write(esp_ota_handle_t h, const void *p, size_t n)
 { (void)p; assert(h == 1 && n && locked); ++writes; return failure == FAIL_WRITE ? ESP_FAIL : ESP_OK; }
 esp_err_t esp_ota_end(esp_ota_handle_t h)
@@ -286,6 +287,8 @@ bool server_session_ready(void) { return session_ok != 0; }
 bool server_session_legacy_mode(void) { return session_legacy != 0; }
 uint32_t server_session_generation(void) { return 42; }
 bool server_session_command_allowed(uint32_t gen) { return gen == 42 && session_ok; }
+static network_transport_t test_route = NETWORK_CELLULAR;
+network_transport_t network_manager_transport(void) { return test_route; }
 bool network_manager_is_current(uint32_t gen) { return gen == 42 && generation_current; }
 static void progress_download(void)
 {
@@ -388,7 +391,16 @@ static void test_service(void)
     uint64_t last_check = snapshot.last_check_ms;
     assert(ota_service_tick() == ESP_OK); ota_service_status(&snapshot);
     assert(snapshot.last_check_ms == last_check && !strcmp(snapshot.phase, "no_update"));
-    clock_us += 3601LL * 1000000; reset(); manifest_json(); failure = FAIL_READ;
+    test_route = NETWORK_ETHERNET; /* last cellular check was 301 seconds ago */
+    assert(ota_service_tick() == ESP_OK && service_posts == 4);
+    clock_us += 299LL * 1000000;
+    assert(ota_service_tick() == ESP_OK && service_posts == 4);
+    clock_us += 1000000;
+    assert(ota_service_tick() == ESP_OK && service_posts == 5);
+    test_route = NETWORK_CELLULAR;
+    clock_us += 3599LL * 1000000;
+    assert(ota_service_tick() == ESP_OK && service_posts == 5);
+    clock_us += 1000000; reset(); manifest_json(); failure = FAIL_READ;
     assert(ota_service_tick() != ESP_OK);
     ota_service_status(&snapshot);
     assert(!strcmp(snapshot.phase, "install_failed") && snapshot.last_result != ESP_OK && !boots);

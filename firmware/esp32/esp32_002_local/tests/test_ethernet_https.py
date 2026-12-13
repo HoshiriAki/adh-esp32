@@ -7,6 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parent
 # Reuse the original SDK boundary declarations WITHOUT executing its test runner.
 tree = ast.parse((ROOT / 'test_provision_session_transport.py').read_text())
 headers = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'headers' for t in n.targets))
+headers['esp_transport.h'] += '\nint esp_transport_get_socket(esp_transport_handle_t);\n'
 headers['esp_transport_ssl.h'] += '\n#include <net/if.h>\nvoid esp_transport_ssl_set_interface_name(esp_transport_handle_t,struct ifreq *);\n'
 headers['esp_netif.h'] = '''#pragma once
 #include "esp_err.h"
@@ -22,6 +23,7 @@ headers['esp_random.h'] = '#pragma once\n#include <stdint.h>\nuint32_t esp_rando
 headers['lwip/sockets.h'] = '''#pragma once
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <net/if.h>
 #include <unistd.h>
 #ifndef SO_BINDTODEVICE
@@ -51,5 +53,6 @@ with tempfile.TemporaryDirectory(prefix='native-https-', dir=base) as tmp:
         cmd = [flag for flag in cmd if flag not in ('-fno-pie', '-no-pie', '-Wl,--gc-sections')]
         cmd += ['-D_DARWIN_C_SOURCE', '-Wl,-dead_strip', '-Wno-deprecated-declarations']
     print(' '.join(cmd), flush=True)
-    subprocess.run(cmd, check=True)
-    subprocess.run([str(out / 'test')], check=True, env={**os.environ, 'ASAN_OPTIONS': f'detect_leaks={int(sys.platform != "darwin")}:halt_on_error=1'})
+    for wired in (0, 1):
+        subprocess.run([*cmd, f'-DCONFIG_CAB_ETHERNET_ONLY={wired}'], check=True)
+        subprocess.run([str(out / 'test')], check=True, env={**os.environ, 'ASAN_OPTIONS': f'detect_leaks={int(sys.platform != "darwin")}:halt_on_error=1'})

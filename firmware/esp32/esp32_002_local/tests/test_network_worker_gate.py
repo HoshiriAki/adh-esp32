@@ -26,7 +26,8 @@ def function(signature):
 with tempfile.TemporaryDirectory(prefix='adh-worker-gate-') as directory:
     out = Path(directory)
     (out / 'worker_activation.h').write_text(
-        source[source.index('typedef struct {\n    const erp_gateway_command_t'):source.index('static bool may_send')] + '\n' +
+        source[source.index('typedef struct {\n    const erp_gateway_command_t'):source.index('static const char *claim_blocked_reason')] + '\n' +
+        function('static const char *claim_blocked_reason') + '\n' +
         function('static bool may_send(const void *context)') + '\n' +
         function('void erp_worker_request_quiesce(bool requested)') + '\n' +
         function('bool erp_worker_is_quiescent(void)') + '\n' +
@@ -38,5 +39,6 @@ with tempfile.TemporaryDirectory(prefix='adh-worker-gate-') as directory:
     command += ['-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(here / 'network_stubs'),
                 '-I', str(here.parent / 'main'), '-I', directory,
                 str(here / 'test_network_worker_gate.c'), '-o', str(binary)]
-    subprocess.run(command, check=True)
-    subprocess.run([str(binary)], check=True)
+    for wired in (0, 1):
+        subprocess.run(command + [f'-DCONFIG_CAB_ETHERNET_ONLY={wired}'], check=True)
+        subprocess.run([str(binary)], check=True)

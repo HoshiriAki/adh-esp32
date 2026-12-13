@@ -71,3 +71,21 @@ Run [the complete host matrix](../tests/run_all.py) with the installed SDK cJSON
 The [SDK](../../../../sdk/server/README.md) adds only `transport=ethernet`; DTO shape, ACKs, endpoints and protocol major stay unchanged. **Upgrade the old strict server SDK before enabling Ethernet telemetry.** Typecheck/build/all SDK tests and actual Node→C canonical/RSA verification must be rerun on the final source.
 
 Use [the recorder](../tools/record_validation.py) against a clean committed tree and [the five-profile builder](../tools/build_matrix.py), writing logs/artifacts outside the repository. Final delivery records exact commit/tree, actual commands/exits, environment, unchanged-source checks, log/artifact hashes and each image size. Prerequisite/iterative logs are separate and never relabelled as final-commit evidence. No host, loopback or cross-build result is hardware PASS. No flash, COM/serial, eFuse, deployment, merge or Actions operation is authorized.
+
+## 黄浦现场纯有线配置（huangpu-20261212-r12）
+
+使用 W5500 领取 ERP 任务。已经通过 ERP 认证的有线连接出现一次传输错误，或服务器明确返回 401、403、5xx 时，固件记录请求类别、耗时、ESP 错误和 HTTP 状态。首次故障在下一次 1 秒检查时申请安全重启。柜控执行、维护升级或配置窗口会推迟重启；在此之前已恢复认证则取消这次过时的请求。
+
+正常 ERP 请求共用 8 秒的 DNS 和 HTTPS 时间预算。成功认证会清除有线重试的累计次数，验证成功的业务轮询也能证明链路正常。轮询不能延长认证会话的租约。
+
+冷启动或首次静默失联，45 秒仍无有效应答时重启。重启后仍持续失联，依次等 60 秒、90 秒，后续保持 90 秒。连续 60 秒收到有效应答且相邻应答间隔不超过 10 秒后，再次出现确认的故障会重新走首次快速重启。开柜操作和回执沿用原有日志与去重流程。
+
+## 黄浦现场纯有线配置（huangpu-20261213-r13）
+
+2026-12-13 现场 R12 出现过约 8 秒的业务 HTTPS 超时。同一启动中，重新认证有时能恢复服务。R13 在一次超时后释放失败的 HTTPS 客户端，撤销当次会话，通过原有的 bootstrap 和 ready 两次认证应答重新建立会话。有 IP 时，工作线程每 500ms 检查现有重试时钟。原 POST 不会自动重放。此前已经执行或结果未知的指令按已持久化的 UUID 和租约水位处理，只补报已有结果。
+
+**重启条件**　连续没有已验证的 ERP 应答，第一次等待 45 秒，重启后仍持续失联则等 60 秒，以后每次 90 秒。另有业务检查，防止 ERP 心跳正常却长期领不到指令：实际业务轮询连续失败达到同一阈值，并且有至少两次失败、最近一次在 15 秒内时，才申请重启。两个失败之间间隔超过 35 秒会重新计时；业务轮询成功立即清除此状态。惟有健康应答累计跨度 60 秒、相邻间隔不超过 10 秒且业务未持续失败，才解除连续重启限频。保护仍包括开门、持久化去重、维护/OTA 的互斥和配置窗口。
+
+**设备事件**　网络类型为 4。遇到传输失败或 HTTP 状态不为 200 时，最多每 30 秒提交一条 `wired_request_failed`，包括请求类别、ESP 错误、HTTP 状态、总耗时、最后可观察阶段、是否复用同一 HTTP 客户端、DNS 耗时/错误、TLS 错误/证书标志、HTTP 正文已收字节数和被限流的失败数量。新建连接阶段 `connect_tls` 覆盖 TCP 与 TLS，单凭该标记无法确定具体是哪一层失败。`http_sdk` 表示未能定位到更细的原生传输操作。每约五分钟的 `wired_poll_summary` 汇总轮询数量、HTTP 成功数、失败数、至少 2 秒的成功请求数、成功请求耗时均值和最大值；没有正常轮询就不会产生连续窗口。队列满时诊断可能缺失。
+
+动作类型为 8。来自 ERP 的既有动作事件携带 `commandId`、`row`、`column`、`outcome`、`adhMs`（含控制板身份核验的实际调用耗时）、`fc10Ack` 和 `mechanical_confirmed`。`fc10Ack=true` 表示收到且校验通过指定的 FC10 正常响应。现场无门磁，因此始终按机械状态未经确认记录。采样与日志不发开门指令。网络与开门事件均未包含口令、Bearer Token 或原始 HTTPS 正文。

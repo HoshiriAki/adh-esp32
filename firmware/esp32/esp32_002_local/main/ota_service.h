@@ -17,6 +17,6 @@ void ota_service_status(ota_service_status_t *out);
 esp_err_t ota_service_parse_manifest(const char *json, size_t size,
                                      bool *available, ota_manifest_t *manifest);
 /* Single network-worker owner only. Uses server_session_post and the shared
- * HTTPS stream identity. No-op when unprovisioned/legacy; poll <=hourly, retry
- * <=5min. An authenticated accepted update reboots only AFTER boot commit. */
+ * HTTPS stream identity. No-op when unprovisioned/legacy; after no update poll every 5min on
+ * Ethernet, hourly on other links; failed attempts retry after 5min. An authenticated accepted update reboots only AFTER boot commit. */
 esp_err_t ota_service_tick(void);

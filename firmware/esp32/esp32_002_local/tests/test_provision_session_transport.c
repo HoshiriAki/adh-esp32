@@ -31,7 +31,7 @@ esp_err_t esp_transport_set_default_port(esp_transport_handle_t t,int port){(voi
 esp_err_t esp_transport_destroy(esp_transport_handle_t t){if(t->base)++base_destroyed;else ++wrapper_destroyed;if(t->destroy)t->destroy(t);free(t);return ESP_OK;}
 int esp_transport_connect(esp_transport_handle_t t,const char *h,int p,int m){if(!t->base)return t->connect(t,h,p,m);assert(m>=0 && m<=20000);return 0;}
 int esp_transport_connect_async(esp_transport_handle_t t,const char *h,int p,int m){if(!t->base)return t->async(t,h,p,m);assert(m>=0 && m<=20000);return 1;}
-int esp_transport_read(esp_transport_handle_t t,char *b,int n,int m){if(!t->base)return t->read(t,b,n,m);assert(m>=0 && m<=20000);clock_us+=1000000;*b='x';return 1;}
+int esp_transport_read(esp_transport_handle_t t,char *b,int n,int m){if(!t->base)return t->read(t,b,n,m);assert(m>=0 && m<=20000);if(mode==17 || mode==18) {clock_us+=m*1000;return 0;} clock_us+=1000000;*b='x';return 1;}
 int esp_transport_write(esp_transport_handle_t t,const char *b,int n,int m){if(!t->base)return t->write(t,b,n,m);assert(m>=0 && m<=20000);clock_us+=1000000;return n;}
 int esp_transport_poll_read(esp_transport_handle_t t,int m){if(!t->base)return t->poll_read(t,m);assert(m>=0 && m<=20000);clock_us+=1000000;return 1;}
 int esp_transport_poll_write(esp_transport_handle_t t,int m){if(!t->base)return t->poll_write(t,m);assert(m>=0 && m<=20000);clock_us+=1000000;return 1;}
@@ -47,7 +47,7 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *c)
     if(c->common_name){
         assert(c->transport && (c->is_async || c->method == HTTP_METHOD_GET));
         if (c->method == HTTP_METHOD_POST) assert(c->is_async);
-        assert(!strcmp(c->url,"https://192.0.2.42/path"));
+        assert(!strcmp(c->url,"https://192.0.2.42/path") || !strcmp(c->url,"https://192.0.2.42/poll"));
         assert(!strcmp(c->common_name,"candidate.example"));
     } else assert(!strcmp(c->url,"https://candidate.example/path"));
     struct mock_client *p=malloc(sizeof *p);p->config=*c;return p;
@@ -62,6 +62,7 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t p)
         /* Simulate SDK's INTERNAL continuous header/body loops: owner perform
          * never yields EAGAIN. Only the real decorator can stop this loop. */
         char b;int ret=1;
+        if(mode==17) {clock_us+=3000000;assert(esp_transport_connect(p->config.transport,"192.0.2.42",443,8000)==0);}
         if(mode==11){e.event_id=HTTP_EVENT_ON_CONNECTED;p->config.event_handler(&e);}
         while(ret>=0){
             if(mode==15){clock_us+=1000000;ret=esp_transport_connect(p->config.transport,"192.0.2.42",443,-1);}

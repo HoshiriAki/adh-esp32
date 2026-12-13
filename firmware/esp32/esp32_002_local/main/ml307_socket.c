@@ -52,6 +52,31 @@ int ml307_socket_command(ml307_socket_t *s, const char *cmd)
     while (next_line(s,end)>0) if (!strcmp(s->line,"OK")) return 0;
     return -1;
 }
+int ml307_socket_functionality(ml307_socket_t *s)
+{
+    if (s->connected || send_command(s, "AT+CFUN?")) return -1;
+    int64_t end = s->io.now(s->io.ctx) + COMMAND_MS;
+    int mode = -1;
+    while (next_line(s, end) > 0) {
+        if (!strcmp(s->line, "OK")) return mode;
+        unsigned value; int used = 0;
+        if (sscanf(s->line, "+CFUN: %u%n", &value, &used) == 1 &&
+            !s->line[used] && value <= 127) mode = (int)value;
+    }
+    return -1;
+}
+int ml307_socket_reboot(ml307_socket_t *s)
+{
+    if (s->connected || send_command(s, "AT+MREBOOT")) return -1;
+    int64_t end = s->io.now(s->io.ctx) + COMMAND_MS;
+    while (next_line(s, end) > 0) {
+        if (!strcmp(s->line, "REBOOTING")) {
+            s->broken = true; /* Poller must resynchronize the new UART session. */
+            return 0;
+        }
+    }
+    return fail(s);
+}
 int ml307_socket_sync_clock(ml307_socket_t *s)
 {
     if(send_command(s,"AT+MNTP=\"ntp1.aliyun.com\",123,1,10"))return -1;
@@ -173,4 +198,142 @@ int ml307_socket_read(ml307_socket_t *s,void *data,size_t size)
             if (s->used && next_line(s,deadline)<0) return -1; }
     }
     return fail(s);
+}
+
+static void diagnostic_operator(const char *p, ml307_diag_t *d)
+{
+    unsigned mode, format, rat;
+    int used = 0;
+    if (sscanf(p, " %1u%n", &mode, &used) != 1 || mode > 4 || (p[used] && p[used] != ',')) return;
+    d->selection = (int)mode;
+    char name[40];
+    used = -1;
+    if (sscanf(p, " %1u,%1u,\"%39[^\"]\"%n", &mode, &format, name, &used) != 3 || used < 0 ||
+        (p[used] && p[used] != ',')) return;
+    if (p[used] && sscanf(p + used, ",%2u", &rat) == 1 && rat <= 15) d->rat = (int)rat;
+    size_t len = strlen(name);
+    if (format == 2 && (len == 5 || len == 6) && strspn(name,"0123456789") == len) {
+        memcpy(d->carrier, name, len + 1); /* public PLMN code, never subscriber ID */
+    } else if (format <= 1) {
+        for (size_t i = 0; i < len; ++i) name[i] = (char)tolower((unsigned char)name[i]);
+        const char *known = NULL;
+        if (!strcmp(name,"china mobile") || !strcmp(name,"cmcc")) known = "china_mobile";
+        if (!strcmp(name,"china unicom") || !strcmp(name,"chn-unicom")) known = "china_unicom";
+        if (!strcmp(name,"china telecom") || !strcmp(name,"chn-ct")) known = "china_telecom";
+        if (known) strcpy(d->carrier,known);
+    }
+}
+
+static void diagnostic_cause(char *p, ml307_diag_t *d)
+{
+    while (*p == ' ') ++p;
+    size_t n = strlen(p);
+    if (n && n <= 3 && strspn(p,"0123456789") == n) {
+        unsigned code;
+        if (sscanf(p,"%3u",&code) == 1 && code <= 255) {
+            d->cause_code = (int)code; strcpy(d->cause,"vendor_code"); return;
+        }
+    }
+    for (size_t i = 0; i < n; ++i) p[i] = (char)tolower((unsigned char)p[i]);
+    const char *group = "unclassified";
+    if (strstr(p,"not allowed") || strstr(p,"forbidden")) group = "not_allowed";
+    else if (strstr(p,"authentication")) group = "authentication";
+    else if (strstr(p,"not subscribed")) group = "not_subscribed";
+    else if (strstr(p,"congestion")) group = "congestion";
+    else if (strstr(p,"no suitable cell")) group = "no_suitable_cell";
+    else if (strstr(p,"no cause") || strstr(p,"no error")) group = "none_reported";
+    strcpy(d->cause,group);
+}
+
+enum diag_field { DIAG_CFUN, DIAG_OPERATOR, DIAG_CAUSE, DIAG_SIGNAL, REG_URC, REG_AUTO };
+
+static void diagnostic_field(enum diag_field field, char *line, ml307_diag_t *d)
+{
+    if (field == DIAG_CFUN && !strncmp(line,"+CFUN:",6)) {
+        unsigned v; int end = 0;
+        if (sscanf(line + 6," %3u%n",&v,&end)==1 && !line[6+end] && v<=127) d->cfun=(int)v;
+    } else if (field == DIAG_OPERATOR && !strncmp(line,"+COPS:",6)) {
+        diagnostic_operator(line+6,d);
+    } else if (field == DIAG_CAUSE && !strncmp(line,"+CEER:",6)) {
+        diagnostic_cause(line+6,d);
+    } else if (field == DIAG_SIGNAL && !strncmp(line,"+CESQ:",6)) {
+        unsigned q,p; int end=0;
+        if (sscanf(line+6," %*3u,%*3u,%*3u,%*3u,%3u,%3u%n",&q,&p,&end)==2 && !line[6+end]) {
+            if (q<=34) d->rsrq=(int)q;
+            if (p<=97) d->rsrp=(int)p;
+        }
+    }
+}
+
+/* CEER reports can reach 2041 bytes, larger than the normal TCP hex parser.
+ * Drain complete lines and the terminal; never forward this diagnostic UART
+ * stream to io.line/logs. Timeout/missing terminal forces resync before reuse. */
+static int diagnostic_query(ml307_socket_t *s, enum diag_field field, ml307_diag_t *d, int *cme)
+{
+    static const char *const commands[] = {"AT+CFUN?", "AT+COPS?", "AT+CEER", "AT+CESQ",
+                                          "AT+CEREG=1", "AT+COPS=0"};
+    if (cme) *cme=-1;
+    if (s->connected || send_command(s,commands[field])) return -1;
+    int64_t until=s->io.now(s->io.ctx)+(field==REG_AUTO ? 180000 : 2500);
+    char line[128]; size_t used=0;
+    bool overflow=false;
+    unsigned consumed=0;
+    while (alive(s) && s->io.now(s->io.ctx)<until && consumed<8192) {
+        unsigned char ch; int n=s->io.read(s->io.ctx,&ch,1,50);
+        if (n<0) break;
+        if (!n) continue;
+        ++consumed;
+        if (ch=='\r') continue;
+        if (ch!='\n') {
+            if (used+1<sizeof line) line[used++]=(ch>=32 && ch<127)?(char)ch:'?';
+            else overflow=true;
+            continue;
+        }
+        line[used]=0;
+        if (!overflow && !strcmp(line,"OK")) return 0;
+        if (!overflow && (!strcmp(line,"ERROR") || !strncmp(line,"+CME ERROR:",11))) {
+            unsigned v; int end=0;
+            if (cme && sscanf(line,"+CME ERROR: %4u%n",&v,&end)==1 && !line[end] && v<=9999)
+                *cme=(int)v;
+            return 1;
+        }
+        if (!overflow && !strncmp(line,"+CEREG:",7) && s->io.line)
+            s->io.line(s->io.ctx,line);
+        if (!overflow && d) diagnostic_field(field,line,d);
+        else if (field==DIAG_CAUSE && !strncmp(line,"+CEER:",6)) strcpy(d->cause,"long_report");
+        used=0;overflow=false;
+    }
+    return fail(s);
+}
+
+void ml307_socket_diagnose(ml307_socket_t *s, ml307_diag_t *out)
+{
+    *out=(ml307_diag_t){.cfun=-1,.selection=-1,.rat=-1,.cause_code=-1,.rsrq=-1,.rsrp=-1,
+                        .carrier="unknown",.cause="unavailable"};
+    if (s->connected || !alive(s)) return;
+    /* CEER first to capture the preceding failure before other diagnostics. */
+    const enum diag_field fields[] = {DIAG_CAUSE,DIAG_CFUN,DIAG_OPERATOR,DIAG_SIGNAL};
+    for (unsigned i=0;i<sizeof fields/sizeof fields[0];++i) {
+        ml307_diag_t parsed=*out;
+        int e=diagnostic_query(s,fields[i],&parsed,NULL);
+        if (e<0) return;
+        if (e==0) *out=parsed;
+    }
+}
+
+int ml307_socket_enable_reg_urc(ml307_socket_t *s, int *cme)
+{
+    return diagnostic_query(s,REG_URC,NULL,cme);
+}
+
+int ml307_socket_select_auto(ml307_socket_t *s, int *cme)
+{
+    return diagnostic_query(s,REG_AUTO,NULL,cme);
+}
+
+void ml307_socket_read_reject(ml307_socket_t *s, ml307_diag_t *out)
+{
+    *out=(ml307_diag_t){.cause_code=-1,.cause="unavailable"};
+    ml307_diag_t report=*out;
+    if (diagnostic_query(s,DIAG_CAUSE,&report,NULL)==0) *out=report;
 }

@@ -60,6 +60,7 @@ static void lock(void) { xSemaphoreTake(setup.mutex, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(setup.mutex); }
 static void state(const char *name, const char *error) { lock();setup.state=name;setup.error=error;unlock(); }
 bool wifi_provisioning_active(void) { return atomic_load(&setup.active); }
+bool wifi_provisioning_reboot_required(void) { return atomic_load(&setup.frozen); }
 static const char *check(provision_check_t value)
 {
     static const char *const labels[]={"not_run","pending","pass","fail"};
@@ -415,7 +416,7 @@ static void owner(void *unused)
      * the server credentials are absent. Physical admission is unchanged. */
     if(setup.saved.identity_ready&&setup.saved.values.origin[0]&&setup.saved.values.site[0]&&
        setup.saved.values.access_key[0]) {
-#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY
+#if CONFIG_CAB_ETHERNET_CELLULAR_ONLY || CONFIG_CAB_ETHERNET_ONLY
         /* Either field uplink may acquire its IP after startup. */
         needs_wifi=false;
 #else

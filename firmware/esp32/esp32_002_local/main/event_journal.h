@@ -25,6 +25,7 @@ typedef struct {
 typedef struct {
     size_t durable_count;
     size_t staged_count;
+    uint32_t staged_drops; /* Boot-local RAM queue overflow counter. */
     esp_err_t storage_error; /* non-OK means durable operations fail-closed */
 } event_journal_stats_t;
 

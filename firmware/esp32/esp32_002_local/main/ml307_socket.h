@@ -29,3 +29,20 @@ int ml307_socket_close(ml307_socket_t *);
 int ml307_socket_command(ml307_socket_t *, const char *command);
 /* Unauthenticated network UTC bootstrap, actual TCP_IP §3.15. */
 int ml307_socket_sync_clock(ml307_socket_t *);
+int ml307_socket_functionality(ml307_socket_t *);
+/* ML307R resets its UART session after reporting REBOOTING. */
+int ml307_socket_reboot(ml307_socket_t *);
+
+typedef struct {
+    int cfun, selection, rat, cause_code, rsrq, rsrp;
+    char carrier[16], cause[24];
+} ml307_diag_t;
+/* Idle UART owner only. All commands are fixed read-only queries. No raw
+ * operator name, modem identity or free-text error escapes this interface. */
+void ml307_socket_diagnose(ml307_socket_t *s, ml307_diag_t *out);
+
+/* Fixed operator-recovery commands. 0 = terminal OK, 1 = explicit error,
+ * -1 = unknown. Numeric CME is retained only if actually present. */
+int ml307_socket_enable_reg_urc(ml307_socket_t *, int *cme);
+int ml307_socket_select_auto(ml307_socket_t *, int *cme);
+void ml307_socket_read_reject(ml307_socket_t *, ml307_diag_t *);

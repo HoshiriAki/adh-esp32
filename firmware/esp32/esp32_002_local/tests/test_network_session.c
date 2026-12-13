@@ -19,7 +19,9 @@ void ota_service_status(ota_service_status_t *s) {memset(s,0,sizeof *s);s->phase
 int esp_reset_reason(void) { return 1; }
 unsigned esp_get_free_heap_size(void) {return 123456;}
 void adh_local_status(adh_local_status_t *s) {memset(s,0,sizeof *s);s->fw_version=0x102;s->model_code=0x100;s->capability=4;}
-void adh_local_operation_status(adh_local_operation_status_t *s) {memset(s,0,sizeof *s);s->available=true;s->row=2;s->column=3;s->result=ADH_OPEN_UNKNOWN;s->uptime_ms=123;s->unknown_count=7;}
+void adh_local_operation_status(adh_local_operation_status_t *s) {memset(s,0,sizeof *s);s->available=true;s->row=2;s->column=3;s->result=ADH_OPEN_UNKNOWN;s->uptime_ms=123;s->unknown_count=7;s->fc10_ack_count=UINT32_MAX;
+    s->refusal_ms=UINT64_MAX;s->refusal_reason="fc10_exchange_uncertain";
+    strcpy(s->refusal_id,"00000000-0000-4000-8000-000000000042");}
 static ml307_pdp_state_t snapshot_pdp_state;
 static unsigned snapshot_cid=7;
 void ml307_at_status(ml307_status_t *s) {memset(s,0,sizeof *s);s->state=ML307_REGISTERING;s->rssi=10;s->pdp_state=snapshot_pdp_state;s->pdp_context_count=3;s->active_cid=snapshot_cid;strcpy(s->ipv4,"10.23.45.67");strcpy(s->ipv6,"2001:db8:1234:5678:9abc:def0:1234:5678");}
@@ -61,6 +63,11 @@ static void ack_body(const char *json,char *response,size_t cap)
     const char *type=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body,"type"));
     cJSON_AddNumberToObject(ack,"version",1);
     cJSON_AddStringToObject(ack,"type",!strcmp(type,"DEVICE_HELLO") ? "SERVER_HELLO_ACK" : "SERVER_REPORT_ACK");
+    static bool exported_ready;
+    const char *export_path=getenv("R16_TEST_READY_JSON");
+    if(cJSON_GetObjectItemCaseSensitive(body,"status") && !exported_ready && export_path) {
+        FILE *f=fopen(export_path,"w");assert(f);fputs(json,f);fclose(f);exported_ready=true;
+    }
     cJSON_AddItemToObject(ack,"deviceId",cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(body,"deviceId"),1));
     cJSON_AddItemToObject(ack,"bootId",cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(body,"bootId"),1));
     cJSON_AddItemToObject(ack,"generation",cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(body,"generation"),1));
@@ -188,9 +195,16 @@ int main(void)
     handshake();assert(network_manager_server_online());
     event_wrong_ack=true;assert(telemetry_upload_one()==ESP_ERR_INVALID_RESPONSE && event_deletes==0);
     event_wrong_ack=false;assert(telemetry_upload_one()==ESP_OK && event_deletes==1);
-    char snapshot[1536];assert(telemetry_snapshot(snapshot,sizeof snapshot,NETWORK_WIFI)==ESP_OK);assert(strstr(snapshot,"\"rssiDbm\":-65") && strstr(snapshot,"\"durable\":1") && strstr(snapshot,"\"freeHeapBytes\":123456") && strstr(snapshot,"\"unknownCountBoot\":7") && strstr(snapshot,"\"result\":\"unknown\""));
+    char snapshot[1536];assert(telemetry_snapshot(snapshot,sizeof snapshot,NETWORK_WIFI)==ESP_OK);assert(strstr(snapshot,"\"rssiDbm\":-65") && strstr(snapshot,"\"durable\":1") && strstr(snapshot,"\"freeHeapBytes\":123456") && strstr(snapshot,"\"fc10AckCountBoot\":4294967295") && strstr(snapshot,"\"unknownCountBoot\":7") && strstr(snapshot,"\"result\":\"unknown\""));
     assert(erp_gateway_poll(&command,&present)==ESP_OK && present);assert(authorized(&command));
-    uint32_t old=command.generation;wifi=0;network_manager_invalidate();assert(!server_session_command_allowed(old));assert(!authorized(&command));
+    uint32_t old=command.generation;
+    now_us += 1000000;
+    server_session_poll_response(old + 1);
+    unsigned before_poll = network_manager_last_ack_sec();
+    server_session_poll_response(old);
+    assert(network_manager_last_ack_sec() == (unsigned)(now_us / 1000000));
+    assert(network_manager_last_ack_sec() > before_poll);
+    wifi=0;network_manager_invalidate();assert(!server_session_command_allowed(old));assert(!authorized(&command));
     wifi=2;network_manager_refresh();handshake();assert(!authorized(&command));
     old=server_session_generation();now_us+=11000000;assert(server_session_tick(true,true,false)==ESP_OK);assert(!server_session_command_allowed(old));assert(!server_session_ready());assert(server_session_tick(true,true,false)==ESP_OK);
     network_manager_invalidate();bad_ack=true;assert(server_session_tick(false,false,false)==ESP_ERR_INVALID_RESPONSE);assert(!server_session_ready());bad_ack=false;
@@ -223,7 +237,7 @@ int main(void)
     /* Explicit legacy only: valid ERP application response establishes readiness. */
     protocol=0;network_manager_invalidate();assert(server_session_init()==ESP_OK);assert(server_session_tick(true,true,false)==ESP_OK);
     assert(erp_gateway_poll(&command,&present)==ESP_OK && present);assert(!authorized(&command));
-    server_session_legacy_response(command.generation);assert(authorized(&command));
+    server_session_poll_response(command.generation);assert(authorized(&command));
     ml307_status_t modem={0};ml307_at_parse_line(&modem,"+CPIN: READY");ml307_at_parse_line(&modem,"+CEREG: 0,5");ml307_at_parse_line(&modem,"+CGATT: 1");
     assert(modem.sim_ready && modem.registered && modem.attached);ml307_at_parse_line(&modem,"+CEREG: 0");assert(!modem.registered);
     ml307_at_parse_line(&modem,"+CSQ: 31,99");assert(modem.rssi==31);ml307_at_parse_line(&modem,"+CPIN: SIM PIN");assert(!modem.sim_ready && !modem.attached);

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 
 PROJECT = Path(__file__).resolve().parents[1]
 
@@ -22,7 +23,7 @@ def main():
     if not (cjson/'cJSON.c').is_file():
         raise SystemExit('Set CJSON_DIR or IDF_PATH to existing cJSON source')
     files = list((PROJECT/'main').glob('*.c')) + list((PROJECT/'main').glob('*.h'))
-    files += [PROJECT/'tests'/n for n in ('test_network_session.c','test_ethernet_session.c','test_ethernet_generation.c','test_ethernet_session.py')]
+    files += [PROJECT/'tests'/n for n in ('test_network_session.c','test_ethernet_session.c','test_ethernet_generation.c','test_poll_ticket.c','test_ethernet_session.py')]
     files += [p for folder in ('network_stubs','ethernet_session_stubs') for p in (PROJECT/'tests'/folder).rglob('*') if p.is_file()]
     hashes = {}
     for source in sorted(files):
@@ -39,21 +40,27 @@ def main():
         hashes['cjson/'+name] = hashlib.sha256(target.read_bytes()).hexdigest()
     manifest = (json.dumps(hashes, indent=2, sort_keys=True)+'\n').encode()
     (out/'source-sha256.json').write_bytes(manifest)
+    gc_sections = "-Wl,-dead_strip" if sys.platform == "darwin" else "-Wl,--gc-sections"
     command = [os.environ.get('CC','cc'), *shlex.split(os.environ.get('CFLAGS','')),
         '-std=c11','-Wall','-Wextra','-Werror','-DML307_HOST_TEST','-DCONFIG_CAB_ETHERNET_W5500=1',
         '-ffunction-sections','-fdata-sections','-Itests/ethernet_session_stubs','-Itests/network_stubs','-Imain','-Icjson',
         'tests/test_ethernet_session.c','main/network_manager.c','main/server_session.c','main/erp_gateway.c',
         'main/ml307_at.c','main/ml307_socket.c','main/telemetry.c','cjson/cJSON.c',
-        '-lm','-Wl,--gc-sections','-o',str((out/'ethernet-session').resolve())]
+        '-lm',gc_sections,'-o',str((out/'ethernet-session').resolve())]
     generation_command = command[:command.index('tests/test_ethernet_session.c')] + [
-        'tests/test_ethernet_generation.c', '-lm', '-Wl,--gc-sections', '-o', str((out/'ethernet-generation').resolve())]
+        'tests/test_ethernet_generation.c', '-lm', gc_sections, '-o', str((out/'ethernet-generation').resolve())]
     field_command = [*generation_command[:-1], str((out/'ethernet-field').resolve())]
     field_command.insert(1, '-DCONFIG_CAB_ETHERNET_CELLULAR_ONLY=1')
+    wired_command = [*generation_command[:-1], str((out/'ethernet-wired-only').resolve())]
+    wired_command.insert(1, '-DCONFIG_CAB_ETHERNET_ONLY=1')
+    ticket_command = [*wired_command[:wired_command.index('tests/test_ethernet_generation.c')],
+        'tests/test_poll_ticket.c', 'cjson/cJSON.c', '-lm',gc_sections,'-o',str((out/'poll-ticket').resolve())]
     codes=[]
     with (out/'commands.log').open('w') as log:
         for cmd in (command, [str((out/'ethernet-session').resolve())],
                     generation_command, [str((out/'ethernet-generation').resolve())],
-                    field_command, [str((out/'ethernet-field').resolve())]):
+                    field_command, [str((out/'ethernet-field').resolve())],
+                    wired_command, [str((out/'ethernet-wired-only').resolve())], ticket_command, [str((out/'poll-ticket').resolve())]):
             print('COMMAND '+shlex.join(cmd),file=log,flush=True)
             result=subprocess.run(cmd,cwd=snapshot,stdout=log,stderr=subprocess.STDOUT)
             print('EXIT '+str(result.returncode),file=log,flush=True)

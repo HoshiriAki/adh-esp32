@@ -1,4 +1,5 @@
 #include "ethernet_link.h"
+#include "ethernet_observation.h"
 #include "sdkconfig.h"
 #include <string.h>
 
@@ -334,6 +335,14 @@ fail:
     return err;
 }
 
+ethernet_observation_t ethernet_link_observation(void)
+{
+    portENTER_CRITICAL(&state_lock);
+    ethernet_observation_t snapshot = { .initialized = accepting, .link_up = link_up,
+        .dhcp_bound = observed_dhcp, .address_ready = ready };
+    portEXIT_CRITICAL(&state_lock);
+    return snapshot;
+}
 void ethernet_link_session_lock(void) { portENTER_CRITICAL(&state_lock); }
 void ethernet_link_session_unlock(void) { portEXIT_CRITICAL(&state_lock); }
 uint32_t ethernet_link_session_locked(void)
@@ -353,6 +362,7 @@ esp_err_t ethernet_link_make_default(void)
     return ethernet_link_has_ip() && netif ? esp_netif_set_default_netif(netif) : ESP_ERR_INVALID_STATE;
 }
 #else
+ethernet_observation_t ethernet_link_observation(void) { return (ethernet_observation_t){0}; }
 esp_err_t ethernet_link_start(void) { return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t ethernet_link_stop(void) { return ESP_OK; }
 bool ethernet_link_has_ip(void) { return false; }

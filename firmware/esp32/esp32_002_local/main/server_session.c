@@ -132,9 +132,16 @@ bool server_session_ready(void)
 }
 bool server_session_command_allowed(uint32_t generation) { return generation == active.epoch && server_session_ready(); }
 bool server_session_legacy_mode(void) { return protocol == 0; }
-void server_session_legacy_response(uint32_t generation)
+void server_session_poll_response(uint32_t generation)
 {
-    if (protocol == 0 && generation == active.epoch && network_manager_server_result(generation, true)) {
+    if (generation != active.epoch) return;
+    if (protocol != 0) {
+        /* A validated poll on an authenticated lease proves reachability.
+         * Only a valid session report may extend that lease. */
+        if (server_session_ready()) (void)network_manager_server_result(generation, true);
+        return;
+    }
+    if (network_manager_server_result(generation, true)) {
         active.valid_until = esp_timer_get_time() + 30000000;
         active.ready = true;
     }

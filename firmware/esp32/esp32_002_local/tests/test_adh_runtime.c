@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -40,6 +41,8 @@ static atomic_uint identities, write_attempts, physical_writes, wifi_calls;
 static atomic_uint guard_calls, event_calls, op_event_calls;
 static bool event_failure, fail_mutex_create, fail_task_create;
 static unsigned task_creates, mutex_deletes;
+static unsigned bus_wait_ms, release_at_ms, change_usb_at_ms;
+static atomic_bool probe_held, release_probe;
 static pthread_mutex_t bus = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t usb_lock = PTHREAD_MUTEX_INITIALIZER;
 static _Thread_local bool inside_usb_lock;
@@ -49,7 +52,7 @@ static pthread_cond_t gate_changed = PTHREAD_COND_INITIALIZER;
 static bool block_identity, block_write, entered, released;
 static char trace[64];
 static size_t trace_length;
-static char last_operation[128];
+static char last_operation[EVENT_JOURNAL_PAYLOAD_MAX + 1];
 
 static void mark(char event)
 {
@@ -105,8 +108,22 @@ SemaphoreHandle_t xSemaphoreCreateMutex(void)
 }
 BaseType_t xSemaphoreTake(SemaphoreHandle_t mutex, TickType_t ticks)
 {
-    assert(ticks == 0); /* the production control path MUST never wait */
+    assert(ticks == 0 || ticks == 20);
     int result = pthread_mutex_trylock(mutex);
+    if (result == EBUSY && ticks) {
+        bus_wait_ms += ticks;
+        atomic_fetch_add(&clock_us, ticks * 1000);
+        if (change_usb_at_ms && bus_wait_ms >= change_usb_at_ms) {
+            change_usb_at_ms = 0;
+            atomic_fetch_add(&usb_generation, 1);
+        }
+        if (release_at_ms && bus_wait_ms >= release_at_ms) {
+            release_at_ms = 0;
+            atomic_store(&release_probe, true);
+            while (atomic_load(&probe_held)) sched_yield();
+        }
+        result = pthread_mutex_trylock(mutex);
+    }
     assert(result == 0 || result == EBUSY);
     return result == 0 ? pdTRUE : pdFALSE;
 }
@@ -128,7 +145,11 @@ BaseType_t xTaskCreate(void (*entry)(void *), const char *name, uint32_t stack,
     ++task_creates;
     return fail_task_create ? pdFALSE : pdPASS;
 }
-void vTaskDelay(TickType_t ticks) { (void)ticks; assert(!"background task not scheduled by host"); }
+void vTaskDelay(TickType_t ticks)
+{
+    assert(ticks == 20); /* only the pending command sleeps through cooldown */
+    atomic_fetch_add(&clock_us, ticks * 1000);
+}
 void led_status_post(led_status_event_t event) { (void)event; }
 /* Wi-Fi is deliberately always offline. Any restored Wi-Fi dependency is also
  * detected by the zero-call assertion at program end. */
@@ -306,13 +327,15 @@ static void test_guard_and_wifi_independence(void)
     assert(!strcmp(trace, "IG") && !atomic_load(&physical_writes));
     setup();
     guard.expire_on_identity = false;
-    assert(adh_open_e100_if(1, 1, server_guard, &guard) == ADH_OPEN_ACCEPTED);
+    assert(adh_open_e100_command(1, 1, "12345678-0000-0000-0000-000000000001", server_guard, &guard) == ADH_OPEN_ACCEPTED);
+    assert(strstr(last_operation, "\"commandId\":\"12345678-0000-0000-0000-000000000001\""));
+    assert(strstr(last_operation, "\"fc10Ack\":true") && strstr(last_operation, "\"adhMs\":"));
     assert(!strcmp(trace, "IGLGW") && atomic_load(&guard_calls) == 2);
     setup();
     /* Null guard means explicitly local operation, not a Wi-Fi/session guard. */
     assert(adh_open_e100(10, 4) == ADH_OPEN_ACCEPTED);
     assert(!strcmp(trace, "ILW") && atomic_load(&physical_writes) == 1);
-    assert(strstr(last_operation, "\"mechanical_confirmed\":false"));
+    assert(strstr(last_operation, "\"mechanical_confirmed\":false") && !strstr(last_operation, "commandId"));
     assert(strstr(last_operation, "\"outcome\":\"accepted\""));
     setup();
     event_failure = true;
@@ -507,6 +530,67 @@ static void test_exclusive_bus_and_maintenance(void)
     puts("PASS pthread exclusivity: identity/FC10 bus owner and maintenance deny local+ERP callers");
 }
 
+/* Real ADH exclusion, real FC03/FC10 framing. The host advances an artificial
+ * tick clock on contention so thread scheduling cannot change the scenarios. */
+static void *probe_owner(void *context)
+{
+    (void)context;
+    assert(adh_local_maintenance_acquire() == ESP_OK);
+    adh_local_maintenance_probe();
+    atomic_store(&probe_held, true);
+    while (!atomic_load(&release_probe)) sched_yield();
+    adh_local_maintenance_release();
+    atomic_store(&probe_held, false);
+    return NULL;
+}
+static bool valid_until(const void *context)
+{
+    return authorization_live && esp_timer_get_time() < *(const int64_t *)context;
+}
+static void test_erp_contention(void)
+{
+    const char *id = "62215372-24f1-4355-8ad8-b9917156bfe4";
+    enum scenario { SHORT, LONG, EXPIRED, REPLUG, LOST_ACK, BAD_IDENTITY };
+    for (enum scenario mode = SHORT; mode <= BAD_IDENTITY; ++mode) {
+        setup();
+        atomic_store(&release_probe, false);
+        atomic_store(&probe_held, false);
+        bus_wait_ms = 0;
+        release_at_ms = (mode == SHORT || mode == LOST_ACK || mode == BAD_IDENTITY) ? 60 : 0;
+        change_usb_at_ms = mode == REPLUG ? 40 : 0;
+        int64_t until = esp_timer_get_time() + (mode == EXPIRED ? 40000 : 15000000);
+        if (mode == LOST_ACK) ack_mode = ACK_LOST_SENT;
+        pthread_t owner;
+        assert(pthread_create(&owner, NULL, probe_owner, NULL) == 0);
+        while (!atomic_load(&probe_held)) sched_yield();
+        if (mode == BAD_IDENTITY) identity_mode = ID_MODEL;
+        const uint32_t accepted = operation_snapshot().fc10_ack_count;
+        adh_open_result_t result = adh_open_e100_command(10, 4, id, valid_until, &until);
+        atomic_store(&release_probe, true);
+        assert(pthread_join(owner, NULL) == 0);
+        if (mode == SHORT || mode == LOST_ACK || mode == BAD_IDENTITY) {
+            assert(bus_wait_ms == 60 && atomic_load(&identities) == 2);
+            assert(atomic_load(&write_attempts) == (unsigned)(mode != BAD_IDENTITY));
+            assert(atomic_load(&physical_writes) == (unsigned)(mode != BAD_IDENTITY));
+            assert(result == (mode == SHORT ? ADH_OPEN_ACCEPTED :
+                              mode == LOST_ACK ? ADH_OPEN_UNKNOWN : ADH_OPEN_NOT_SENT));
+        } else {
+            assert(bus_wait_ms == (mode == LONG ? 600u : 40u));
+            assert(atomic_load(&identities) == 1);
+            assert(!atomic_load(&write_attempts) && !atomic_load(&physical_writes));
+            assert(result == (mode == LONG ? ADH_OPEN_BUSY : ADH_OPEN_NOT_SENT));
+            assert(strstr(last_operation, mode == LONG ? "bus_occupied" : "bus_wait_invalidated"));
+        }
+        assert(operation_snapshot().fc10_ack_count == accepted + (mode == SHORT));
+    }
+    setup();
+    assert(adh_open_e100(1, 1) == ADH_OPEN_ACCEPTED);
+    int64_t start = esp_timer_get_time(), until = start + 15000000;
+    assert(adh_open_e100_command(10, 4, id, valid_until, &until) == ADH_OPEN_ACCEPTED);
+    assert(esp_timer_get_time() - start == 400000 && atomic_load(&physical_writes) == 2);
+    puts("PASS FC03 contention: short 60ms -> 1 FC10; 600ms busy/lease expiry/USB replug -> 0; lost ACK -> 1 then UNKNOWN; fresh identity and full 400ms cooldown respected");
+}
+
 static void test_shared_operation_telemetry(void)
 {
     uint32_t unknowns = operation_snapshot().unknown_count;
@@ -552,7 +636,11 @@ static void test_shared_operation_telemetry(void)
 
     setup();
     ack_mode = ACK_EX6;
-    assert(adh_open_e100(10, 2) == ADH_OPEN_REJECTED);
+    const char *declined_id="00000000-0000-4000-8000-000000000042";
+    assert(adh_open_e100_command(10,2,declined_id,NULL,NULL)==ADH_OPEN_REJECTED);
+    adh_local_operation_status_t refused=operation_snapshot();
+    assert(!strcmp(refused.refusal_id,declined_id) && !strcmp(refused.refusal_reason,"fc10_exception_06"));
+    assert(strstr(last_operation,"fc10_exception_06"));
     expect_operation(10, 2, ADH_OPEN_REJECTED, unknowns);
     assert(atomic_load(&op_event_calls) == 1);
 
@@ -569,12 +657,32 @@ static void test_shared_operation_telemetry(void)
     puts("PASS shared operation telemetry: local/ERP shared latest attempt, early returns, one event, UNKNOWN cumulative");
 }
 
+static void test_valid_fc10_ack_counter(void)
+{
+    uint32_t before=operation_snapshot().fc10_ack_count;
+    setup(); event_failure=true;
+    assert(adh_open_e100(2,1)==ADH_OPEN_ACCEPTED);
+    assert(operation_snapshot().fc10_ack_count==before+1);
+    /* Includes cooldown, explicit exception, bad CRC and lost ACK. */
+    assert(adh_open_e100(2,1)==ADH_OPEN_BUSY);
+    for(unsigned i=0;i<3;i++) {
+        setup();ack_mode=i==0?ACK_EX6:i==1?ACK_BAD_CRC:ACK_LOST_SENT;
+        assert(adh_open_e100(2,1)!=ADH_OPEN_ACCEPTED);
+    }
+    assert(operation_snapshot().fc10_ack_count==before+1);
+    setup(); identity_mode=ID_FW;
+    assert(adh_open_e100(2,1)==ADH_OPEN_NOT_SENT);
+    assert(operation_snapshot().fc10_ack_count==before+1);
+    puts("PASS FC10 ACK counter increments only on valid Modbus ACK even when the event queue is full");
+}
+
 #ifdef ADH_RUNTIME_WHITEBOX
 static void test_unknown_counter_saturation(void)
 {
     /* Test-only private-state seed; both increments execute the real API body. */
     portENTER_CRITICAL(&s_status_lock);
     s_operation.unknown_count = UINT32_MAX - 1;
+    s_operation.fc10_ack_count = UINT32_MAX - 1;
     portEXIT_CRITICAL(&s_status_lock);
     setup(); ack_mode = ACK_LOST_SENT;
     assert(adh_open_e100(1, 2) == ADH_OPEN_UNKNOWN);
@@ -586,6 +694,9 @@ static void test_unknown_counter_saturation(void)
     setup();
     assert(adh_open_e100(3, 4) == ADH_OPEN_ACCEPTED);
     expect_operation(3, 4, ADH_OPEN_ACCEPTED, UINT32_MAX);
+    assert(operation_snapshot().fc10_ack_count==UINT32_MAX);
+    setup();assert(adh_open_e100(3,4)==ADH_OPEN_ACCEPTED);
+    assert(operation_snapshot().fc10_ack_count==UINT32_MAX);
     puts("PASS white-box actual-source saturation: UINT32_MAX-1 -> MAX -> MAX, never wraps or resets");
 }
 #endif
@@ -600,7 +711,9 @@ int main(void)
     test_unknown_no_retry_and_cooldown();
     test_generation_and_input();
     test_exclusive_bus_and_maintenance();
+    test_erp_contention();
     test_shared_operation_telemetry();
+    test_valid_fc10_ack_counter();
 #ifdef ADH_RUNTIME_WHITEBOX
     test_unknown_counter_saturation();
 #endif

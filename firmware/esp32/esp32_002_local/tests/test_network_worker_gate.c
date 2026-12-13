@@ -32,6 +32,13 @@ static erp_journal_t journal;
 static jmp_buf exit_loop;
 static unsigned notifications, polls, executions, receipts, ticks;
 static bool complete_execution;
+static bool inject_poll_timeout;
+#if CONFIG_CAB_ETHERNET_ONLY
+static unsigned network_errors, last_delay;
+bool ethernet_link_has_ip(void) { return true; }
+void network_manager_note_poll(bool valid) { if (!valid) ++network_errors; }
+#endif
+static bool cabinet_busy, empty_poll;
 static bool ready, legacy, net_good=true, cabinet_good=true;
 static uint32_t ulTaskNotifyTake(int clear,uint32_t timeout)
 {
@@ -40,19 +47,33 @@ static uint32_t ulTaskNotifyTake(int clear,uint32_t timeout)
     unsigned n=notifications;notifications=0;return n;
 }
 static void xTaskNotifyGive(TaskHandle_t handle) {assert(handle==worker_handle);++notifications;}
-static void vTaskDelay(unsigned ticks_) {(void)ticks_;longjmp(exit_loop,2);}
-static void vTaskDelete(void *task) {(void)task;longjmp(exit_loop,3);}
+static void vTaskDelay(unsigned ticks_) {
+#if CONFIG_CAB_ETHERNET_ONLY
+    last_delay = ticks_;
+#endif
+    (void)ticks_; longjmp(exit_loop,2);
+}
+static bool storage_fault;
+bool erp_recovery_storage_fault(void) { return storage_fault; }
+bool erp_recovery_claim_begin(void) { return true; }
+void erp_recovery_claim_end(void) {}
+void erp_recovery_worker_progress(void) {}
+esp_err_t erp_recovery_start(void) {return ESP_OK;}
 void network_manager_refresh(void) {}
 uint32_t network_manager_generation(void) {return 42;}
 network_transport_t network_manager_transport(void) {return NETWORK_ETHERNET;}
 bool network_manager_is_current(uint32_t g) {return net_good && g==42;}
 static bool clock_ready(void) {return true;}
-void adh_local_status(adh_local_status_t *s) {memset(s,0,sizeof *s);s->online=s->qualified=cabinet_good;}
+void adh_local_status(adh_local_status_t *s) {memset(s,0,sizeof *s);s->online=s->qualified=cabinet_good;s->busy=cabinet_busy;}
 esp_err_t server_session_tick(bool on,bool qualified,bool busy) {(void)on;(void)qualified;(void)busy;++ticks;return ESP_OK;}
 bool server_session_ready(void) {return ready;}
 bool server_session_legacy_mode(void) {return legacy;}
-void server_session_legacy_response(uint32_t g) {if(legacy && g==42)ready=true;}
-esp_err_t erp_gateway_poll(erp_gateway_command_t *c,bool *available) {++polls;memset(c,0,sizeof *c);c->generation=42;*available=true;return ESP_OK;}
+void server_session_poll_response(uint32_t g) {if(legacy && g==42)ready=true;}
+esp_err_t erp_gateway_poll(erp_gateway_command_t *c,bool *available) {
+    ++polls; memset(c,0,sizeof *c); c->generation=42; *available=!inject_poll_timeout && !empty_poll;
+    if (inject_poll_timeout) {ready=false; return ESP_ERR_TIMEOUT;}
+    return ESP_OK;
+}
 static esp_err_t execute(const erp_gateway_command_t *c,uint32_t g) {
     assert(c->generation==g && ready);
     ++executions;
@@ -60,6 +81,7 @@ static esp_err_t execute(const erp_gateway_command_t *c,uint32_t g) {
     journal.pending=true;
     return ESP_OK;
 }
+int64_t esp_timer_get_time(void) { return 1000; }
 static void report_pending(void) {
     ++receipts;
     if (complete_execution) {
@@ -85,6 +107,17 @@ int main(void)
     assert(erp_worker_activate()==ESP_OK && notifications==1);
     assert(erp_worker_activate()==ESP_ERR_INVALID_STATE && notifications==1);
     assert(run_once()==2 && polls==0 && executions==0 && ticks==1); /* Strict v1 not ready: no poll. */
+#if CONFIG_CAB_ETHERNET_ONLY
+    reset_counts();ready=true;cabinet_busy=true;
+    assert(run_once()==2 && polls==0 && executions==0 && ticks==0 && last_delay==100);
+    cabinet_busy=false;empty_poll=true;reset_counts();
+    assert(run_once()==2 && polls==1 && executions==0 && last_delay==350);
+    empty_poll=false;
+    reset_counts();ready=true;inject_poll_timeout=true;
+    assert(run_once()==2 && polls==1 && !executions && network_errors==1 && last_delay==500);
+    reset_counts();inject_poll_timeout=false;
+    assert(run_once()==2 && polls==0 && !executions && ticks==1 && last_delay==500);
+#endif
     reset_counts();ready=true;assert(run_once()==4 && polls==1 && executions==1);
     reset_counts();complete_execution=true;assert(run_once()==5 && receipts==1);
     complete_execution=false;journal.pending=false;
@@ -93,6 +126,9 @@ int main(void)
     journal.pending=false;reset_counts();ready=true;session_configured=false;assert(run_once()==2 && polls==0 && executions==0);
     session_configured=true;reset_counts();cabinet_good=false;assert(run_once()==2 && polls==0 && executions==0);
     cabinet_good=true;reset_counts();net_good=false;assert(run_once()==2 && polls==0 && executions==0);
+    reset_counts();storage_fault=true;net_good=true;cabinet_good=true;ready=true;
+    assert(run_once()==2 && polls==0 && ticks==1 && executions==0 && receipts==0);
+    storage_fault=false;
     /* Request denies the actual final pre-FC10 guard immediately, while the
      * quiescence ACK is withheld until the verbatim worker loop boundary. */
     net_good=true;cabinet_good=true;ready=true;

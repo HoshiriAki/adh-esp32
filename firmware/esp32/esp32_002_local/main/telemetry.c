@@ -27,7 +27,7 @@ esp_err_t telemetry_snapshot(char *json, size_t capacity, network_transport_t li
     event_journal_stats_t stats;
     esp_err_t e = event_journal_get_stats(&stats);
     char events[128] = "null";
-    if (e == ESP_OK) snprintf(events, sizeof events, "{\"durable\":%u,\"staged\":%u,\"storageError\":%d}", (unsigned)stats.durable_count, (unsigned)stats.staged_count, stats.storage_error);
+    if (e == ESP_OK) snprintf(events, sizeof events, "{\"durable\":%u,\"staged\":%u,\"storageError\":%d,\"stagingDropsBoot\":%u}", (unsigned)stats.durable_count, (unsigned)stats.staged_count, stats.storage_error, (unsigned)stats.staged_drops);
     adh_local_status_t adh; adh_local_status(&adh);
     ml307_status_t cell; ml307_at_status(&cell);
     char cell_dbm[16] = "null", cell_raw[16] = "null";
@@ -47,7 +47,10 @@ esp_err_t telemetry_snapshot(char *json, size_t capacity, network_transport_t li
         if (cell.ipv6[0]) snprintf(ipv6, sizeof ipv6, "\"%s\"", cell.ipv6);
     }
     adh_local_operation_status_t operation; adh_local_operation_status(&operation);
-    char last[192] = "null";
+    char last[192] = "null", refusal[160] = "null";
+    if (operation.refusal_reason)
+        snprintf(refusal, sizeof refusal, "{\"commandId\":\"%.36s\",\"reason\":\"%s\",\"uptimeMs\":\"%llu\"}",
+                 operation.refusal_id, operation.refusal_reason, (unsigned long long)operation.refusal_ms);
     static const char *const outcomes[] = {"accepted", "not_sent", "unknown", "busy", "rejected"};
     if (operation.available && (unsigned)operation.result < sizeof outcomes/sizeof outcomes[0])
         snprintf(last, sizeof last, "{\"row\":%u,\"column\":%u,\"result\":\"%s\",\"uptimeMs\":\"%llu\"}", operation.row, operation.column, outcomes[operation.result], (unsigned long long)operation.uptime_ms);
@@ -56,11 +59,11 @@ esp_err_t telemetry_snapshot(char *json, size_t capacity, network_transport_t li
     if (ota.enabled) snprintf(release, sizeof release, "%lu", (unsigned long)ota.running_release);
     snprintf(ota_json, sizeof ota_json, "{\"enabled\":%s,\"phase\":\"%s\",\"lastResult\":%d,\"lastCheckMs\":\"%llu\",\"runningRelease\":%s}",
         ota.enabled?"true":"false", ota.phase?ota.phase:"unknown", ota.last_result, (unsigned long long)ota.last_check_ms, release);
-    int n = snprintf(json, capacity, "{\"transport\":\"%s\",\"rssiDbm\":%s,\"uptimeMs\":\"%llu\",\"resetReason\":%u,\"freeHeapBytes\":%u,\"events\":%s,\"adh\":{\"online\":%s,\"qualified\":%s,\"busy\":%s,\"firmwareVersion\":%u,\"modelCode\":%u,\"capability\":%u},\"cellular\":{\"state\":%u,\"simReady\":%s,\"registered\":%s,\"attached\":%s,\"pdpState\":\"%s\",\"pdpContextCount\":%u,\"activeCid\":%s,\"ipv4\":%s,\"ipv6\":%s,\"rssiRaw\":%s,\"rssiDbm\":%s,\"rssiCached\":true},\"operation\":{\"last\":%s,\"unknownCountBoot\":%lu},\"ota\":%s,\"diagnostics\":{\"networkState\":%u,\"cellularTlsCapable\":%s}}",
+    int n = snprintf(json, capacity, "{\"transport\":\"%s\",\"rssiDbm\":%s,\"uptimeMs\":\"%llu\",\"resetReason\":%u,\"freeHeapBytes\":%u,\"events\":%s,\"adh\":{\"online\":%s,\"qualified\":%s,\"busy\":%s,\"firmwareVersion\":%u,\"modelCode\":%u,\"capability\":%u},\"cellular\":{\"state\":%u,\"simReady\":%s,\"registered\":%s,\"attached\":%s,\"pdpState\":\"%s\",\"pdpContextCount\":%u,\"activeCid\":%s,\"ipv4\":%s,\"ipv6\":%s,\"rssiRaw\":%s,\"rssiDbm\":%s,\"rssiCached\":true},\"operation\":{\"last\":%s,\"unknownCountBoot\":%lu,\"fc10AckCountBoot\":%lu,\"lastRefusal\":%s},\"ota\":%s,\"diagnostics\":{\"networkState\":%u,\"cellularTlsCapable\":%s}}",
         transport, rssi, (unsigned long long)(esp_timer_get_time()/1000), (unsigned)esp_reset_reason(), (unsigned)esp_get_free_heap_size(), events,
         adh.online?"true":"false", adh.qualified?"true":"false", adh.busy?"true":"false", adh.fw_version, adh.model_code, adh.capability,
         cell.state, cell.sim_ready?"true":"false", cell.registered?"true":"false", cell.attached?"true":"false", pdp_state, cell.pdp_context_count, active_cid, ipv4, ipv6, cell_raw, cell_dbm,
-        last, (unsigned long)operation.unknown_count, ota_json, network_manager_state(), ml307_at_https_available()?"true":"false");
+        last, (unsigned long)operation.unknown_count, (unsigned long)operation.fc10_ack_count, refusal, ota_json, network_manager_state(), ml307_at_https_available()?"true":"false");
     return n < 0 || (size_t)n >= capacity ? ESP_ERR_INVALID_SIZE : ESP_OK;
 }
 static const cJSON *unique(const cJSON *o, const char *name)
