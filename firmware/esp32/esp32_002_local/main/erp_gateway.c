@@ -281,6 +281,11 @@ esp_err_t erp_gateway_poll(erp_gateway_command_t *command, bool *available)
     }
     cJSON_Delete(document);
 #if CONFIG_CAB_ETHERNET_ONLY
+    if (!network_manager_finish_lease_retry(error == ESP_OK) && error == ESP_OK) {
+        *available = false;
+        memset(command, 0, sizeof *command);
+        error = ESP_ERR_INVALID_STATE;
+    }
     if (error == ESP_OK) poll_ticket[0] = 0;
 #endif
     if (error != ESP_OK) network_manager_server_result(generation, false);
@@ -310,6 +315,9 @@ esp_err_t erp_gateway_report(const char *id, erp_gateway_outcome_t outcome)
         member_equals(operation, "status", "needs_review");
     bool received = terminal && member_equals(operation, "id", id);
     cJSON_Delete(document);
+#if CONFIG_CAB_ETHERNET_ONLY
+    received = network_manager_finish_lease_retry(received);
+#endif
     return received ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
 

@@ -2,6 +2,7 @@
 #include <assert.h>
 #include "../main/erp_gateway.c"
 
+bool network_manager_finish_lease_retry(bool valid) { return valid; }
 static int64_t now = 1000000;
 static int random_byte, mode, calls;
 static char reserved[96];

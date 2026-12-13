@@ -1,4 +1,7 @@
 #include "network_manager.h"
+#if CONFIG_CAB_ETHERNET_ONLY
+#include "server_session.h"
+#endif
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
@@ -261,6 +264,32 @@ static void unlock_routes(void)
 
 #if CONFIG_CAB_ETHERNET_ONLY
 static network_wired_failure_t last_wired_failure;
+static network_lease_retry_stats_t lease_retries;
+static uint32_t awaiting_validation; /* single ERP request owner */
+static void count_lease_retry(uint32_t *counter)
+{
+    lock_routes();
+    if (*counter != UINT32_MAX) ++*counter;
+    unlock_routes();
+}
+network_lease_retry_stats_t network_manager_lease_retry_stats(void)
+{
+    lock_routes();
+    network_lease_retry_stats_t counters = lease_retries;
+    unlock_routes();
+    return counters;
+}
+bool network_manager_finish_lease_retry(bool valid)
+{
+    const uint32_t epoch = awaiting_validation;
+    if (!epoch) return valid;
+    awaiting_validation = 0;
+    bool recovered = valid && server_session_retry_until(epoch) && network_manager_is_current(epoch);
+    count_lease_retry(recovered ? &lease_retries.recovered : &lease_retries.escalated);
+    if (!recovered) (void)network_manager_server_result(epoch, false);
+    return recovered;
+}
+
 network_wired_failure_t network_manager_last_wired_failure(void)
 {
     lock_routes();
@@ -605,10 +634,14 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
     https_diagnostics_t diagnostics = {.stage = "setup"};
     const char *name = request_name(url);
     bool repeatable = !strcmp(name, "result") || (!strcmp(name, "poll") && strcmp(json, "{}"));
-    const int64_t latest_finish = repeatable ? started + 7000000 : 0;
+    int64_t latest_finish = repeatable ? started + 7000000 : 0;
+    /* Snapshot the already granted v1 lease before any transport failure. */
+    const int64_t original_lease = repeatable && network_manager_server_online()
+        ? server_session_retry_until(epoch) : 0;
+    bool saw_io_timeout = false, second_round = false;
     esp_err_t err;
     network_wired_failure_t failure = {0};
-    unsigned attempt = 1;
+    unsigned attempt = 1, first_round_attempts = 0;
     for (;; ++attempt) {
         int64_t attempt_start = esp_timer_get_time();
         err = https_post_observed_until(url, json, auth, response, capacity, status, &diagnostics, latest_finish);
@@ -624,12 +657,31 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
         bool interrupted_io = err != ESP_OK && diagnostics.stage &&
             (!strcmp(diagnostics.stage, "read") || !strcmp(diagnostics.stage, "write") ||
              !strcmp(diagnostics.stage, "wait_read") || !strcmp(diagnostics.stage, "wait_write"));
-        if (!repeatable || attempt >= 3 || !interrupted_io || diagnostics.certificate_flags ||
-            esp_timer_get_time() + 250000 >= latest_finish ||
-            !network_manager_is_current(epoch) || !network_manager_server_online()) break;
-        /* An interrupted warm/cold request released its socket. The same
-         * authenticated payload is safe to replay, at most twice. DNS,
-         * certificate, authentication and link faults use normal recovery. */
+        const int64_t now = esp_timer_get_time();
+        const bool safe_status = *status <= 0 || *status == 200;
+        const bool clean = !diagnostics.certificate_flags && !diagnostics.tls_error && safe_status;
+        if (interrupted_io && err == ESP_ERR_TIMEOUT && clean) saw_io_timeout = true;
+        bool current_session = repeatable && network_manager_is_current(epoch) && network_manager_server_online();
+        unsigned in_round = second_round ? attempt - first_round_attempts : attempt;
+        if (current_session && clean && interrupted_io && in_round < 3 && now + 250000 < latest_finish)
+            continue;
+        /* A cold socket can time out connecting after the original positive
+         * read/write-timeout evidence. Reject every TLS/HTTP/link/DNS error
+         * with ambiguous security or topology and never renew the lease here. */
+        bool cold_connect = diagnostics.stage && !strcmp(diagnostics.stage, "connect_tls");
+        bool transport_failure = (interrupted_io && err == ESP_ERR_TIMEOUT) ||
+            (cold_connect && (err == ESP_ERR_TIMEOUT || diagnostics.tcp_connect_failure));
+        if (!second_round && current_session && saw_io_timeout && clean && transport_failure &&
+            original_lease > now + 250000 && server_session_retry_until(epoch) == original_lease &&
+            now / 1000000 - network_manager_last_ack_sec() <= 15) {
+            latest_finish = now + 4000000;
+            if (original_lease < latest_finish) latest_finish = original_lease;
+            first_round_attempts = attempt;
+            second_round = true;
+            count_lease_retry(&lease_retries.used);
+            continue; /* identical URL/body immediately, without returning to the worker */
+        }
+        break;
     }
     if (failure.request) {
         failure.retries = attempt - 1; /* actual repeat calls, including a successful retry */
@@ -645,6 +697,18 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
     esp_err_t err = send(url, json, auth, response, capacity, status);
 #endif
     network_manager_refresh();
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (second_round) {
+        if (err == ESP_OK && *status == 200 && server_session_retry_until(epoch) == original_lease &&
+            network_manager_is_current(epoch)) {
+            awaiting_validation = epoch;
+        } else {
+            count_lease_retry(&lease_retries.escalated);
+            (void)network_manager_server_result(epoch, false);
+            return err == ESP_OK ? ESP_ERR_INVALID_RESPONSE : err;
+        }
+    }
+#endif
     if (!network_manager_is_current(epoch)) return ESP_ERR_INVALID_STATE;
 #if CONFIG_CAB_ETHERNET_ONLY
     if (optional_timeout) return err;

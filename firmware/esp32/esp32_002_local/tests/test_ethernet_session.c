@@ -362,6 +362,9 @@ static void wifi_recovery_failures(void)
     }
     puts("PASS WiFi candidate timeout/wrongACK/real lateACK/rawRNG1/2/3/epoch/drop/default failure/nullNative preserve valid Cell + exact eventACK +60s; postsetter rollback restores captured Ethernet pointer; genuine base invalidation never revives old authorization or resets active");
 }
+#ifdef LEASE_RETRY_HOST_TEST
+#define main existing_session_tests
+#endif
 int main(void)
 {
     assert(original_network_main()==0); /* 10000 cycles + original exact WiFi/cell clocks */

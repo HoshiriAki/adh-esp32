@@ -1,0 +1,93 @@
+/* Real gateway JSON/receipt parser, real session (HELLO/READY), real route
+ * epochs, real manager retry loop. Only HTTPS/RTOS/ethernet I/O are fixtures. */
+#define LEASE_RETRY_HOST_TEST
+#include "test_ethernet_session.c"
+#undef main
+static const char *scenario;
+static unsigned hello_count, ready_count, business;
+static uint32_t initial_generation;
+static int64_t started_at, lease_deadline;
+static char first_url[200], first_json[150];
+static bool is(const char *mode) { return !strcmp(scenario, mode); }
+esp_err_t https_post_observed_until(const char *url, const char *json, const char *auth,
+        char *response,size_t capacity,int *status, https_diagnostics_t *diag,int64_t until)
+{
+    *diag=(https_diagnostics_t){.stage="http_complete"};
+    if (strstr(url,"/session/")) {
+        if (strstr(url,"/bootstrap")) ++hello_count; else ++ready_count;
+        return base_native_post(url,json,auth,response,capacity,status);
+    }
+    assert(strstr(url,"/poll") || strstr(url,"/result"));
+    assert(network_manager_generation()==initial_generation);
+    assert(network_manager_transport()==NETWORK_ETHERNET);
+    assert(network_manager_server_online() == !is("legacy"));
+    if (++business==1) {
+        strcpy(first_url,url);strcpy(first_json,json);
+        assert(until==started_at+7000000);
+        *diag=(https_diagnostics_t){.reused=true,.stage=is("first_connect")?"connect_tls":"read"};
+        now_us+=1500000;
+        *status=-1;return ESP_ERR_TIMEOUT;
+    }
+    assert(!strcmp(url,first_url) && !strcmp(json,first_json));
+    if (business==2) {
+        assert(until==started_at+7000000);
+        now_us=until;
+        *diag=(https_diagnostics_t){.stage=is("dns")?"dns":"connect_tls",
+                                    .tcp_connect_failure=is("native_connect")};
+        *status=-1;
+        if (is("link")) ++eth;
+        if (is("certificate")) diag->certificate_flags=2;
+        if (is("revoked")) { *status=401;return ESP_OK; }
+        return (is("native_connect") || is("unknown_tls"))?ESP_FAIL:ESP_ERR_TIMEOUT;
+    }
+    /* Same synchronous call re-enters immediately: no worker sleep, no
+     * telemetry or HELLO, no new URL/body or lease extension. */
+    assert(business==3 && now_us==started_at+7000000);
+    assert(hello_count==1 && ready_count==1);
+    assert(server_session_retry_until(initial_generation)==lease_deadline);
+    assert(until==started_at+11000000);
+    assert(network_manager_last_ack_sec()==(unsigned)(started_at/1000000));
+    if (is("continuous")) {
+        now_us=until;*status=-1;diag->stage="read";return ESP_ERR_TIMEOUT;
+    }
+    now_us+=110000; *status=200;
+    if (is("protocol")) strcpy(response,"{}");
+    else if(strstr(url,"/poll")) strcpy(response,"{\"command\":null}");
+    else strcpy(response,"{\"operation\":{\"id\":\"01234567-89ab-cdef-0123-456789abcdef\",\"status\":\"completed\"}}");
+    return ESP_OK;
+}
+int main(int argc,char **argv)
+{
+    assert(argc==2);scenario=argv[1];
+    now_us=20000000; eth=9; lease_ms=is("expired")?6500:60000;
+    assert(erp_gateway_init()==ESP_OK && server_session_init()==ESP_OK);
+    network_manager_refresh();
+    initial_generation=network_manager_generation();
+    if (is("legacy")) { /* no authenticated v1 lease at entry */ }
+    else handshake();
+    if (is("stale_ack")) now_us+=17000000;
+    lease_deadline=server_session_retry_until(initial_generation);
+    started_at=now_us;
+    unsigned ack_before=network_manager_last_ack_sec();
+    erp_gateway_command_t command;bool available=true;
+    esp_err_t result=is("result")?erp_gateway_report("01234567-89ab-cdef-0123-456789abcdef", ERP_GATEWAY_ACCEPTED):
+                                 erp_gateway_poll(&command,&available);
+    network_lease_retry_stats_t s=network_manager_lease_retry_stats();
+    bool accepted=is("poll")||is("result")||is("native_connect");
+    bool used=accepted||is("continuous")||is("protocol");
+    assert(s.used==(unsigned)used && s.recovered==(unsigned)accepted && s.escalated==(unsigned)(used&&!accepted));
+    assert(business==(used?3u:is("first_connect")||is("legacy")?1u:2u));
+    if (accepted) {
+        assert(result==ESP_OK && network_manager_generation()==initial_generation);
+        assert(server_session_retry_until(initial_generation)==lease_deadline && network_manager_last_ack_sec()==ack_before);
+        assert(hello_count==1 && ready_count==1);
+        char stats[1536];assert(telemetry_snapshot(stats,sizeof stats, NETWORK_ETHERNET)==ESP_OK);
+        assert(strstr(stats,"\"leaseRetry\":{\"used\":1,\"recovered\":1,\"escalated\":0}"));
+    } else {
+        assert(result!=ESP_OK && (!network_manager_is_current(initial_generation) || !server_session_ready()));
+        assert(now_us<=started_at+11000000);
+    }
+    printf("PASS lease retry %s: %u business POST, counters %u/%u/%u, total %.3fs\n",
+           scenario,business,s.used,s.recovered,s.escalated,(double)(now_us-started_at)/1000000);
+    return 0;
+}

@@ -37,6 +37,7 @@ void https_release_idle_connection(void) {}
 esp_err_t https_post(const char *u,const char *j,const char *a,char *r,size_t n,int *s)
 { (void)u;(void)j;(void)a;(void)r;(void)n;*s=0;return ESP_ERR_TIMEOUT; }
 #if CONFIG_CAB_ETHERNET_ONLY
+int64_t server_session_retry_until(uint32_t epoch) { (void)epoch; return 0; }
 static unsigned success_attempt;
 static unsigned route_attempts;
 static char first_path[128], first_body[96];

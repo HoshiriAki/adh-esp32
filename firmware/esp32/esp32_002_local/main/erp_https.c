@@ -16,6 +16,9 @@
 #include "esp_timer.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#if CONFIG_CAB_ETHERNET_ONLY
+#include "esp_tls_errors.h"
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -585,7 +588,17 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
         /* Custom wrapper has its own error storage. Actual certificate errors
          * belong to native TLS base; read them before destroying either handle. */
         int tls_error = 0, flags = 0;
-        esp_tls_get_and_clear_last_error(esp_transport_get_error_handle(bounded->base), &tls_error, &flags);
+        esp_err_t native_error = esp_tls_get_and_clear_last_error(esp_transport_get_error_handle(bounded->base), &tls_error, &flags);
+#if CONFIG_CAB_ETHERNET_ONLY
+        /* These SDK reasons are socket-level connect/timeout errors. A generic
+         * failure during TLS handshake is not enough to preserve the lease. */
+        diagnostics->tcp_connect_failure = error == ESP_ERR_HTTP_CONNECT &&
+            !strcmp(bounded->stage, "connect_tls") &&
+            (native_error == ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST ||
+             native_error == ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT);
+#else
+        (void)native_error;
+#endif
         if (tls_error) diagnostics->tls_error = tls_error;
         if (flags) diagnostics->certificate_flags = flags;
         if (bounded->expired) error = ESP_ERR_TIMEOUT;

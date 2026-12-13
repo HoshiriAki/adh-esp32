@@ -23,7 +23,7 @@ def main():
     if not (cjson/'cJSON.c').is_file():
         raise SystemExit('Set CJSON_DIR or IDF_PATH to existing cJSON source')
     files = list((PROJECT/'main').glob('*.c')) + list((PROJECT/'main').glob('*.h'))
-    files += [PROJECT/'tests'/n for n in ('test_network_session.c','test_ethernet_session.c','test_ethernet_generation.c','test_poll_ticket.c','test_ethernet_session.py')]
+    files += [PROJECT/'tests'/n for n in ('test_network_session.c','test_ethernet_session.c','test_ethernet_generation.c','test_poll_ticket.c','test_lease_retry.c','test_ethernet_session.py')]
     files += [p for folder in ('network_stubs','ethernet_session_stubs') for p in (PROJECT/'tests'/folder).rglob('*') if p.is_file()]
     hashes = {}
     for source in sorted(files):
@@ -55,12 +55,17 @@ def main():
     wired_command.insert(1, '-DCONFIG_CAB_ETHERNET_ONLY=1')
     ticket_command = [*wired_command[:wired_command.index('tests/test_ethernet_generation.c')],
         'tests/test_poll_ticket.c', 'cjson/cJSON.c', '-lm',gc_sections,'-o',str((out/'poll-ticket').resolve())]
+    lease_command = ['tests/test_lease_retry.c' if arg == 'tests/test_ethernet_session.c' else arg for arg in command]
+    lease_command.insert(1, '-DCONFIG_CAB_ETHERNET_ONLY=1')
+    lease_command[-1] = str((out/'lease-retry').resolve())
+    lease_checks = [[lease_command[-1], mode] for mode in
+        ('poll', 'result', 'continuous', 'expired', 'revoked', 'certificate', 'protocol', 'link', 'first_connect', 'dns', 'native_connect', 'unknown_tls', 'legacy', 'stale_ack')]
     codes=[]
     with (out/'commands.log').open('w') as log:
         for cmd in (command, [str((out/'ethernet-session').resolve())],
                     generation_command, [str((out/'ethernet-generation').resolve())],
                     field_command, [str((out/'ethernet-field').resolve())],
-                    wired_command, [str((out/'ethernet-wired-only').resolve())], ticket_command, [str((out/'poll-ticket').resolve())]):
+                    wired_command, [str((out/'ethernet-wired-only').resolve())], ticket_command, [str((out/'poll-ticket').resolve())], lease_command, *lease_checks):
             print('COMMAND '+shlex.join(cmd),file=log,flush=True)
             result=subprocess.run(cmd,cwd=snapshot,stdout=log,stderr=subprocess.STDOUT)
             print('EXIT '+str(result.returncode),file=log,flush=True)

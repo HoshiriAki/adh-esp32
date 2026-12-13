@@ -66,6 +66,16 @@ esp_err_t telemetry_snapshot(char *json, size_t capacity, network_transport_t li
         last, (unsigned long)operation.unknown_count, (unsigned long)operation.fc10_ack_count, refusal, ota_json, network_manager_state(), ml307_at_https_available()?"true":"false");
 #if CONFIG_CAB_ETHERNET_ONLY
     if (n > 1 && (size_t)n < capacity) {
+        network_lease_retry_stats_t retries = network_manager_lease_retry_stats();
+        char counts[96];
+        int size = snprintf(counts, sizeof counts,
+            ",\"leaseRetry\":{\"used\":%lu,\"recovered\":%lu,\"escalated\":%lu}",
+            (unsigned long)retries.used, (unsigned long)retries.recovered, (unsigned long)retries.escalated);
+        if (size > 0 && (size_t)size < sizeof counts && (size_t)n + size < capacity) {
+            memcpy(json + n - 2, counts, size);
+            n += size;
+            memcpy(json + n - 2, "}}", 3);
+        }
         network_wired_failure_t f = network_manager_last_wired_failure();
         if (f.request) {
             char detail[192];
