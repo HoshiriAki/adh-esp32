@@ -78,6 +78,12 @@ int main(void)
             route_attempts=0;success_attempt=3;
             assert(network_manager_post(paths[i],bodies[i],"key",response,sizeof response,&status)==ESP_OK);
             assert(route_attempts==3 && status==200 && network_manager_is_current(epoch));
+            network_wired_failure_t last = network_manager_last_wired_failure();
+            assert(!strcmp(last.request, i ? "result" : "poll") && !strcmp(last.stage,"read"));
+            assert(last.reused && last.retries == 2);
+            route_attempts=0;success_attempt=1;
+            assert(network_manager_post(paths[i],bodies[i],"key",response,sizeof response,&status)==ESP_OK);
+            assert(network_manager_last_wired_failure().retries == 2); /* successful new call retains evidence */
         }
         route_attempts=0;success_attempt=0;
         assert(network_manager_post("https://example.org/api/events","{}","key",response,sizeof response,&status)==ESP_ERR_TIMEOUT);

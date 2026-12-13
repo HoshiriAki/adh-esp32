@@ -64,6 +64,23 @@ esp_err_t telemetry_snapshot(char *json, size_t capacity, network_transport_t li
         adh.online?"true":"false", adh.qualified?"true":"false", adh.busy?"true":"false", adh.fw_version, adh.model_code, adh.capability,
         cell.state, cell.sim_ready?"true":"false", cell.registered?"true":"false", cell.attached?"true":"false", pdp_state, cell.pdp_context_count, active_cid, ipv4, ipv6, cell_raw, cell_dbm,
         last, (unsigned long)operation.unknown_count, (unsigned long)operation.fc10_ack_count, refusal, ota_json, network_manager_state(), ml307_at_https_available()?"true":"false");
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (n > 1 && (size_t)n < capacity) {
+        network_wired_failure_t f = network_manager_last_wired_failure();
+        if (f.request) {
+            char detail[192];
+            int len = snprintf(detail, sizeof detail,
+                ",\"lastWireFailure\":{\"request\":\"%s\",\"stage\":\"%s\",\"uptimeMs\":\"%llu\",\"durationMs\":%u,\"reused\":%s,\"retries\":%u}",
+                f.request, f.stage, (unsigned long long)f.uptime_ms, (unsigned)f.duration_ms,
+                f.reused ? "true" : "false", f.retries);
+            /* The optional detail may never crowd out a valid READY. */
+            if (len > 0 && (size_t)len < sizeof detail && (size_t)n + len < capacity) {
+                memcpy(json + n - 2, detail, len);
+                memcpy(json + n - 2 + len, "}}", 3);
+            }
+        }
+    }
+#endif
     return n < 0 || (size_t)n >= capacity ? ESP_ERR_INVALID_SIZE : ESP_OK;
 }
 static const cJSON *unique(const cJSON *o, const char *name)

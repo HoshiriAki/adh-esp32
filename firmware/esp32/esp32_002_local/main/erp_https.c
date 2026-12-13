@@ -237,7 +237,7 @@ typedef struct {
     int64_t deadline;
     bool expired, closed;
 #if CONFIG_CAB_ETHERNET_ONLY
-    bool start_reply_budget;
+    uint32_t cold_reply_us;
 #endif
     const char *stage;
 #if CONFIG_CAB_ETHERNET_W5500
@@ -296,10 +296,10 @@ static int deadline_async(esp_transport_handle_t t, const char *host, int port, 
 static void begin_http_read(deadline_transport_t *d)
 {
 #if CONFIG_CAB_ETHERNET_ONLY
-    if (d->start_reply_budget) {
-        const int64_t reply = esp_timer_get_time() + 1500000;
+    if (d->cold_reply_us) {
+        const int64_t reply = esp_timer_get_time() + d->cold_reply_us;
         if (reply < d->deadline) d->deadline = reply;
-        d->start_reply_budget = false;
+        d->cold_reply_us = 0;
     }
 #else
     (void)d;
@@ -461,15 +461,18 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
     bounded->stage = "setup";
 #if CONFIG_CAB_ETHERNET_ONLY
     const char *leaf = path ? strrchr(path, '/') : NULL;
-    bool business = request_deadline && leaf &&
-        ((!strcmp(leaf, "/poll") && strcmp(json, "{}")) || !strcmp(leaf, "/result"));
+    uint32_t reply_us = 0;
+    if (request_deadline && leaf) {
+        if (!strcmp(leaf, "/result")) reply_us = 2000000;
+        if (!strcmp(leaf, "/poll") && strcmp(json, "{}")) reply_us = 1500000;
+    }
     bool optional = request_deadline && leaf &&
         (!strcmp(leaf, "/events") || !strcmp(leaf, "/manifest"));
-    if (connection->client && (business || optional)) {
-        int64_t warm_deadline = esp_timer_get_time() + (business ? 1500000 : 2500000);
+    if (connection->client && (reply_us || optional)) {
+        int64_t warm_deadline = esp_timer_get_time() + (reply_us ? reply_us : 2500000);
         if (warm_deadline < request_deadline) request_deadline = warm_deadline;
     }
-    bounded->start_reply_budget = business && !connection->client;
+    bounded->cold_reply_us = connection->client ? 0 : reply_us;
 #endif
     if (connection->client) {
         if (diagnostics) diagnostics->reused = true;

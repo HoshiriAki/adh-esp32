@@ -259,6 +259,17 @@ static void unlock_routes(void)
     wifi_link_session_unlock();
 }
 
+#if CONFIG_CAB_ETHERNET_ONLY
+static network_wired_failure_t last_wired_failure;
+network_wired_failure_t network_manager_last_wired_failure(void)
+{
+    lock_routes();
+    network_wired_failure_t snapshot = last_wired_failure;
+    unlock_routes();
+    return snapshot;
+}
+#endif
+
 static bool current_locked(uint32_t epoch)
 {
     if (!epoch || epoch != network_manager_generation()) return false;
@@ -596,10 +607,20 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
     bool repeatable = !strcmp(name, "result") || (!strcmp(name, "poll") && strcmp(json, "{}"));
     const int64_t latest_finish = repeatable ? started + 7000000 : 0;
     esp_err_t err;
-    for (unsigned attempt = 1;; ++attempt) {
+    network_wired_failure_t failure = {0};
+    unsigned attempt = 1;
+    for (;; ++attempt) {
         int64_t attempt_start = esp_timer_get_time();
         err = https_post_observed_until(url, json, auth, response, capacity, status, &diagnostics, latest_finish);
         record_wired_request(name, attempt_start, err, *status, &diagnostics);
+        if (err != ESP_OK || *status != 200) {
+            const int64_t ended = esp_timer_get_time();
+            failure = (network_wired_failure_t){
+                .request = name, .stage = diagnostics.stage ? diagnostics.stage : "setup",
+                .uptime_ms = ended / 1000, .duration_ms = (ended - attempt_start) / 1000,
+                .reused = diagnostics.reused,
+            };
+        }
         bool interrupted_io = err != ESP_OK && diagnostics.stage &&
             (!strcmp(diagnostics.stage, "read") || !strcmp(diagnostics.stage, "write") ||
              !strcmp(diagnostics.stage, "wait_read") || !strcmp(diagnostics.stage, "wait_write"));
@@ -609,6 +630,12 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
         /* An interrupted warm/cold request released its socket. The same
          * authenticated payload is safe to replay, at most twice. DNS,
          * certificate, authentication and link faults use normal recovery. */
+    }
+    if (failure.request) {
+        failure.retries = attempt - 1; /* actual repeat calls, including a successful retry */
+        lock_routes();
+        last_wired_failure = failure;
+        unlock_routes();
     }
     /* Do not evict a working business session for a late optional upload. Its
      * journal entry is still pending. The next poll opens a fresh connection. */

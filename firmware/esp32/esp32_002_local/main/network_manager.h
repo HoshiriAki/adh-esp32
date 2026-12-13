@@ -57,6 +57,14 @@ bool network_manager_server_online(void);
 #if CONFIG_CAB_ETHERNET_ONLY
 /* Track only actual locker poll attempts. Session heartbeats cannot mask a
  * continuously failing business endpoint. Called from the single ERP worker. */
+typedef struct {
+    const char *request, *stage; /* immutable literals, never endpoint/credential data */
+    uint64_t uptime_ms;
+    uint32_t duration_ms;
+    unsigned retries;
+    bool reused;
+} network_wired_failure_t;
+network_wired_failure_t network_manager_last_wired_failure(void);
 void network_manager_note_poll(bool valid);
 bool network_manager_poll_stalled(unsigned now, unsigned limit);
 #endif

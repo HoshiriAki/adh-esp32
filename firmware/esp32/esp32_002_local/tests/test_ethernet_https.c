@@ -1,9 +1,12 @@
 /* Reuse the unchanged fault-capable SDK boundary fake from the original suite. */
 #define main original_regression_main
+#define esp_transport_read original_transport_read
 #define esp_http_client_perform original_perform
 #include "test_provision_session_transport.c"
 #undef main
 #undef esp_http_client_perform
+#undef esp_transport_read
+int esp_transport_read(esp_transport_handle_t, char *, int, int);
 #include "esp_netif.h"
 #include "wifi_link.h"
 #include "ethernet_link.h"
@@ -85,8 +88,26 @@ ssize_t fake_recv(int fd,void *b,size_t n,int flags)
 int fake_close(int fd) { assert(fd==50);++socket_closed;return 0; }
 void esp_transport_ssl_set_interface_name(esp_transport_handle_t t,struct ifreq *i)
 { assert(t->base && !strcmp(i->ifr_name,expected_interface==3?"en3":"st1"));++tls_bindings; }
+static int injected_reply_ms, delayed_post_calls;
+int esp_transport_read(esp_transport_handle_t t, char *buf, int size, int timeout)
+{
+    if (!injected_reply_ms || !t->base) return original_transport_read(t, buf, size, timeout);
+    assert(timeout >= 0);
+    if (timeout < injected_reply_ms) { clock_us += timeout * 1000; return 0; }
+    clock_us += injected_reply_ms * 1000;
+    *buf = 'x';
+    return 1;
+}
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
-{ if(change_on_post) { ++eth_epoch; } return original_perform(c); }
+{
+    if (change_on_post) ++eth_epoch;
+    if (injected_reply_ms) {
+        ++delayed_post_calls;
+        char byte;
+        if (esp_transport_read(c->config.transport, &byte, 1, 8000) != 1) return ESP_ERR_TIMEOUT;
+    }
+    return original_perform(c);
+}
 esp_err_t esp_http_client_set_url(esp_http_client_handle_t c,const char *path)
 { assert(c && path[0]=='/' && path[1]!='/');return ESP_OK; }
 esp_err_t esp_http_client_close(esp_http_client_handle_t c) { (void)c;return ESP_OK; }
@@ -153,8 +174,26 @@ int main(void)
     /* All existing continuous I/O deadline cases remain bounded when bound. */
     for(mode=9;mode<=16;mode++) { clock_us=0;assert(https_post_ethernet("https://candidate.example/path","{}",NULL,response,sizeof response,&status)==ESP_ERR_TIMEOUT);assert(clock_us<=20260000); }
 #if CONFIG_CAB_ETHERNET_ONLY
-    /* Warm ticketed poll / receipt / optional event use 2.5s. The next fresh
-     * connection still receives the complete 8s DNS + TLS recovery budget. */
+    /* Delays at the real deadline decorator; only the SDK socket is fake. */
+    for (unsigned cold = 0; cold <= 1; ++cold) {
+        for (unsigned i = 0; i < 3; ++i) {
+            mode = 0;
+            https_release_idle_connection();
+            if (!cold) assert(https_post("https://candidate.example/path", "{}", "Bearer test",
+                                         response, sizeof response, &status) == ESP_OK);
+            injected_reply_ms = i == 2 ? 2100 : 1800;
+            delayed_post_calls = 0;
+            bool result = i != 1;
+            esp_err_t observed = https_post_observed(result ? "https://candidate.example/result" :
+                         "https://candidate.example/poll", result ? "{\"outcome\":\"accepted\"}" :
+                         "{\"claimRequestId\":\"test\"}", "Bearer test",
+                         response, sizeof response, &status, &diag);
+            injected_reply_ms = 0;
+            assert(observed == (i == 0 ? ESP_OK : ESP_ERR_TIMEOUT));
+            assert(delayed_post_calls == 1 && diag.reused == !cold);
+        }
+    }
+    puts("PASS actual warm/cold HTTPS: a RESULT reply at 1800ms needs one POST; RESULT at 2100ms and POLL at 1800ms time out");
     const char *operations[] = {"poll", "result", "events", "manifest"};
     for (unsigned i=0;i<4;i++) {
         char url[80]; snprintf(url,sizeof url,"https://candidate.example/%s",operations[i]);
@@ -162,7 +201,7 @@ int main(void)
         assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)==ESP_OK);
         mode=10; clock_us=0;
         assert(https_post_observed(url,"{\"claimRequestId\":\"test\"}","Bearer test",response,sizeof response,&status,&diag)==ESP_ERR_TIMEOUT);
-        int64_t expected = i < 2 ? 1500000 : 2500000;
+        int64_t expected = i == 0 ? 1500000 : i == 1 ? 2000000 : 2500000;
         assert(diag.reused && !strcmp(diag.stage,"read") && clock_us>=expected && clock_us<=expected+1000000);
         clock_us=0;
         /* Cold connection in the mock expects /path; fresh generic requests use the same deadline. */
