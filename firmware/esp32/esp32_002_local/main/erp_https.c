@@ -463,6 +463,7 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
     esp_err_t error = ESP_OK;
     bounded->stage = "setup";
 #if CONFIG_CAB_ETHERNET_ONLY
+    const int64_t exchange_deadline = request_deadline;
     const char *leaf = path ? strrchr(path, '/') : NULL;
     uint32_t reply_us = 0;
     if (request_deadline && leaf) {
@@ -567,7 +568,24 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
             if (esp_timer_get_time() >= bounded->deadline) { error = ESP_ERR_TIMEOUT; break; }
             error = esp_http_client_perform(client);
             if (body->error != ESP_OK) { error = body->error; break; }
-            if (esp_timer_get_time() >= bounded->deadline) { error = ESP_ERR_TIMEOUT; break; }
+            int64_t finished = esp_timer_get_time();
+            if (finished >= bounded->deadline) {
+#if CONFIG_CAB_ETHERNET_ONLY
+                /* A bounded socket read can finish at the edge of its budget.
+                 * Keep a verified reply already delivered by this perform call.
+                 * Never issue another read, relax the outer retry deadline, or
+                 * override an incomplete message or an actual transport failure. */
+                if (reply_us && !bounded->expired && error == ESP_OK && body->used &&
+                    finished < exchange_deadline && finished - bounded->deadline <= 20000 &&
+                    esp_http_client_get_status_code(client) == 200 &&
+                    esp_http_client_is_complete_data_received(client)) {
+                    if (diagnostics) diagnostics->complete_at_edge = true;
+                    break;
+                }
+#endif
+                error = ESP_ERR_TIMEOUT;
+                break;
+            }
             if (error == ESP_ERR_HTTP_EAGAIN) vTaskDelay(1);
         } while (error == ESP_ERR_HTTP_EAGAIN);
     }

@@ -67,10 +67,11 @@ esp_err_t telemetry_snapshot(char *json, size_t capacity, network_transport_t li
 #if CONFIG_CAB_ETHERNET_ONLY
     if (n > 1 && (size_t)n < capacity) {
         network_lease_retry_stats_t retries = network_manager_lease_retry_stats();
-        char counts[96];
+        char counts[160];
         int size = snprintf(counts, sizeof counts,
-            ",\"leaseRetry\":{\"used\":%lu,\"recovered\":%lu,\"escalated\":%lu}",
-            (unsigned long)retries.used, (unsigned long)retries.recovered, (unsigned long)retries.escalated);
+            ",\"leaseRetry\":{\"used\":%lu,\"recovered\":%lu,\"escalated\":%lu},\"edgeReply\":{\"poll\":%lu,\"result\":%lu}",
+            (unsigned long)retries.used, (unsigned long)retries.recovered, (unsigned long)retries.escalated,
+            (unsigned long)retries.edge_poll, (unsigned long)retries.edge_result);
         if (size > 0 && (size_t)size < sizeof counts && (size_t)n + size < capacity) {
             memcpy(json + n - 2, counts, size);
             n += size;

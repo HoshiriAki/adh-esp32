@@ -89,6 +89,10 @@ int fake_close(int fd) { assert(fd==50);++socket_closed;return 0; }
 void esp_transport_ssl_set_interface_name(esp_transport_handle_t t,struct ifreq *i)
 { assert(t->base && !strcmp(i->ifr_name,expected_interface==3?"en3":"st1"));++tls_bindings; }
 static int injected_reply_ms, delayed_post_calls;
+#if CONFIG_CAB_ETHERNET_ONLY
+static int finalize_ms;
+static bool sdk_again;
+#endif
 int esp_transport_read(esp_transport_handle_t t, char *buf, int size, int timeout)
 {
     if (!injected_reply_ms || !t->base) return original_transport_read(t, buf, size, timeout);
@@ -106,6 +110,17 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
         char byte;
         if (esp_transport_read(c->config.transport, &byte, 1, 8000) != 1) return ESP_ERR_TIMEOUT;
     }
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (finalize_ms) {
+        /* Validated TLS bytes can be parsed in a perform call started before
+         * the deadline, then the task resumes after the response deadline. */
+        esp_http_client_event_t e = {.event_id = HTTP_EVENT_ON_DATA,
+            .user_data = c->config.user_data, .data = "{\"command\":null}", .data_len = 16};
+        c->config.event_handler(&e);
+        clock_us += finalize_ms * 1000;
+        return sdk_again ? ESP_ERR_HTTP_EAGAIN : ESP_OK;
+    }
+#endif
     return original_perform(c);
 }
 esp_err_t esp_http_client_set_url(esp_http_client_handle_t c,const char *path)
@@ -174,6 +189,38 @@ int main(void)
     /* All existing continuous I/O deadline cases remain bounded when bound. */
     for(mode=9;mode<=16;mode++) { clock_us=0;assert(https_post_ethernet("https://candidate.example/path","{}",NULL,response,sizeof response,&status)==ESP_ERR_TIMEOUT);assert(clock_us<=20260000); }
 #if CONFIG_CAB_ETHERNET_ONLY
+    /* Reproduce the recorded 200, 16 bytes, 1511 ms shape and its controls.
+     * The exact SDK return/completeness are known in this fixture only. */
+    {
+        const struct { int finish_ms, mock_mode; bool again, hard_limit, should_accept; } cases[] = {
+            {12, 0, false, false, true}, {12, 6, false, false, false},
+            {12, 0, true, false, false}, {22, 0, false, false, false},
+            {12, 0, false, true, false}, {12, 8, false, false, false},
+        };
+        for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+            char full_body[32];
+            mode = 0;
+            https_release_idle_connection();
+            assert(https_post("https://candidate.example/path", "{}", "Bearer test",
+                              full_body, sizeof full_body, &status) == ESP_OK);
+            mode = cases[i].mock_mode; injected_reply_ms = 1499; finalize_ms = cases[i].finish_ms;
+            delayed_post_calls = 0; sdk_again = cases[i].again;
+            int64_t begin = clock_us;
+            esp_err_t rv = https_post_observed_until("https://candidate.example/poll",
+                "{\"claimRequestId\":\"test\"}", "Bearer test", full_body, sizeof full_body,
+                &status, &diag, begin + (cases[i].hard_limit ? 1505000 : 7000000));
+            injected_reply_ms = 0; finalize_ms = 0; sdk_again = false; mode = 0;
+            printf("late-response fixture %u: duration=%lldms status=%d bytes=%u calls=%d accepted=%d\n",
+                   i, (long long)((clock_us-begin)/1000), status, (unsigned)diag.received_bytes,
+                   delayed_post_calls, rv == ESP_OK);
+            assert((rv == ESP_OK) == cases[i].should_accept && diag.complete_at_edge == cases[i].should_accept);
+            assert(delayed_post_calls == 1 && diag.reused && diag.received_bytes == 16);
+            int dns_before_next = dns_calls;
+            assert(https_post("https://candidate.example/path", "{}", "Bearer test",
+                              full_body, sizeof full_body, &status) == ESP_OK);
+            assert(dns_calls == dns_before_next + (rv != ESP_OK));
+        }
+    }
     /* Delays at the real deadline decorator; only the SDK socket is fake. */
     for (unsigned cold = 0; cold <= 1; ++cold) {
         for (unsigned i = 0; i < 3; ++i) {

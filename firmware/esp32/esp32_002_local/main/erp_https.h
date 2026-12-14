@@ -8,7 +8,7 @@
 #include "esp_err.h"
 /* Diagnostic data never contains credentials or server response text. */
 typedef struct {
-    bool connected, reused, tcp_connect_failure;
+    bool connected, reused, tcp_connect_failure, complete_at_edge;
     const char *stage;  /* Last observed native operation; static literals only. */
     uint32_t dns_ms;
     size_t received_bytes;

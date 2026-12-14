@@ -59,7 +59,7 @@ def main():
     lease_command.insert(1, '-DCONFIG_CAB_ETHERNET_ONLY=1')
     lease_command[-1] = str((out/'lease-retry').resolve())
     lease_checks = [[lease_command[-1], mode] for mode in
-        ('poll', 'result', 'continuous', 'expired', 'revoked', 'certificate', 'protocol', 'link', 'first_connect', 'dns', 'native_connect', 'unknown_tls', 'legacy', 'stale_ack')]
+        ('poll', 'result', 'continuous', 'expired', 'revoked', 'certificate', 'protocol', 'link', 'first_connect', 'dns', 'native_connect', 'unknown_tls', 'legacy', 'stale_ack', 'edge_poll', 'edge_result', 'edge_bad_json', 'edge_wrong_id', 'edge_expired')]
     codes=[]
     with (out/'commands.log').open('w') as log:
         for cmd in (command, [str((out/'ethernet-session').resolve())],

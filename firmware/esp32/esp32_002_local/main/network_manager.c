@@ -266,6 +266,9 @@ static void unlock_routes(void)
 static network_wired_failure_t last_wired_failure;
 static network_lease_retry_stats_t lease_retries;
 static uint32_t awaiting_validation; /* single ERP request owner */
+static uint32_t edge_epoch;
+static int64_t edge_lease;
+static uint32_t *edge_counter;
 static void count_lease_retry(uint32_t *counter)
 {
     lock_routes();
@@ -282,12 +285,19 @@ network_lease_retry_stats_t network_manager_lease_retry_stats(void)
 bool network_manager_finish_lease_retry(bool valid)
 {
     const uint32_t epoch = awaiting_validation;
-    if (!epoch) return valid;
     awaiting_validation = 0;
-    bool recovered = valid && server_session_retry_until(epoch) && network_manager_is_current(epoch);
-    count_lease_retry(recovered ? &lease_retries.recovered : &lease_retries.escalated);
-    if (!recovered) (void)network_manager_server_result(epoch, false);
-    return recovered;
+    if (edge_counter) {
+        valid = valid && edge_lease && server_session_retry_until(edge_epoch) == edge_lease &&
+            network_manager_is_current(edge_epoch);
+    }
+    if (epoch) {
+        valid = valid && server_session_retry_until(epoch) && network_manager_is_current(epoch);
+        count_lease_retry(valid ? &lease_retries.recovered : &lease_retries.escalated);
+        if (!valid) (void)network_manager_server_result(epoch, false);
+    }
+    if (valid && edge_counter) count_lease_retry(edge_counter);
+    edge_counter = NULL;
+    return valid;
 }
 
 network_wired_failure_t network_manager_last_wired_failure(void)
@@ -638,6 +648,7 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
     /* Snapshot the already granted v1 lease before any transport failure. */
     const int64_t original_lease = repeatable && network_manager_server_online()
         ? server_session_retry_until(epoch) : 0;
+    if (repeatable) edge_counter = NULL;
     bool saw_io_timeout = false, second_round = false;
     esp_err_t err;
     network_wired_failure_t failure = {0};
@@ -711,6 +722,13 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
 #endif
     if (!network_manager_is_current(epoch)) return ESP_ERR_INVALID_STATE;
 #if CONFIG_CAB_ETHERNET_ONLY
+    if (diagnostics.complete_at_edge && err == ESP_OK && *status == 200 && repeatable) {
+        /* The gateway consumes these only after validating the full business
+         * envelope/receipt. Expired sessions may never admit an edge reply. */
+        edge_epoch = epoch;
+        edge_lease = original_lease;
+        edge_counter = !strcmp(name, "poll") ? &lease_retries.edge_poll : &lease_retries.edge_result;
+    }
     if (optional_timeout) return err;
 #endif
     if (err != ESP_OK || *status == 401 || *status == 403 || *status >= 500) {

@@ -21,7 +21,23 @@ esp_err_t https_post_observed_until(const char *url, const char *json, const cha
     assert(network_manager_generation()==initial_generation);
     assert(network_manager_transport()==NETWORK_ETHERNET);
     assert(network_manager_server_online() == !is("legacy"));
-    if (++business==1) {
+    ++business;
+    if (!strncmp(scenario, "edge_", 5)) {
+        assert(business == 1);
+        diag->complete_at_edge = true;
+        *status = 200;
+        if (is("edge_expired")) now_us = lease_deadline;
+        else now_us += 1511000;
+        if (is("edge_bad_json")) strcpy(response, "{}");
+        else if (strstr(url, "/poll")) strcpy(response, "{\"command\":null}");
+        else {
+            const char *reported_id = is("edge_wrong_id") ? "11234567-89ab-cdef-0123-456789abcdef" :
+                "01234567-89ab-cdef-0123-456789abcdef";
+            snprintf(response, capacity, "{\"operation\":{\"id\":\"%s\",\"status\":\"completed\"}}", reported_id);
+        }
+        return ESP_OK;
+    }
+    if (business==1) {
         strcpy(first_url,url);strcpy(first_json,json);
         assert(until==started_at+7000000);
         *diag=(https_diagnostics_t){.reused=true,.stage=is("first_connect")?"connect_tls":"read"};
@@ -51,6 +67,7 @@ esp_err_t https_post_observed_until(const char *url, const char *json, const cha
         now_us=until;*status=-1;diag->stage="read";return ESP_ERR_TIMEOUT;
     }
     now_us+=110000; *status=200;
+    diag->complete_at_edge = is("poll") || is("result") || is("protocol");
     if (is("protocol")) strcpy(response,"{}");
     else if(strstr(url,"/poll")) strcpy(response,"{\"command\":null}");
     else strcpy(response,"{\"operation\":{\"id\":\"01234567-89ab-cdef-0123-456789abcdef\",\"status\":\"completed\"}}");
@@ -70,12 +87,23 @@ int main(int argc,char **argv)
     started_at=now_us;
     unsigned ack_before=network_manager_last_ack_sec();
     erp_gateway_command_t command;bool available=true;
-    esp_err_t result=is("result")?erp_gateway_report("01234567-89ab-cdef-0123-456789abcdef", ERP_GATEWAY_ACCEPTED):
+    esp_err_t result=(is("result") || is("edge_result") || is("edge_wrong_id"))?erp_gateway_report("01234567-89ab-cdef-0123-456789abcdef", ERP_GATEWAY_ACCEPTED):
                                  erp_gateway_poll(&command,&available);
     network_lease_retry_stats_t s=network_manager_lease_retry_stats();
+    if (!strncmp(scenario, "edge_", 5)) {
+        assert(business == 1 && !s.used && !s.recovered && !s.escalated);
+        assert((result == ESP_OK) == (is("edge_poll") || is("edge_result")));
+        assert(s.edge_poll == (unsigned)is("edge_poll") && s.edge_result == (unsigned)is("edge_result"));
+        assert(network_manager_finish_lease_retry(true));
+        network_lease_retry_stats_t after = network_manager_lease_retry_stats();
+        assert(after.edge_poll == s.edge_poll && after.edge_result == s.edge_result);
+        printf("PASS strict edge confirmation %s: one HTTP, counters %u/%u\n", scenario, s.edge_poll, s.edge_result);
+        return 0;
+    }
     bool accepted=is("poll")||is("result")||is("native_connect");
     bool used=accepted||is("continuous")||is("protocol");
     assert(s.used==(unsigned)used && s.recovered==(unsigned)accepted && s.escalated==(unsigned)(used&&!accepted));
+    assert(s.edge_poll == (unsigned)is("poll") && s.edge_result == (unsigned)is("result"));
     assert(business==(used?3u:is("first_connect")||is("legacy")?1u:2u));
     if (accepted) {
         assert(result==ESP_OK && network_manager_generation()==initial_generation);
