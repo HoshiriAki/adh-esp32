@@ -1,0 +1,63 @@
+--- a/esp-tls/esp_tls_mbedtls.c
++++ b/esp-tls/esp_tls_mbedtls.c
+@@ -205,6 +205,19 @@
+         esp_ret = ESP_ERR_MBEDTLS_SSL_SETUP_FAILED;
+         goto exit;
+     }
++#ifdef CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
++    /* A nonblocking handshake may enter esp_mbedtls_handshake repeatedly.
++     * Import once into the new TLS context, before the first ClientHello. */
++    if (tls->role == ESP_TLS_CLIENT) {
++        const esp_tls_cfg_t *client = cfg;
++        if (client->client_session &&
++            (ret = mbedtls_ssl_set_session(&tls->ssl, &client->client_session->saved_session)) != 0) {
++            ESP_INT_EVENT_TRACKER_CAPTURE(tls->error_handle, ESP_TLS_ERR_TYPE_MBEDTLS, -ret);
++            esp_ret = ESP_ERR_MBEDTLS_SSL_SETUP_FAILED;
++            goto exit;
++        }
++    }
++#endif
+     mbedtls_ssl_set_bio(&tls->ssl, &tls->server_fd, mbedtls_net_send, mbedtls_net_recv, NULL);
+ 
+     return ESP_OK;
+@@ -290,15 +303,6 @@
+ int esp_mbedtls_handshake(esp_tls_t *tls, const esp_tls_cfg_t *cfg)
+ {
+     int ret;
+-#ifdef CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+-    if (cfg->client_session != NULL) {
+-        ESP_LOGD(TAG, "Reusing the already saved client session context");
+-        if ((ret = mbedtls_ssl_set_session(&tls->ssl, &(cfg->client_session->saved_session))) != 0 ) {
+-            ESP_LOGE(TAG, " mbedtls_ssl_conf_session returned -0x%04X", -ret);
+-            return -1;
+-        }
+-    }
+-#endif
+     ret = mbedtls_ssl_handshake(&tls->ssl);
+     if (ret == 0) {
+ #if CONFIG_MBEDTLS_DYNAMIC_BUFFER
+--- a/tcp_transport/transport_ssl.c
++++ b/tcp_transport/transport_ssl.c
+@@ -611,6 +611,22 @@
+ }
+ 
+ #ifdef CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
++/* Project-local accessors for a native TLS transport. The caller owns the
++ * session and lends it only for a new handshake. Neither takes ownership. */
++void huangpu_tls_offer(esp_transport_handle_t transport, esp_tls_client_session_t *session)
++{
++    transport_esp_tls_t *ssl = ssl_get_context_data(transport);
++    if (ssl) ssl->cfg.client_session = session;
++}
++
++esp_tls_t *huangpu_tls_live(esp_transport_handle_t transport)
++{
++    transport_esp_tls_t *ssl = ssl_get_context_data(transport);
++    return ssl && ssl->ssl_initialized ? ssl->tls : NULL;
++}
++#endif
++
++#ifdef CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+ esp_err_t esp_transport_ssl_session_ticket_operation(esp_transport_handle_t t, esp_transport_session_ticket_operation_t operation)
+ {
+     transport_esp_tls_t *ssl = ssl_get_context_data(t);

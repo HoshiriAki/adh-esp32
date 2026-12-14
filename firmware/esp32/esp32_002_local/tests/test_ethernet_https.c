@@ -156,6 +156,29 @@ int esp_http_client_read(esp_http_client_handle_t c,char *b,int n)
     if(read_mode==4){int r;do { r=esp_transport_read(c->config.transport,b,n,8000); } while(r>=0);return r;}
     return 0;
 }
+#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+/* Native TLS handshake/cache lifetime has its own real cryptographic fixture.
+ * Here observe the production HTTP boundaries for authorization or cert errors. */
+static bool resume_cached;
+static unsigned resume_exports, resume_resets;
+static uint32_t last_tls_generation, last_tls_link;
+bool erp_tls_resume_check(const char *host, int port, uint32_t gen, uint32_t link)
+{
+    assert(host && port == 443);
+    if (gen != last_tls_generation || link != last_tls_link) resume_cached = false;
+    last_tls_generation=gen; last_tls_link=link;
+    return resume_cached;
+}
+bool erp_tls_resume_offer(esp_transport_handle_t native) { assert(native->base); return resume_cached; }
+void erp_tls_resume_detach(esp_transport_handle_t native) { assert(native->base); }
+void erp_tls_resume_record(esp_transport_handle_t native, bool offered, const char *host, int port, uint32_t gen, uint32_t link)
+{
+    assert(native->base && host && port == 443 && gen == generation && link == eth_epoch);
+    (void)offered; resume_cached=true; ++resume_exports;
+}
+void erp_tls_resume_forget(void) { resume_cached=false; ++resume_resets; }
+#endif
+
 int main(void)
 {
     char response[8]; int status; https_diagnostics_t diag;
@@ -171,6 +194,21 @@ int main(void)
     assert(https_post("https://candidate.example/path","{}",NULL,response,sizeof response,&status)==ESP_OK);
     /* Active authenticated same-origin calls reuse one client until epoch change or failure.
      * A failed transaction is reported once: rebuilding belongs to the NEXT request. */
+#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+    assert(!resume_exports); /* no unauthenticated, Wi-Fi or candidate TLS was cached */
+    assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)==ESP_OK);
+    assert(resume_exports==1 && resume_cached);
+    mode=8;
+    assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)==ESP_OK && status==401);
+    assert(resume_resets==1 && !resume_cached);
+    mode=0;
+    assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)==ESP_OK && resume_cached);
+    mode=1;
+    assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)!=ESP_OK);
+    assert(diag.certificate_flags && !resume_cached && resume_resets==2);
+    mode=0;
+    puts("PASS real HTTP origin eligibility, unauthorized and certificate failure clear TLS cache");
+#endif
     int initial_dns=dns_calls;
     assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)==ESP_OK);
     assert(https_post("https://candidate.example/path-next","{}","Bearer test",response,sizeof response,&status)==ESP_OK);

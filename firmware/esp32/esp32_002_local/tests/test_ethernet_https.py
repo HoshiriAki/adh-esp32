@@ -55,6 +55,6 @@ with tempfile.TemporaryDirectory(prefix='native-https-', dir=base) as tmp:
         cmd = [flag for flag in cmd if flag not in ('-fno-pie', '-no-pie', '-Wl,--gc-sections')]
         cmd += ['-D_DARWIN_C_SOURCE', '-Wl,-dead_strip', '-Wno-deprecated-declarations']
     print(' '.join(cmd), flush=True)
-    for wired in (0, 1):
-        subprocess.run([*cmd, f'-DCONFIG_CAB_ETHERNET_ONLY={wired}'], check=True)
+    for wired, resume in ((0, 0), (1, 0), (1, 1)):
+        subprocess.run([*cmd, f'-DCONFIG_CAB_ETHERNET_ONLY={wired}', f'-DCONFIG_ESP_TLS_CLIENT_SESSION_TICKETS={resume}'], check=True)
         subprocess.run([str(out / 'test')], check=True, env={**os.environ, 'ASAN_OPTIONS': f'detect_leaks={int(sys.platform != "darwin")}:halt_on_error=1'})

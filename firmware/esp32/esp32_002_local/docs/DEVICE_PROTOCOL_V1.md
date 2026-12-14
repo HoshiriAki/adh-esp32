@@ -153,3 +153,15 @@ The runner additionally advances the production C monotonic clock through no-cel
 `n` 依次是本次启动内符合上述条件的 poll、result 次数。没有首个样本时字段缺省。`last` 依次包含操作、该请求的尝试序号（首次为 1）、主 DNS 耗时、备 DNS 耗时、TCP 与 TLS 握手合计耗时、开始应用层读取到首个正长度解密 HTTP 数据的时间、开始应用层读取到通过业务校验的时间、本次成功冷尝试开始到业务校验的总时间。单位均为毫秒，未进入或未观察到的阶段为 -1。DNS 计时从尝试对应已配置解析器至该次查询结束，包含实际等待时间。首个解密字节可以来自 HTTP 标头。最后三个耗时有重叠，不能相加。
 
 同一 READY 可能被查询多次，应按启动和 READY 租约更新时间去重。两次 READY 之间若有多次恢复，`n` 保留累计次数，`last` 只保留最近一次。冻结、取消和证书失败的请求仍可通过既有故障诊断查看。
+
+### 黄浦 R22 有线 TLS 1.2 重连对照
+
+对同一 ERP HTTPS 域名、443 端口，只有获得串行 ERP 连接所有权并携带设备凭据的 W5500 请求，才能通过原生 TLS transport 借用上一条已经验证过的 TLS 1.2 会话。首次连接通过原有 CA、域名和时间检查，收到完整 HTTP 200 后导出一份内存会话。遇到有线连接需要重建时，TLS ClientHello 可携带保存的 session ID。入口不接受时，客户端在这一次握手中照常验证完整证书。每次新 TCP 连接仍须完成握手，此机制不会重发 HTTP、领取或开门指令。
+
+缓存最多 5 分钟，成功恢复不会延长这个时间。可使用期限还受已验证证书链的起止时间约束。下次使用前检查域名、端口、网口会话与路由世代、墙上时钟及单调时钟；认证拒绝、证书错误、冷握手失败会清除缓存。缓存只在 RAM，重启后重新验证。局域网配置探测、独立调用、Wi-Fi、蜂窝和 OTA 文件流不借用这个缓存。R21 的八个 coldRetry 字段、原 POLL/RESULT 读取预算与原订单期限继续适用。
+
+**辨别尝试和实际恢复。** TLS 1.2 的 ClientHello 提供既有非空 ID，只证明客户端尝试恢复。服务端接受的连接可在其第一条 HTTP 请求的 Nginx 日志看到 `$ssl_session_reused` 为 `r`；其余为 `.`。同一 TCP 连接上的后续请求不可重复算作新握手。固件在 HTTP 200 后比较通过 Finished 校验的协商 ID 与密码套件，可打印 `TLS1.2 session ID restored` 或 `TLS1.2 full handshake after offer`。只观察握手状态，不记录 ID、会话密钥、票据、令牌、客户或柜门信息。R21 原生冷连接时序仍用于比较实际时间。
+
+项目基于 ESP-IDF 5.5.6。含客户端会话选项的纯有线构建会按 SHA-256 匹配两个 SDK 源文件，在构建目录应用 `tools/tls-resume/idf-5.5.6.patch`。原生 TLS context 只在创建时导入一次 session，后续异步 WANT_READ/WANT_WRITE 继续原握手；应用层的自定义 HTTP transport 不参与原生句柄转换。重新配置时会校验源文件，不修改 SDK 安装。关闭 `CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS` 可以在相同源码上构建无会话缓存的对照。
+
+在该版本 IDF 的宿主 mbedTLS 3.x 静态库就绪后，设置 `IDF_PATH` 和 `ML307_MBED_BUILD`，运行 `python3 tests/test_tls_resume.py`。独立的本机 TLS 1.2 服务端关闭 tickets，测试正常/恢复/服务端拒绝后完整握手/证书错误、网络变化和会话释放。加 `--reproduce-upstream` 可复现该 SDK 未修订时配置会话在非阻塞第二次握手回调失败。真实 ERP HTTP 生命周期的清理和超时通过 `tests/test_ethernet_https.py` 验证。

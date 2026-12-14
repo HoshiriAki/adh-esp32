@@ -18,6 +18,9 @@
 #include "esp_http_client.h"
 #if CONFIG_CAB_ETHERNET_ONLY
 #include "esp_tls_errors.h"
+#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+#include "erp_tls_resume.h"
+#endif
 #endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -245,6 +248,10 @@ typedef struct {
 #if CONFIG_CAB_ETHERNET_ONLY
     uint32_t cold_reply_us;
     bool measure_cold;
+#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+    bool resume_eligible, resume_offered, resume_recorded;
+    const char *resume_hostname;
+#endif
     int64_t connect_started;
     https_cold_timing_t cold;
 #endif
@@ -290,6 +297,9 @@ static int deadline_connect(esp_transport_handle_t t, const char *host, int port
     int ret = ms < 0 ? -1 : esp_transport_connect(d->base, host, port, ms);
 #if CONFIG_CAB_ETHERNET_ONLY
     if (ret == 0) {
+#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+        if (d->resume_offered && !erp_tls_resume_check(d->resume_hostname, 443, d->generation, d->binding.epoch)) return -1;
+#endif
         if (d->measure_cold) d->cold.connect_ms = (int)((esp_timer_get_time() - d->connect_started) / 1000);
         set_ethernet_nodelay(d);
     }
@@ -306,6 +316,9 @@ static int deadline_async(esp_transport_handle_t t, const char *host, int port, 
     int ret = ms < 0 ? -1 : esp_transport_connect_async(d->base, host, port, ms);
 #if CONFIG_CAB_ETHERNET_ONLY
     if (ret == 1) {
+#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+        if (d->resume_offered && !erp_tls_resume_check(d->resume_hostname, 443, d->generation, d->binding.epoch)) return -1;
+#endif
         if (d->measure_cold) d->cold.connect_ms = (int)((esp_timer_get_time() - d->connect_started) / 1000);
         set_ethernet_nodelay(d);
     }
@@ -471,6 +484,10 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
     const size_t name_len = path ? (size_t)(path - (url + 8)) : strlen(url + 8);
     if (!name_len || name_len >= sizeof connection->hostname) return ESP_ERR_INVALID_ARG;
 #if CONFIG_CAB_ETHERNET_W5500
+#if CONFIG_CAB_ETHERNET_ONLY && CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+    if (retain && connection->client)
+        erp_tls_resume_check(connection->hostname, 443, network_manager_generation(), ethernet_link_session());
+#endif
     if (connection->client && (strncmp(connection->hostname, url + 8, name_len) ||
         connection->hostname[name_len] || !native_valid(&connection->bounded.binding) ||
         !network_manager_is_current(connection->bounded.generation) ||
@@ -566,6 +583,14 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
         bounded->deadline = request_deadline ? request_deadline : esp_timer_get_time() + 20000000;
         connection->custom = pin ? deadline_create(bounded, hostname) : NULL;
         if (pin && !connection->custom) return ESP_ERR_NO_MEM;
+#if CONFIG_CAB_ETHERNET_ONLY && CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+        bounded->resume_eligible = retain && selected_route == NETWORK_ETHERNET && pin;
+        if (bounded->resume_eligible) {
+            bounded->resume_hostname = hostname;
+            erp_tls_resume_check(hostname, 443, bounded->generation, bounded->binding.epoch);
+            bounded->resume_offered = erp_tls_resume_offer(bounded->base);
+        }
+#endif
         esp_http_client_config_t config = {
 #if CONFIG_ESP_HTTP_CLIENT_ENABLE_CUSTOM_TRANSPORT
             .transport = connection->custom,
@@ -665,6 +690,23 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
     if (!native_valid(&bounded->binding)) {
         if (diagnostics) diagnostics->stage = "link_changed";
         error = ESP_ERR_INVALID_STATE;
+    }
+#endif
+#if CONFIG_CAB_ETHERNET_ONLY && CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+    if (bounded->resume_eligible) {
+        /* IDF copied the imported session in TLS setup. Drop the borrower
+         * before any cache invalidation/replacement while retaining this socket. */
+        if (bounded->base) erp_tls_resume_detach(bounded->base);
+        if (*status == 401 || *status == 403 || !native_valid(&bounded->binding) ||
+            !network_manager_is_current(bounded->generation) ||
+            (diagnostics && (diagnostics->certificate_flags || diagnostics->tls_error)) ||
+            (error != ESP_OK && bounded->stage && !strcmp(bounded->stage, "connect_tls"))) {
+            erp_tls_resume_forget();
+        } else if (!bounded->resume_recorded && error == ESP_OK && *status == 200 && !bounded->closed) {
+            bounded->resume_recorded = true; /* Mbed TLS exports a session once. */
+            erp_tls_resume_record(bounded->base, bounded->resume_offered, connection->hostname, 443,
+                                  bounded->generation, bounded->binding.epoch);
+        }
     }
 #endif
     if (retain && error == ESP_OK && *status == 200 && !bounded->closed) {
