@@ -22,6 +22,26 @@ esp_err_t https_post_observed_until(const char *url, const char *json, const cha
     assert(network_manager_transport()==NETWORK_ETHERNET);
     assert(network_manager_server_online() == !is("legacy"));
     ++business;
+    if (!strncmp(scenario, "cold_", 5)) {
+        if (business % 2) {
+            diag->reused = !is("cold_no_warm");
+            diag->stage = "read";
+            now_us += 1509000; *status = -1;
+            return ESP_ERR_TIMEOUT;
+        }
+        int64_t attempt_start = now_us;
+        now_us += 2935000;
+        diag->cold_measured = true;
+        diag->cold = (https_cold_timing_t){.dns_ms={2500,250}, .connect_ms=140,
+            .first_ms=45, .read_at_us=attempt_start+2890000};
+        *status = 200;
+        if (is("cold_link")) ++eth;
+        if (is("cold_bad_json")) strcpy(response,"{}");
+        else if (strstr(url,"/poll")) strcpy(response,"{\"command\":null}");
+        else snprintf(response,capacity,"{\"operation\":{\"id\":\"%s\",\"status\":\"completed\"}}",
+                  is("cold_bad_id") ? "11234567-89ab-cdef-0123-456789abcdef" : "01234567-89ab-cdef-0123-456789abcdef");
+        return ESP_OK;
+    }
     if (!strncmp(scenario, "edge_", 5)) {
         assert(business == 1);
         diag->complete_at_edge = true;
@@ -87,9 +107,32 @@ int main(int argc,char **argv)
     started_at=now_us;
     unsigned ack_before=network_manager_last_ack_sec();
     erp_gateway_command_t command;bool available=true;
-    esp_err_t result=(is("result") || is("edge_result") || is("edge_wrong_id"))?erp_gateway_report("01234567-89ab-cdef-0123-456789abcdef", ERP_GATEWAY_ACCEPTED):
+    esp_err_t result=(is("result") || is("edge_result") || is("edge_wrong_id") || is("cold_result") || is("cold_bad_id"))?erp_gateway_report("01234567-89ab-cdef-0123-456789abcdef", ERP_GATEWAY_ACCEPTED):
                                  erp_gateway_poll(&command,&available);
     network_lease_retry_stats_t s=network_manager_lease_retry_stats();
+    if (!strncmp(scenario, "cold_", 5)) {
+        bool recorded=is("cold_poll") || is("cold_result");
+        assert(business==2 && ((result==ESP_OK)==(recorded || is("cold_no_warm"))));
+        assert(s.cold.poll==(unsigned)is("cold_poll") && s.cold.result==(unsigned)is("cold_result"));
+        if (recorded) {
+            const network_cold_retry_stats_t *c=&s.cold;
+            assert(c->attempt==2 && c->main_dns_ms==2500 && c->backup_dns_ms==250 &&
+                   c->tcp_tls_ms==140 && c->first_ms==45 && c->valid_ms==45 && c->total_ms==2935);
+            char stats[1536];
+            assert(telemetry_snapshot(stats,sizeof stats,NETWORK_ETHERNET)==ESP_OK);
+            assert(strstr(stats,is("cold_result") ? "\"coldRetry\":{\"n\":[0,1],\"last\":[\"result\",2,2500,250,140,45,45,2935]}" :
+                                                "\"coldRetry\":{\"n\":[1,0],\"last\":[\"poll\",2,2500,250,140,45,45,2935]}"));
+            result=is("cold_poll")?erp_gateway_report("01234567-89ab-cdef-0123-456789abcdef",ERP_GATEWAY_ACCEPTED):
+                                   erp_gateway_poll(&command,&available);
+            s=network_manager_lease_retry_stats();
+            assert(result==ESP_OK && business==4 && s.cold.poll==1 && s.cold.result==1);
+            assert(network_manager_finish_lease_retry(true));
+            s=network_manager_lease_retry_stats();
+            assert(s.cold.poll==1 && s.cold.result==1 && !s.used);
+        } else assert(!s.cold.attempt);
+        printf("PASS observed cold recovery %s: %u HTTP calls, no extra diagnostic request\n",scenario,business);
+        return 0;
+    }
     if (!strncmp(scenario, "edge_", 5)) {
         assert(business == 1 && !s.used && !s.recovered && !s.escalated);
         assert((result == ESP_OK) == (is("edge_poll") || is("edge_result")));

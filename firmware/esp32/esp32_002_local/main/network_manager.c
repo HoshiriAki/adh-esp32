@@ -269,6 +269,15 @@ static uint32_t awaiting_validation; /* single ERP request owner */
 static uint32_t edge_epoch;
 static int64_t edge_lease;
 static uint32_t *edge_counter;
+/* One synchronous ERP worker owns this provisional sample. Never store
+ * a request, handle, authorization, or response in diagnostics. */
+static struct {
+    uint32_t epoch;
+    int64_t lease, started;
+    unsigned attempt;
+    bool result;
+    https_cold_timing_t timing;
+} cold_sample;
 static void count_lease_retry(uint32_t *counter)
 {
     lock_routes();
@@ -295,6 +304,25 @@ bool network_manager_finish_lease_retry(bool valid)
         count_lease_retry(valid ? &lease_retries.recovered : &lease_retries.escalated);
         if (!valid) (void)network_manager_server_result(epoch, false);
     }
+    if (valid && cold_sample.epoch && cold_sample.lease &&
+        server_session_retry_until(cold_sample.epoch) == cold_sample.lease &&
+        network_manager_is_current(cold_sample.epoch)) {
+        const int64_t now = esp_timer_get_time();
+        lock_routes();
+        network_cold_retry_stats_t *c = &lease_retries.cold;
+        uint32_t *count = cold_sample.result ? &c->result : &c->poll;
+        if (*count < UINT32_MAX) ++*count;
+        c->last_result = cold_sample.result;
+        c->attempt = cold_sample.attempt;
+        c->main_dns_ms = cold_sample.timing.dns_ms[0];
+        c->backup_dns_ms = cold_sample.timing.dns_ms[1];
+        c->tcp_tls_ms = cold_sample.timing.connect_ms;
+        c->first_ms = cold_sample.timing.first_ms;
+        c->valid_ms = cold_sample.timing.read_at_us < 0 ? -1 : (int)((now - cold_sample.timing.read_at_us) / 1000);
+        c->total_ms = (int)((now - cold_sample.started) / 1000);
+        unlock_routes();
+    }
+    cold_sample.epoch = 0;
     if (valid && edge_counter) count_lease_retry(edge_counter);
     edge_counter = NULL;
     return valid;
@@ -648,13 +676,16 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
     /* Snapshot the already granted v1 lease before any transport failure. */
     const int64_t original_lease = repeatable && network_manager_server_online()
         ? server_session_retry_until(epoch) : 0;
+    cold_sample.epoch = 0;
     if (repeatable) edge_counter = NULL;
+    bool saw_warm_io_failure = false;
     bool saw_io_timeout = false, second_round = false;
     esp_err_t err;
     network_wired_failure_t failure = {0};
     unsigned attempt = 1, first_round_attempts = 0;
+    int64_t attempt_start;
     for (;; ++attempt) {
-        int64_t attempt_start = esp_timer_get_time();
+        attempt_start = esp_timer_get_time();
         err = https_post_observed_until(url, json, auth, response, capacity, status, &diagnostics, latest_finish);
         record_wired_request(name, attempt_start, err, *status, &diagnostics);
         if (err != ESP_OK || *status != 200) {
@@ -671,6 +702,7 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
         const int64_t now = esp_timer_get_time();
         const bool safe_status = *status <= 0 || *status == 200;
         const bool clean = !diagnostics.certificate_flags && !diagnostics.tls_error && safe_status;
+        if (diagnostics.reused && interrupted_io && clean) saw_warm_io_failure = true;
         if (interrupted_io && err == ESP_ERR_TIMEOUT && clean) saw_io_timeout = true;
         bool current_session = repeatable && network_manager_is_current(epoch) && network_manager_server_online();
         unsigned in_round = second_round ? attempt - first_round_attempts : attempt;
@@ -722,6 +754,15 @@ esp_err_t network_manager_post(const char *url, const char *json, const char *au
 #endif
     if (!network_manager_is_current(epoch)) return ESP_ERR_INVALID_STATE;
 #if CONFIG_CAB_ETHERNET_ONLY
+    if (saw_warm_io_failure && diagnostics.cold_measured && !diagnostics.reused &&
+        attempt > 1 && repeatable && err == ESP_OK && *status == 200) {
+        cold_sample.epoch = epoch;
+        cold_sample.lease = original_lease;
+        cold_sample.started = attempt_start;
+        cold_sample.attempt = attempt;
+        cold_sample.result = !strcmp(name, "result");
+        cold_sample.timing = diagnostics.cold;
+    }
     if (diagnostics.complete_at_edge && err == ESP_OK && *status == 200 && repeatable) {
         /* The gateway consumes these only after validating the full business
          * envelope/receipt. Expired sessions may never admit an edge reply. */

@@ -141,3 +141,15 @@ sh firmware/esp32/esp32_002_local/tests/test_network_session.sh
 ```
 
 The runner additionally advances the production C monotonic clock through no-cell WiFi failure delays 1/2/4/8/16/32/60/60/60 seconds, verifies repeated worker ticks and direct POSTs emit **zero** requests before each deadline, exact-deadline eligibility, successful WiFi-session reset, WiFi-epoch reset and malformed-ACK backoff. Cellular probe tests separately verify failed probes retain the generation/session, wait another full 60 seconds, and do not cut back on an epoch change. The runner requires `CJSON_DIR` pointing to a cJSON source checkout, or `IDF_PATH` set by sourcing ESP-IDF; it has no machine-specific fallback. Set `CFLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer'` for the sanitizer run (also passed here). It additionally performs 10,000 actual session invalidation/recovery cycles with a stale-generation guard assertion after every recovery, plus RNG-failure revocation and rich-snapshot/exact-event-ACK checks. The runner also extracts the actual production worker loop/activation function verbatim and compiles it against RTOS/I/O mocks to verify the boot-health activation barrier, strict/explicit-legacy poll gates and pending-receipt-only flow. The separate journal tests compile the actual final worker guard/execute path to ensure a valid wire lease without session authorization can never reach FC10. Compiles real production C with `-std=c11 -Wall -Wextra -Werror` and mocks only OS/HTTPS/config/journal boundaries. Covers both ACK phases, IP-without-server, wrong/duplicate ACK, in-flight disconnect, stale command generation, lease expiry, injected verified cellular fallback without request replay, 60s recovery-candidate hysteresis without dropping active cell, independent two-phase WiFi probes with failed-probe preservation and autonomous cutback, request-ID/nonce tampering rejection, explicit legacy mode, CPIN/CEREG/CGATT/CSQ URCs, real cached-HTTP frame completion/length/error handling. ESP-IDF firmware matrix and hardware/server acceptance remain separate evidence.
+
+### 黄浦 R21 有线重连时序
+
+在已认证的有线会话内，复用连接的业务请求出现读写故障后，原请求重试经新连接取得有效回复时，下一次常规 READY 可携带 `status.diagnostics.coldRetry`。记一次必须满足当前网口世代和原会话租约仍有效，且应用已验证领取回复或对应命令 ID 的终态回执。两个累计数仅存于 RAM，到达 uint32 最大值后饱和。设备重启后重新计算。
+
+```json
+{"coldRetry":{"n":[3,1],"last":["poll",2,2500,250,140,45,45,2935]}}
+```
+
+`n` 依次是本次启动内符合上述条件的 poll、result 次数。没有首个样本时字段缺省。`last` 依次包含操作、该请求的尝试序号（首次为 1）、主 DNS 耗时、备 DNS 耗时、TCP 与 TLS 握手合计耗时、开始应用层读取到首个正长度解密 HTTP 数据的时间、开始应用层读取到通过业务校验的时间、本次成功冷尝试开始到业务校验的总时间。单位均为毫秒，未进入或未观察到的阶段为 -1。DNS 计时从尝试对应已配置解析器至该次查询结束，包含实际等待时间。首个解密字节可以来自 HTTP 标头。最后三个耗时有重叠，不能相加。
+
+同一 READY 可能被查询多次，应按启动和 READY 租约更新时间去重。两次 READY 之间若有多次恢复，`n` 保留累计次数，`last` 只保留最近一次。冻结、取消和证书失败的请求仍可通过既有故障诊断查看。

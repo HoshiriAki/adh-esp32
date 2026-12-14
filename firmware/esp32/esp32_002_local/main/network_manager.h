@@ -65,7 +65,16 @@ typedef struct {
     bool reused;
 } network_wired_failure_t;
 network_wired_failure_t network_manager_last_wired_failure(void);
-typedef struct { uint32_t used, recovered, escalated, edge_poll, edge_result; } network_lease_retry_stats_t;
+typedef struct {
+    uint32_t poll, result;
+    bool last_result;
+    unsigned attempt;
+    int main_dns_ms, backup_dns_ms, tcp_tls_ms, first_ms, valid_ms, total_ms;
+} network_cold_retry_stats_t;
+typedef struct {
+    uint32_t used, recovered, escalated, edge_poll, edge_result;
+    network_cold_retry_stats_t cold;
+} network_lease_retry_stats_t;
 network_lease_retry_stats_t network_manager_lease_retry_stats(void);
 /* Only the ERP worker completes the retry after parsing the business reply. */
 bool network_manager_finish_lease_retry(bool valid);

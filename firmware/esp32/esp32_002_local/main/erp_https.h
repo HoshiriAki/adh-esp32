@@ -6,6 +6,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
+/* The read timestamp belongs to this completed attempt; no SDK handler or
+ * caller-owned pointer is retained. A negative duration means unobserved. */
+typedef struct {
+    int dns_ms[2], connect_ms, first_ms;
+    int64_t read_at_us;
+} https_cold_timing_t;
 /* Diagnostic data never contains credentials or server response text. */
 typedef struct {
     bool connected, reused, tcp_connect_failure, complete_at_edge;
@@ -13,6 +19,10 @@ typedef struct {
     uint32_t dns_ms;
     size_t received_bytes;
     esp_err_t dns_error;
+#if CONFIG_CAB_ETHERNET_ONLY
+    bool cold_measured;
+    https_cold_timing_t cold;
+#endif
     int tls_error, certificate_flags;
 } https_diagnostics_t;
 esp_err_t https_dns_probe(const char *host, uint32_t timeout_ms);

@@ -87,7 +87,24 @@ esp_err_t telemetry_snapshot(char *json, size_t capacity, network_transport_t li
             /* The optional detail may never crowd out a valid READY. */
             if (len > 0 && (size_t)len < sizeof detail && (size_t)n + len < capacity) {
                 memcpy(json + n - 2, detail, len);
-                memcpy(json + n - 2 + len, "}}", 3);
+                n += len;
+                memcpy(json + n - 2, "}}", 3);
+            }
+        }
+        const network_cold_retry_stats_t *c = &retries.cold;
+        if (c->attempt) {
+            /* n = validated recoveries [poll,result] this boot; last =
+             * [operation,attempt,mainDNS,backupDNS,TCP+TLS,first,valid,total]. */
+            char detail[128];
+            int len = snprintf(detail, sizeof detail,
+                ",\"coldRetry\":{\"n\":[%lu,%lu],\"last\":[\"%s\",%u,%d,%d,%d,%d,%d,%d]}",
+                (unsigned long)c->poll, (unsigned long)c->result, c->last_result ? "result" : "poll",
+                c->attempt, c->main_dns_ms, c->backup_dns_ms, c->tcp_tls_ms,
+                c->first_ms, c->valid_ms, c->total_ms);
+            if (len > 0 && (size_t)len < sizeof detail && (size_t)n + len < capacity) {
+                memcpy(json + n - 2, detail, len);
+                n += len;
+                memcpy(json + n - 2, "}}", 3);
             }
         }
     }

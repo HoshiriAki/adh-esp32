@@ -170,7 +170,7 @@ static esp_err_t native_dns_answer(const unsigned char *p, size_t n, const unsig
     }
     return ESP_ERR_INVALID_RESPONSE;
 }
-static esp_err_t native_dns_resolve(const native_binding_t *b, const char *host, uint32_t timeout_ms, char address[48])
+static esp_err_t native_dns_resolve(const native_binding_t *b, const char *host, uint32_t timeout_ms, char address[48], int *dns_ms)
 {
     unsigned char query[160] = {0}, reply[512];
     uint32_t id = esp_random(); query[0] = id >> 8; query[1] = id; query[2] = 1; query[5] = 1;
@@ -190,6 +190,7 @@ static esp_err_t native_dns_resolve(const native_binding_t *b, const char *host,
         if (!native_valid(b)) return ESP_ERR_INVALID_STATE;
         if (esp_timer_get_time() >= deadline) return ESP_ERR_TIMEOUT;
         if (esp_netif_get_dns_info(b->netif, server, &dns) != ESP_OK || dns.ip.type != ESP_IPADDR_TYPE_V4 || !dns.ip.u_addr.ip4.addr) continue;
+        int64_t resolver_started = dns_ms ? esp_timer_get_time() : 0;
         int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         if (fd < 0) return ESP_FAIL;
         struct sockaddr_in peer = {.sin_family = AF_INET, .sin_port = htons(53), .sin_addr.s_addr = dns.ip.u_addr.ip4.addr};
@@ -216,6 +217,8 @@ static esp_err_t native_dns_resolve(const native_binding_t *b, const char *host,
             } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) break;
         }
         close(fd);
+        if (dns_ms) dns_ms[server == ESP_NETIF_DNS_MAIN ? 0 : 1] =
+            (int)((esp_timer_get_time() - resolver_started) / 1000);
         if (!native_valid(b)) return ESP_ERR_INVALID_STATE;
         if (esp_timer_get_time() >= deadline) return ESP_ERR_TIMEOUT;
         if (result == ESP_OK) return ESP_OK;
@@ -228,7 +231,7 @@ esp_err_t https_dns_probe(const char *host, uint32_t timeout_ms)
     native_binding_t binding;
     esp_err_t e = native_capture(NETWORK_WIFI, &binding);
     char address[48];
-    return e == ESP_OK ? native_dns_resolve(&binding, host, timeout_ms, address) : e;
+    return e == ESP_OK ? native_dns_resolve(&binding, host, timeout_ms, address, NULL) : e;
 }
 #endif
 
@@ -241,6 +244,9 @@ typedef struct {
     bool expired, closed;
 #if CONFIG_CAB_ETHERNET_ONLY
     uint32_t cold_reply_us;
+    bool measure_cold;
+    int64_t connect_started;
+    https_cold_timing_t cold;
 #endif
     const char *stage;
 #if CONFIG_CAB_ETHERNET_W5500
@@ -278,9 +284,15 @@ static int deadline_connect(esp_transport_handle_t t, const char *host, int port
 {
     deadline_transport_t *d = esp_transport_get_context_data(t); d->stage = "connect_tls";
     int ms = deadline_budget(d, timeout);
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (d->measure_cold && d->connect_started < 0) d->connect_started = esp_timer_get_time();
+#endif
     int ret = ms < 0 ? -1 : esp_transport_connect(d->base, host, port, ms);
 #if CONFIG_CAB_ETHERNET_ONLY
-    if (ret == 0) set_ethernet_nodelay(d);
+    if (ret == 0) {
+        if (d->measure_cold) d->cold.connect_ms = (int)((esp_timer_get_time() - d->connect_started) / 1000);
+        set_ethernet_nodelay(d);
+    }
 #endif
     return ret;
 }
@@ -288,9 +300,15 @@ static int deadline_async(esp_transport_handle_t t, const char *host, int port, 
 {
     deadline_transport_t *d = esp_transport_get_context_data(t); d->stage = "connect_tls";
     int ms = deadline_budget(d, timeout);
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (d->measure_cold && d->connect_started < 0) d->connect_started = esp_timer_get_time();
+#endif
     int ret = ms < 0 ? -1 : esp_transport_connect_async(d->base, host, port, ms);
 #if CONFIG_CAB_ETHERNET_ONLY
-    if (ret == 1) set_ethernet_nodelay(d);
+    if (ret == 1) {
+        if (d->measure_cold) d->cold.connect_ms = (int)((esp_timer_get_time() - d->connect_started) / 1000);
+        set_ethernet_nodelay(d);
+    }
 #endif
     return ret;
 }
@@ -300,6 +318,7 @@ static void begin_http_read(deadline_transport_t *d)
 {
 #if CONFIG_CAB_ETHERNET_ONLY
     if (d->cold_reply_us) {
+        if (d->measure_cold) d->cold.read_at_us = esp_timer_get_time();
         const int64_t reply = esp_timer_get_time() + d->cold_reply_us;
         if (reply < d->deadline) d->deadline = reply;
         d->cold_reply_us = 0;
@@ -313,7 +332,12 @@ static int deadline_read(esp_transport_handle_t t, char *buf, int len, int timeo
     deadline_transport_t *d = esp_transport_get_context_data(t); d->stage = "read";
     begin_http_read(d);
     int ms = deadline_budget(d, timeout);
-    return ms < 0 ? -1 : esp_transport_read(d->base, buf, len, ms);
+    int ret = ms < 0 ? -1 : esp_transport_read(d->base, buf, len, ms);
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (ret > 0 && d->measure_cold && d->cold.first_ms < 0 && d->cold.read_at_us >= 0)
+        d->cold.first_ms = (int)((esp_timer_get_time() - d->cold.read_at_us) / 1000);
+#endif
+    return ret;
 }
 static int deadline_write(esp_transport_handle_t t, const char *buf, int len, int timeout)
 {
@@ -477,6 +501,11 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
         if (warm_deadline < request_deadline) request_deadline = warm_deadline;
     }
     bounded->cold_reply_us = connection->client ? 0 : reply_us;
+    bounded->measure_cold = !connection->client && reply_us && diagnostics && retain;
+    if (bounded->measure_cold) {
+        bounded->connect_started = -1;
+        bounded->cold = (https_cold_timing_t){.dns_ms={-1,-1}, .connect_ms=-1, .first_ms=-1, .read_at_us=-1};
+    }
 #endif
     if (connection->client) {
         if (diagnostics) diagnostics->reused = true;
@@ -514,7 +543,11 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
                 if (remaining <= 0) return ESP_ERR_TIMEOUT;
                 if (remaining < 5000000) dns_budget = (uint32_t)((remaining + 999) / 1000);
             }
-            esp_err_t e = native_dns_resolve(&bounded->binding, hostname, dns_budget, address);
+            int *dns_ms = NULL;
+#if CONFIG_CAB_ETHERNET_ONLY
+            if (bounded->measure_cold) dns_ms = bounded->cold.dns_ms;
+#endif
+            esp_err_t e = native_dns_resolve(&bounded->binding, hostname, dns_budget, address, dns_ms);
 #else
             esp_err_t e = dns_resolve(hostname, 5000, address);
 #endif
@@ -596,6 +629,12 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
     }
     *status = esp_http_client_get_status_code(client);
     if (diagnostics) {
+#if CONFIG_CAB_ETHERNET_ONLY
+        if (bounded->measure_cold) {
+            diagnostics->cold = bounded->cold;
+            diagnostics->cold_measured = true;
+        }
+#endif
         diagnostics->received_bytes = body->used;
         diagnostics->stage = error == ESP_OK && !bounded->expired ? "http_complete" : bounded->stage;
     }
@@ -777,7 +816,7 @@ static esp_err_t stream_open(void *ctx, const char *url, void **out)
     if (host_len >= sizeof s->hostname) { free(s); return ESP_ERR_INVALID_ARG; }
     memcpy(s->hostname, origin + 8, host_len); s->hostname[host_len] = 0;
     char address[48];
-    esp_err_t resolved = native_dns_resolve(&s->bounded.binding, s->hostname, 5000, address);
+    esp_err_t resolved = native_dns_resolve(&s->bounded.binding, s->hostname, 5000, address, NULL);
     if (resolved != ESP_OK) { free(s); return resolved; }
     int written = snprintf(s->pinned_url, sizeof s->pinned_url, "https://%s%s", address, url + n);
     if (written < 0 || written >= (int)sizeof s->pinned_url) { free(s); return ESP_ERR_INVALID_SIZE; }

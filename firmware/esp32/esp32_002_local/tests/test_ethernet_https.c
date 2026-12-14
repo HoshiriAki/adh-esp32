@@ -1,11 +1,14 @@
 /* Reuse the unchanged fault-capable SDK boundary fake from the original suite. */
 #define main original_regression_main
+#define esp_transport_connect_async original_connect_async
 #define esp_transport_read original_transport_read
 #define esp_http_client_perform original_perform
 #include "test_provision_session_transport.c"
 #undef main
 #undef esp_http_client_perform
+#undef esp_transport_connect_async
 #undef esp_transport_read
+int esp_transport_connect_async(esp_transport_handle_t, const char *, int, int);
 int esp_transport_read(esp_transport_handle_t, char *, int, int);
 #include "esp_netif.h"
 #include "wifi_link.h"
@@ -25,6 +28,7 @@ static uint32_t wifi_epoch = 7, eth_epoch = 9, generation = 11;
 static network_transport_t active = NETWORK_WIFI;
 static int expected_interface = 3, dns_fault, dns_calls, socket_closed, interface_seen, tls_bindings;
 static int fail_bind, change_on_post, read_mode;
+static bool main_resolver;
 static unsigned char packet[160]; static size_t packet_len;
 uint32_t esp_random(void) { return 0xabcd; }
 bool wifi_link_has_ip(void) { return wifi_up; }
@@ -69,13 +73,13 @@ int fake_connect(int fd,const struct sockaddr *p,socklen_t n)
 {
     const struct sockaddr_in *peer=(const struct sockaddr_in *)p;
     assert(fd == 50 && interface_seen && n == sizeof *peer && peer->sin_port == htons(53));
-    unsigned a=ntohl(peer->sin_addr.s_addr); assert(a == 0xc0000200u+(unsigned)expected_interface || a == 0xc000020au+(unsigned)expected_interface); return 0;
+    unsigned a=ntohl(peer->sin_addr.s_addr); main_resolver=(a==0xc0000200u+(unsigned)expected_interface); assert(a == 0xc0000200u+(unsigned)expected_interface || a == 0xc000020au+(unsigned)expected_interface); return 0;
 }
 ssize_t fake_send(int fd,const void *b,size_t n,int flags) { assert(fd==50 && !flags && n<=sizeof packet); memcpy(packet,b,n);packet_len=n;return (ssize_t)n; }
 ssize_t fake_recv(int fd,void *b,size_t n,int flags)
 {
     assert(fd==50 && !flags && n>=packet_len+16); clock_us+=250000;
-    if (dns_fault == 1) { errno=EAGAIN;return -1; }
+    if (dns_fault == 1 || (dns_fault == 8 && main_resolver)) { errno=EAGAIN;return -1; }
     if (dns_fault == 6) { ++eth_epoch;errno=EAGAIN;return -1; }
     unsigned char *p=b;memcpy(p,packet,packet_len);p[2]=0x81;p[3]=0x80;p[7]=1;
     size_t o=packet_len;unsigned char answer[]={0xc0,0x0c,0,1,0,1,0,0,0,30,0,4,192,0,2,42};memcpy(p+o,answer,sizeof answer);o+=sizeof answer;
@@ -89,6 +93,15 @@ int fake_close(int fd) { assert(fd==50);++socket_closed;return 0; }
 void esp_transport_ssl_set_interface_name(esp_transport_handle_t t,struct ifreq *i)
 { assert(t->base && !strcmp(i->ifr_name,expected_interface==3?"en3":"st1"));++tls_bindings; }
 static int injected_reply_ms, delayed_post_calls;
+static int async_steps;
+int esp_transport_connect_async(esp_transport_handle_t t, const char *host, int port, int ms)
+{
+    if (t->base && async_steps) {
+        clock_us += 70000;
+        if (--async_steps) return 0; /* handshake is in progress */
+    }
+    return original_connect_async(t, host, port, ms);
+}
 #if CONFIG_CAB_ETHERNET_ONLY
 static int finalize_ms;
 static bool sdk_again;
@@ -105,6 +118,10 @@ int esp_transport_read(esp_transport_handle_t t, char *buf, int size, int timeou
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
 {
     if (change_on_post) ++eth_epoch;
+    if (async_steps) {
+        assert(esp_transport_connect_async(c->config.transport,"192.0.2.42",443,8000)==0);
+        assert(esp_transport_connect_async(c->config.transport,"192.0.2.42",443,8000)==1);
+    }
     if (injected_reply_ms) {
         ++delayed_post_calls;
         char byte;
@@ -189,6 +206,32 @@ int main(void)
     /* All existing continuous I/O deadline cases remain bounded when bound. */
     for(mode=9;mode<=16;mode++) { clock_us=0;assert(https_post_ethernet("https://candidate.example/path","{}",NULL,response,sizeof response,&status)==ESP_ERR_TIMEOUT);assert(clock_us<=20260000); }
 #if CONFIG_CAB_ETHERNET_ONLY
+    mode = 0;
+    for (int backup = 0; backup <= 1; ++backup) {
+        https_release_idle_connection();
+        dns_fault = backup ? 8 : 0;
+        async_steps = 2;
+        injected_reply_ms = 45;
+        int64_t start = clock_us;
+        assert(https_post_observed_until("https://candidate.example/poll","{\"claimRequestId\":\"test\"}",
+                "Bearer test",response,sizeof response,&status,&diag,start+7000000) == ESP_OK);
+        assert(diag.cold_measured && diag.cold.connect_ms == 140 && diag.cold.first_ms == 45);
+        assert(diag.cold.dns_ms[0] == (backup ? 2500 : 250));
+        assert(diag.cold.dns_ms[1] == (backup ? 250 : -1));
+        assert(clock_us - diag.cold.read_at_us == 45000);
+        assert(clock_us - start == (backup ? 2935000 : 435000));
+        dns_fault = 0;
+        injected_reply_ms = 0;
+        assert(https_post_observed_until("https://candidate.example/poll","{\"claimRequestId\":\"test\"}",
+                "Bearer test",response,sizeof response,&status,&diag,clock_us+7000000) == ESP_OK);
+        assert(diag.reused && !diag.cold_measured); /* retained client cannot reuse a prior timing */
+    }
+    https_release_idle_connection(); injected_reply_ms = 1800;
+    assert(https_post_observed_until("https://candidate.example/poll","{\"claimRequestId\":\"test\"}",
+            "Bearer test",response,sizeof response,&status,&diag,clock_us+7000000) == ESP_ERR_TIMEOUT);
+    assert(diag.cold_measured && diag.cold.first_ms == -1);
+    injected_reply_ms = 0;
+    puts("PASS real C cold DNS primary/fallback, async TCP+TLS, decrypted first byte, timeout and reused-handle isolation");
     /* Reproduce the recorded 200, 16 bytes, 1511 ms shape and its controls.
      * The exact SDK return/completeness are known in this fixture only. */
     {
