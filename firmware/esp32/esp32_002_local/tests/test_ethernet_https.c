@@ -3,7 +3,11 @@
 #define esp_transport_connect_async original_connect_async
 #define esp_transport_read original_transport_read
 #define esp_http_client_perform original_perform
+#define esp_http_client_set_header original_set_header
+#define esp_tls_get_and_clear_last_error original_tls_error
 #include "test_provision_session_transport.c"
+#undef esp_http_client_set_header
+#undef esp_tls_get_and_clear_last_error
 #undef main
 #undef esp_http_client_perform
 #undef esp_transport_connect_async
@@ -19,7 +23,22 @@ int esp_transport_read(esp_transport_handle_t, char *, int, int);
 #include <sys/socket.h>
 #include <netinet/in.h>
 esp_err_t esp_http_client_perform(esp_http_client_handle_t);
+esp_err_t esp_http_client_set_header(esp_http_client_handle_t, const char *, const char *);
+esp_err_t esp_tls_get_and_clear_last_error(void *, int *, int *);
+#include <sys/time.h>
+static int64_t fixture_wall_ms = 1790000000123LL;
+#if CONFIG_CAB_ETHERNET_ONLY
+static int fixture_gettimeofday(struct timeval *tv, void *tz)
+{
+    (void)tz;
+    tv->tv_sec = fixture_wall_ms / 1000;
+    tv->tv_usec = fixture_wall_ms % 1000 * 1000;
+    return 0;
+}
+#define gettimeofday fixture_gettimeofday
+#endif
 #include "../main/erp_https.c"
+#undef gettimeofday
 #undef close
 
 static esp_netif_t wifi = {1}, eth = {3};
@@ -92,6 +111,33 @@ ssize_t fake_recv(int fd,void *b,size_t n,int flags)
 int fake_close(int fd) { assert(fd==50);++socket_closed;return 0; }
 void esp_transport_ssl_set_interface_name(esp_transport_handle_t t,struct ifreq *i)
 { assert(t->base && !strcmp(i->ifr_name,expected_interface==3?"en3":"st1"));++tls_bindings; }
+static bool stamp_active;
+static unsigned stamp_writes;
+esp_err_t esp_http_client_set_header(esp_http_client_handle_t c, const char *k, const char *v)
+{
+    if (!strcmp(k, "X-ADH-Poll-Sent-At-Ms")) {
+        assert(!stamp_active && strlen(v) == 13 && atoll(v) == fixture_wall_ms);
+        stamp_active = true;
+        ++stamp_writes;
+    }
+    return original_set_header(c,k,v);
+}
+esp_err_t esp_http_client_delete_header(esp_http_client_handle_t c, const char *k)
+{
+    (void)c;
+    assert(!strcmp(k, "X-ADH-Poll-Sent-At-Ms") && stamp_active);
+    stamp_active = false;
+    return ESP_OK;
+}
+static bool fail_tcp, fail_tls_unknown;
+esp_err_t esp_tls_get_and_clear_last_error(void *t, int *e, int *f)
+{
+    esp_err_t err = original_tls_error(t,e,f);
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (fail_tcp) return ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST;
+#endif
+    return err;
+}
 static int injected_reply_ms, delayed_post_calls;
 static int async_steps;
 int esp_transport_connect_async(esp_transport_handle_t t, const char *host, int port, int ms)
@@ -117,6 +163,10 @@ int esp_transport_read(esp_transport_handle_t t, char *buf, int size, int timeou
 }
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
 {
+    if (fail_tcp || fail_tls_unknown) {
+        (void)esp_transport_connect_async(c->config.transport,"192.0.2.42",443,8000);
+        return ESP_ERR_HTTP_CONNECT;
+    }
     if (change_on_post) ++eth_epoch;
     if (async_steps) {
         assert(esp_transport_connect_async(c->config.transport,"192.0.2.42",443,8000)==0);
@@ -207,7 +257,29 @@ int main(void)
     assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)!=ESP_OK);
     assert(diag.certificate_flags && !resume_cached && resume_resets==2);
     mode=0;
-    puts("PASS real HTTP origin eligibility, unauthorized and certificate failure clear TLS cache");
+    assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)==ESP_OK && resume_cached);
+    https_release_idle_connection();
+    fail_tcp=true;
+    assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)!=ESP_OK);
+    assert(diag.tcp_connect_failure && resume_cached);
+    fail_tcp=false; fail_tls_unknown=true;
+    assert(https_post_observed("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status,&diag)!=ESP_OK && !resume_cached);
+    fail_tls_unknown=false;
+    puts("PASS cache survives known TCP failure and clears on unauthorized, certificate and unknown handshake failures");
+#endif
+#if CONFIG_CAB_ETHERNET_ONLY
+    const char *poll_url="https://candidate.example/api/lockers/gateway/huangpu/poll";
+    assert(https_post_observed(poll_url,"{\"ticket\":1}","Bearer test",response,sizeof response,&status,&diag)==ESP_OK);
+    fixture_wall_ms+=7;
+    assert(https_post_observed(poll_url,"{\"ticket\":1}","Bearer test",response,sizeof response,&status,&diag)==ESP_OK);
+    assert(!stamp_active && stamp_writes==2);
+    assert(https_post_observed(poll_url,"{}","Bearer test",response,sizeof response,&status,&diag)==ESP_OK);
+    assert(https_post_observed("https://candidate.example/api/lockers/gateway/huangpu/result","{\"x\":1}","Bearer test",response,sizeof response,&status,&diag)==ESP_OK);
+    fixture_wall_ms=0;
+    assert(https_post_observed(poll_url,"{\"ticket\":1}","Bearer test",response,sizeof response,&status,&diag)==ESP_OK);
+    assert(!stamp_active && stamp_writes==2);
+    https_release_idle_connection();
+    puts("PASS timestamp refreshed for each ticket poll; no stale header for result, legacy poll or unset clock");
 #endif
     int initial_dns=dns_calls;
     assert(https_post("https://candidate.example/path","{}","Bearer test",response,sizeof response,&status)==ESP_OK);

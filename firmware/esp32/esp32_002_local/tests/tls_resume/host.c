@@ -171,8 +171,10 @@ int main(int argc,char **argv)
     connect_one(argv[1],1,1,0,1);   /* fail cleared */
     connect_one(argv[1],2,1,0,1);   /* route generation */
     connect_one(argv[1],2,2,0,1);   /* physical Ethernet session */
-    clock_us+=300LL*1000000;
-    connect_one(argv[1],2,2,0,1);   /* expired */
+    clock_us+=432LL*1000000;
+    connect_one(argv[1],2,2,1,1);   /* exceeds the old five-minute limit */
+    clock_us+=(3600LL-432)*1000000;
+    connect_one(argv[1],2,2,0,1);   /* exact original age limit, despite reuse */
     wall--;
     connect_one(argv[1],2,2,0,1);   /* RTC rollback */
     erp_tls_resume_check("localhost",atoi(argv[1])+1,2,2);

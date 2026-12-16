@@ -64,7 +64,7 @@ void esp_tls_free_client_session(esp_tls_client_session_t *);
     port=listener.getsockname()[1];results=[];errors=[]
     def serve():
         try:
-            for ctx in ([one,one] if original else [one,one,two,wrong]+[two]*8):
+            for ctx in ([one,one] if original else [one,one,two,wrong]+[two]*9):
                 raw,_=listener.accept()
                 with raw:
                     raw.settimeout(7)
@@ -93,6 +93,6 @@ void esp_tls_free_client_session(esp_tls_client_session_t *);
     if original: env['R22_REPRODUCE_IDF']='1'
     run([root/'test',port,root/'ca.pem'],timeout=40,env=env,cwd=root)
     thread.join(5);listener.close()
-    expected=['new','upstream-resume-failed-before-http'] if original else ['new','reused','new','certificate-rejected-before-http']+['new']*8
+    expected=['new','upstream-resume-failed-before-http'] if original else ['new','reused','new','certificate-rejected-before-http']+['new']*3+['reused']+['new']*5
     assert not errors and results==expected,(errors,results)
     print('PASS independent server outcomes:',','.join(results))

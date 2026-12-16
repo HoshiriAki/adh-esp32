@@ -22,7 +22,8 @@ static struct {
     mbedtls_x509_time valid_from, valid_to;
 } cache;
 
-static const int64_t max_age_us = 300LL * 1000000;
+/* Bound reuse from the original verified handshake, including across reconnects. */
+static const int64_t max_age_us = 60LL * 60 * 1000000;
 
 void erp_tls_resume_forget(void)
 {

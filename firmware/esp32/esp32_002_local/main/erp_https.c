@@ -18,6 +18,7 @@
 #include "esp_http_client.h"
 #if CONFIG_CAB_ETHERNET_ONLY
 #include "esp_tls_errors.h"
+#include <sys/time.h>
 #if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
 #include "erp_tls_resume.h"
 #endif
@@ -619,6 +620,22 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
         error = esp_http_client_set_header(client, "Authorization", authorization);
     }
     if (error == ESP_OK) error = esp_http_client_set_post_field(client, json, (int)length);
+#if CONFIG_CAB_ETHERNET_ONLY
+    /* Stamp each ticketed business poll once. Include a cold TLS handshake in
+     * the measured age so the server can fall back when the deadline is near. */
+    static const char sent_at_key[] = "X-ADH-Poll-Sent-At-Ms";
+    bool poll_stamped = false;
+    if (error == ESP_OK && retain && selected_route == NETWORK_ETHERNET && path &&
+        strncmp(path, "/api/lockers/gateway/", sizeof("/api/lockers/gateway/") - 1) == 0 &&
+        leaf && !strcmp(leaf, "/poll") && strcmp(json, "{}")) {
+        struct timeval tv;
+        if (gettimeofday(&tv, NULL) == 0 && tv.tv_sec >= 1735689600 && tv.tv_sec < 10000000000LL) {
+            char stamp[24];
+            if (snprintf(stamp, sizeof stamp, "%lld", (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000) == 13)
+                poll_stamped = esp_http_client_set_header(client, sent_at_key, stamp) == ESP_OK;
+        }
+    }
+#endif
     bounded->stage = "http_sdk";
     if (error == ESP_OK && !pin) error = esp_http_client_perform(client);
     else if (error == ESP_OK) {
@@ -652,6 +669,10 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
     } else if (error == ESP_OK && !esp_http_client_is_complete_data_received(client)) {
         error = ESP_ERR_INVALID_RESPONSE;
     }
+#if CONFIG_CAB_ETHERNET_ONLY
+    /* IDF retains headers on this handle for the next result or telemetry POST. */
+    if (poll_stamped && esp_http_client_delete_header(client, sent_at_key) != ESP_OK) retain = false;
+#endif
     *status = esp_http_client_get_status_code(client);
     if (diagnostics) {
 #if CONFIG_CAB_ETHERNET_ONLY
@@ -700,7 +721,8 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
         if (*status == 401 || *status == 403 || !native_valid(&bounded->binding) ||
             !network_manager_is_current(bounded->generation) ||
             (diagnostics && (diagnostics->certificate_flags || diagnostics->tls_error)) ||
-            (error != ESP_OK && bounded->stage && !strcmp(bounded->stage, "connect_tls"))) {
+            (error != ESP_OK && bounded->stage && !strcmp(bounded->stage, "connect_tls") &&
+             !(diagnostics && diagnostics->tcp_connect_failure))) {
             erp_tls_resume_forget();
         } else if (!bounded->resume_recorded && error == ESP_OK && *status == 200 && !bounded->closed) {
             bounded->resume_recorded = true; /* Mbed TLS exports a session once. */

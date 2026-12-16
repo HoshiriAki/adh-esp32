@@ -9,6 +9,7 @@ tree = ast.parse((ROOT / 'test_provision_session_transport.py').read_text())
 headers = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'headers' for t in n.targets))
 headers['esp_tls_errors.h'] = '#define ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST 0x8004\n#define ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT 0x8006\n'
 headers['esp_http_client.h'] += '\n#define ESP_ERR_HTTP_CONNECT 0x7002\n'
+headers['esp_http_client.h'] += '\nesp_err_t esp_http_client_delete_header(esp_http_client_handle_t, const char *);\n'
 headers['esp_transport.h'] += '\nint esp_transport_get_socket(esp_transport_handle_t);\n'
 headers['esp_transport_ssl.h'] += '\n#include <net/if.h>\nvoid esp_transport_ssl_set_interface_name(esp_transport_handle_t,struct ifreq *);\n'
 headers['esp_netif.h'] = '''#pragma once
