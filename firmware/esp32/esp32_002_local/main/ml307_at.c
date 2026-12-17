@@ -3,14 +3,26 @@
 #include <string.h>
 void ml307_at_parse_line(ml307_status_t *s, const char *line)
 {
-    unsigned n, stat, rssi, ber; int used = 0;
+    unsigned rssi, ber; int used = 0;
     if (!s || !line) return;
     if (!strcmp(line, "+CPIN: READY")) s->sim_ready = true;
     else if (!strncmp(line, "+CPIN:", 6)) { s->sim_ready = false; s->registered = false; s->attached = false; }
-    else if (sscanf(line, "+CEREG: %u,%u%n", &n, &stat, &used) == 2 && (line[used] == 0 || line[used] == ',')) s->registered = stat == 1 || stat == 5;
-    else if (sscanf(line, "+CEREG: %u%n", &stat, &used) == 1 && line[used] == 0) s->registered = stat == 1 || stat == 5;
-    else if (!strcmp(line, "+CGATT: 1")) s->attached = true;
-    else if (!strcmp(line, "+CGATT: 0")) s->attached = false;
+    else if (!strncmp(line, "+CEREG:", 7)) {
+        const char *p=line+7;
+        while (*p==' ') ++p;
+        if (*p<'0'||*p>'5') return;
+        unsigned first=(unsigned)(*p++-'0'), stat=first;
+        /* A read starts <n>,<stat>; a URC starts <stat> followed by a
+         * quoted or empty TAC. The ML307R supports status values 0..5. */
+        if (*p==',' && p[1]>='0' && p[1]<='5') {stat=(unsigned)(p[1]-'0'); p+=2;}
+        if (*p && *p!=',') return;
+        if (*p==',' && p[1] && p[1]!='"' && p[1]!=',') return;
+        s->registered=stat==1 || stat==5;
+        s->registration_idle=stat==0;
+        s->reg_status_plus_one=stat+1;
+    }
+    else if (!strcmp(line, "+CGATT: 1")) { s->attached = true; s->attachment_reported = true; }
+    else if (!strcmp(line, "+CGATT: 0")) { s->attached = false; s->attachment_reported = true; }
     else if (sscanf(line, "+CSQ: %u,%u%n", &rssi, &ber, &used) == 2 && !line[used] && (rssi <= 31 || rssi == 99)) s->rssi = rssi;
 }
 esp_err_t ml307_at_validate_apn(const char *apn)
@@ -33,7 +45,9 @@ bool ml307_at_parse_clock(const char *line,int64_t *out)
     for(int year=1970;year<2000+y;year++)days+=365+(year%4==0&&(year%100!=0||year%400==0));
     for(int month=1;month<m;month++)days+=md[month-1]+(month==2&&y%4==0);
     days+=d-1;
-    int64_t utc=days*86400+h*3600+min*60+sec+(p[17]=='+'?-1:1)*zone*900;
+    /* ML307R Communication Flow Examples 5.1: digits are already UTC.
+     * The suffix describes the local zone and is validated above. */
+    int64_t utc=days*86400+h*3600+min*60+sec;
     if(utc<1735689600LL||utc>=2145916800LL)return false;
     *out=utc;return true;
 }
@@ -216,11 +230,15 @@ esp_err_t ml307_at_query_pdp(ml307_socket_t *socket, ml307_status_t *s)
 
 #ifndef ML307_HOST_TEST
 #include "config_store.h"
+#include "event_journal.h"
+#include "runtime_events.h"
+#include <stdatomic.h>
 #include <time.h>
 #include <sys/time.h>
 #include "esp_log.h"
 #include "nvs.h"
 #include "driver/uart.h"
+#include "esp_rom_gpio.h"
 #include "esp_timer.h"
 #include "network_manager.h"
 #include "ml307_tls.h"
@@ -234,15 +252,34 @@ static ml307_socket_t socket_core;
 static int64_t clock_sample;
 _Static_assert(ML307_UART_NUMBER == UART_NUM_2, "ML307 must use UART2; UART0 debug/UART1 ISP reserved");
 static const uart_port_t port=UART_NUM_2;
-static int io_write(void *ctx,const void *p,size_t n) { (void)ctx;return uart_write_bytes(port,p,n); }
-static int io_read(void *ctx,void *p,size_t n,unsigned ms) { (void)ctx;return uart_read_bytes(port,p,n,pdMS_TO_TICKS(ms)); }
+static bool report_sample;
+/* Written only by the exclusive UART owner, including reads made by a
+ * cellular session while the worker is idle. */
+static bool auto_select_attempted, registration_denied;
+static unsigned selection_states;
+static unsigned standby_fault_since, last_fault_sample, unregistered_since, last_registration_probe;
+static int io_write(void *ctx,const void *p,size_t n)
+{ (void)ctx; return uart_write_bytes(port,p,n); }
+static int io_read(void *ctx,void *p,size_t n,unsigned ms)
+{ (void)ctx; return uart_read_bytes(port,p,n,pdMS_TO_TICKS(ms)); }
 static int64_t io_now(void *ctx) { (void)ctx;return esp_timer_get_time()/1000; }
 static void io_line(void *ctx,const char *line)
 {
     (void)ctx;
+    if (!strncmp(line,"+MPING:",7) || !strncmp(line,"+COPS:",6) ||
+        (report_sample && (!strncmp(line,"+CSQ:",5) || !strncmp(line,"+CEREG:",7) ||
+         !strncmp(line,"+CGATT:",7) || !strncmp(line,"+CPIN:",6) ||
+         !strncmp(line,"+CGACT:",7) || !strncmp(line,"+CGPADDR:",9)))) {
+        ESP_LOGI("ml307_diag","RX %s",line);
+    }
     (void)ml307_at_parse_clock(line,&clock_sample);
     xSemaphoreTake(status_lock,portMAX_DELAY);
     ml307_at_parse_line(&status,line);
+    if (!strncmp(line,"+CEREG:",7) && status.reg_status_plus_one) {
+        unsigned reg=status.reg_status_plus_one-1;
+        if (reg==3) registration_denied=true;
+        if (auto_select_attempted) selection_states |= 1u<<reg;
+    }
     bool ready=ml307_at_status_eligible(&status);
     bool probing=status.state==ML307_PROBING;
     xSemaphoreGive(status_lock);
@@ -263,6 +300,7 @@ static bool recover(void)
             ml307_socket_init(&socket_core,&uart_io);
             /* Cleanup may report nonexistent socket. Only a subsequent fresh
              * probe and explicit MIPOPEN event can enable a new TLS session. */
+            if(ml307_socket_command(&socket_core,"AT")) return false;
             (void)ml307_socket_command(&socket_core,"AT+MIPCLOSE=0");
             ml307_socket_init(&socket_core,&uart_io);
             return true;
@@ -278,21 +316,38 @@ static esp_err_t probe(void)
     int e=0;
     if(socket_core.broken && !recover()) e=-1;
     const char *cmds[]={"AT","ATE0","AT+CPIN?","AT+CEREG?","AT+CGATT?","AT+CSQ"};
-    for(unsigned i=0;!e && i<sizeof cmds/sizeof cmds[0];i++) e=ml307_socket_command(&socket_core,cmds[i]);
+    for(unsigned i=0;!e && i<sizeof cmds/sizeof cmds[0];i++) {
+        e=ml307_socket_command(&socket_core,cmds[i]);
+        if(e)ESP_LOGW("ml307","No valid response to %s",cmds[i]);
+    }
     /* Parse into a private PDP snapshot, then atomically publish it alongside
      * the latest SIM/registration URCs. No half-parsed PDP status is exposed. */
     ml307_status_t snapshot={0};
+    bool basic_ok = !e;
     if (!e) e=ml307_at_query_pdp(&socket_core,&snapshot);
     else snprintf(snapshot.pdp_error,sizeof snapshot.pdp_error,"Basic modem query failed");
     if(e) ESP_LOGW("ml307","PDP qualification unknown: %s",snapshot.pdp_error);
     xSemaphoreTake(status_lock,portMAX_DELAY);
     snapshot.sim_ready=status.sim_ready; snapshot.registered=status.registered;
+    snapshot.reg_status_plus_one=status.reg_status_plus_one;
+    snapshot.registration_idle=status.registration_idle;
+    snapshot.attachment_reported=status.attachment_reported;
     snapshot.attached=status.attached; snapshot.rssi=status.rssi;
     status=snapshot;
     status.state=e?ML307_RETRY:!status.sim_ready?ML307_SIM_LOCKED:
         status.registered&&status.attached?ML307_REGISTERED:ML307_REGISTERING;
     bool ready=ml307_at_status_eligible(&status);
     xSemaphoreGive(status_lock);
+    unsigned sampled = (unsigned)(esp_timer_get_time()/1000000);
+    if (basic_ok && snapshot.sim_ready && snapshot.reg_status_plus_one && !snapshot.registered) {
+        if (!unregistered_since || sampled-last_registration_probe>45u) unregistered_since=sampled;
+        last_registration_probe=sampled;
+    } else unregistered_since=0;
+    if (basic_ok && snapshot.sim_ready && snapshot.registration_idle &&
+        snapshot.attachment_reported && !snapshot.attached) {
+        if (!standby_fault_since || sampled - last_fault_sample > 45u) standby_fault_since = sampled;
+        last_fault_sample = sampled;
+    } else standby_fault_since = 0;
     network_manager_publish_cellular(ready);
     if(!e && ready && time(NULL)<1735689600) {
         clock_sample=0;
@@ -301,21 +356,257 @@ static esp_err_t probe(void)
             clock_error=ml307_socket_command(&socket_core,"AT+CCLK?");
         if(!clock_error && clock_sample) {
             struct timeval tv={.tv_sec=(time_t)clock_sample,.tv_usec=0};
-            if(settimeofday(&tv,NULL)==0)ESP_LOGW("ml307","Clock bootstrapped from unauthenticated modem/network CCLK; TLS validity checks remain mandatory");
+            if(settimeofday(&tv,NULL)==0)ESP_LOGW("ml307","Clock bootstrapped from unauthenticated modem/network CCLK, UTC epoch %lld; TLS validity checks remain mandatory",(long long)clock_sample);
         }
         if(socket_core.broken) {network_manager_publish_cellular(false);return ESP_FAIL;}
     }
     return e?ESP_FAIL:ESP_OK;
 }
+static atomic_uint recovery_requested_at;
+static TaskHandle_t modem_worker;
+static uint32_t last_recovery_attempt;
+#define RECOVERY_ACK_AGE_SEC 240u
+#define RECOVERY_REQUEST_TTL_SEC 60u
+#define RECOVERY_COOLDOWN_SEC 900u
+
+esp_err_t ml307_at_request_reregistration(void)
+{
+    if (!modem_worker) return ESP_ERR_INVALID_STATE;
+    unsigned now = (unsigned)(esp_timer_get_time() / 1000000);
+    unsigned idle = 0;
+    if (!now || !atomic_compare_exchange_strong(&recovery_requested_at, &idle, now))
+        return ESP_ERR_INVALID_STATE;
+    xTaskNotifyGive(modem_worker);
+    return ESP_OK;
+}
+
+static bool recovery_allowed(unsigned request, unsigned now)
+{
+    unsigned ack = network_manager_last_ack_sec();
+    network_transport_t route = network_manager_transport();
+    return request && now >= request && now - request <= RECOVERY_REQUEST_TTL_SEC &&
+        now >= ack && now - ack >= RECOVERY_ACK_AGE_SEC &&
+        !((route == NETWORK_ETHERNET || route == NETWORK_WIFI) && network_manager_server_online());
+}
+
+/* Caller owns the exclusive modem UART lease. Reset only after a fresh AT
+ * response and a final check that ERP has not recovered while waiting. */
+static bool healthy_wired(unsigned now)
+{
+    unsigned ack = network_manager_last_ack_sec();
+    return ack && now >= ack && now - ack <= 90u &&
+        network_manager_last_ack_route() == NETWORK_ETHERNET &&
+        network_manager_transport() == NETWORK_ETHERNET && network_manager_server_online();
+}
+/* Invoked by the modem worker while it owns the UART. An outage gets a
+ * diagnostic after the first minute, then a bounded refresh every 15 minutes.
+ * Duplicate reports are suppressed; a new outage gets a fresh baseline. */
+static int registration_diagnostic(bool before_recovery, ml307_diag_t *out)
+{
+    static unsigned next_poll, observed_fault;
+    static char last[EVENT_JOURNAL_PAYLOAD_MAX+1];
+    unsigned now=(unsigned)(esp_timer_get_time()/1000000);
+    if (observed_fault != unregistered_since) {
+        observed_fault=unregistered_since;
+        next_poll=0;
+        last[0]=0;
+    }
+    if (!before_recovery && (!unregistered_since || now-unregistered_since<60u || now<next_poll)) return -1;
+    next_poll=now+900u;
+    ml307_diag_t d;
+    ml307_socket_diagnose(&socket_core,&d);
+    int reg=status.reg_status_plus_one ? (int)status.reg_status_plus_one-1 : -1;
+    char body[EVENT_JOURNAL_PAYLOAD_MAX+1];
+    int n=snprintf(body,sizeof body,
+        "{\"phase\":\"cell_diag\",\"preRecovery\":%s,\"reg\":%d,\"cfun\":%d,\"selection\":%d,"
+        "\"carrier\":\"%s\",\"rat\":%d,\"cause\":\"%s\",\"vendorCode\":%d,\"rsrqRaw\":%d,\"rsrpRaw\":%d}",
+        before_recovery?"true":"false",reg,d.cfun,d.selection,d.carrier,d.rat,d.cause,d.cause_code,d.rsrq,d.rsrp);
+    if (n>0 && (size_t)n<sizeof body && strcmp(last,body)) {
+        if (event_journal_submit(RUNTIME_EVENT_NETWORK,body,(size_t)n,esp_timer_get_time()/1000)==ESP_OK)
+            memcpy(last,body,(size_t)n+1);
+        ESP_LOGI("ml307_diag","%s",body);
+    }
+    if (out) *out=d;
+    return d.cfun;
+}
+/* Reset the one-shot latch only after a fully eligible packet context.
+ * Searching, a rejected attempt and a later return to idle are the same
+ * outage. Report each different observation during the following 10 min;
+ * healthy recovery is recorded even if it occurs later. */
+static unsigned select_started, last_observation, last_observation_at;
+static bool post_denial_read;
+static void record_selection_cause(void)
+{
+    if (socket_core.broken) return;
+    ml307_diag_t d;
+    ml307_socket_read_reject(&socket_core,&d);
+    char body[120];
+    int n=snprintf(body,sizeof body,"{\"phase\":\"cell_select_cause\",\"report\":\"%s\",\"vendorCode\":%d}",
+                   d.cause,d.cause_code);
+    (void)event_journal_submit(RUNTIME_EVENT_NETWORK,body,(size_t)n,esp_timer_get_time()/1000);
+}
+static void observe_auto_selection(void)
+{
+    bool ready=ml307_at_status_eligible(&status);
+    if (auto_select_attempted && registration_denied && !post_denial_read && !socket_core.broken) {
+        post_denial_read=true;
+        record_selection_cause();
+    }
+    if (auto_select_attempted && select_started) {
+        unsigned now=(unsigned)(esp_timer_get_time()/1000000);
+        unsigned state=status.reg_status_plus_one | (status.attached?16u:0u) |
+            ((unsigned)status.pdp_state<<5) | (selection_states<<8);
+        if (ready || (now-select_started<=600u && (state!=last_observation ||
+            (!last_observation_at || now-last_observation_at>=120u)))) {
+            char body[192];
+            int n=snprintf(body,sizeof body,"{\"phase\":\"cell_select_state\",\"elapsedSec\":%u,"
+                "\"reg\":%d,\"attached\":%d,\"pdp\":%u,\"seenMask\":%u,\"ready\":%s}",
+                now-select_started,(int)status.reg_status_plus_one-1,
+                status.attachment_reported?(int)status.attached:-1,(unsigned)status.pdp_state,
+                selection_states,ready?"true":"false");
+            if (event_journal_submit(RUNTIME_EVENT_NETWORK,body,(size_t)n,esp_timer_get_time()/1000)==ESP_OK) {
+                last_observation=state; last_observation_at=now;
+            }
+        }
+    }
+    if (ready) {
+        auto_select_attempted=false; registration_denied=false;
+        select_started=0; last_observation_at=0; selection_states=0;
+    }
+}
+static bool operator_blocks_retry(const char *cause)
+{
+    return !strcmp(cause,"not_allowed") || !strcmp(cause,"not_subscribed") ||
+        !strcmp(cause,"congestion") || !strcmp(cause,"authentication");
+}
+static void select_operator_once(void)
+{
+    int urc_cme=-1,select_cme=-1;
+    auto_select_attempted=true;
+    selection_states=1u;
+    post_denial_read=false;
+    select_started=(unsigned)(esp_timer_get_time()/1000000);
+    int urc=ml307_socket_enable_reg_urc(&socket_core,&urc_cme);
+    /* Demand an actual fresh CEREG record; a bare OK is insufficient. */
+    xSemaphoreTake(status_lock,portMAX_DELAY);
+    status.registration_idle=false;
+    xSemaphoreGive(status_lock);
+    bool eligible=urc>=0 && !ml307_socket_command(&socket_core,"AT+CEREG?") &&
+        status.registration_idle && !registration_denied &&
+        healthy_wired((unsigned)(esp_timer_get_time()/1000000));
+    int result=eligible ? ml307_socket_select_auto(&socket_core,&select_cme) : -2;
+    if (result==1 || registration_denied) {
+        post_denial_read=registration_denied;
+        record_selection_cause();
+    }
+    if (!eligible) {
+        auto_select_attempted=false;
+        select_started=0;
+    }
+    const char *label=result==-2?"skipped":result<0?"unknown":result==0?"ok":"error";
+    char body[180];
+    int n=snprintf(body,sizeof body,"{\"phase\":\"cell_select\",\"command\":\"COPS=0\",\"terminal\":\"%s\","
+        "\"cme\":%d,\"urcMode1Terminal\":%d,\"urcCme\":%d,\"seenMask\":%u}",
+        label,select_cme,urc,urc_cme,selection_states);
+    (void)event_journal_submit(RUNTIME_EVENT_NETWORK,body,(size_t)n,esp_timer_get_time()/1000);
+}
+static bool service_recovery_request(void)
+{
+    unsigned request = atomic_exchange(&recovery_requested_at, 0);
+    unsigned now = (unsigned)(esp_timer_get_time() / 1000000);
+    bool offline = recovery_allowed(request, now);
+    bool standby = standby_fault_since && now - standby_fault_since >= 180u &&
+        now - last_fault_sample <= 45u && healthy_wired(now);
+    unsigned cooldown = offline ? RECOVERY_COOLDOWN_SEC : 3600u;
+    if (auto_select_attempted || registration_denied || (!offline && !standby) ||
+        (last_recovery_attempt && now - last_recovery_attempt < cooldown)) return false;
+    last_recovery_attempt = now;
+    bool responsive = !socket_core.connected && (!socket_core.broken || recover()) &&
+        ml307_socket_command(&socket_core, "AT") == 0;
+    ml307_diag_t d={.selection=-1};
+    int mode = responsive ? registration_diagnostic(true,&d) : -1;
+    /* An optional diagnostic can time out on a different modem revision.
+     * Recover the UART and repeat only the mandatory CFUN read before acting. */
+    if (responsive && (socket_core.broken || mode<0)) {
+        responsive = !socket_core.broken || recover();
+        mode = responsive ? ml307_socket_functionality(&socket_core) : -1;
+    }
+    now = (unsigned)(esp_timer_get_time() / 1000000);
+    if (offline ? !recovery_allowed(request, now) : !healthy_wired(now)) return false;
+    const char *result = "at_unavailable";
+    bool issued = false;
+    if (registration_denied || operator_blocks_retry(d.cause)) {
+        registration_denied=true;
+        result="network_backoff";
+    } else if (mode == 0 || mode == 4) {
+        issued = true;
+        result = ml307_socket_command(&socket_core, "AT+CFUN=1") == 0 ?
+            "radio_enabled" : "radio_enable_unconfirmed";
+    } else if (mode == 1 && standby && !offline && (status.rssi == 99 || status.rssi < 4)) {
+        result = "no_usable_signal";
+    } else if (mode==1 && !offline) {
+        if (d.selection==0 && status.registration_idle && status.attachment_reported && !status.attached) {
+            select_operator_once();
+            return true;
+        }
+        result="operator_mode_unchanged";
+    } else if (mode == 1) {
+        issued = true;
+        result = ml307_socket_reboot(&socket_core) == 0 ? "reboot_confirmed" : "reboot_unconfirmed";
+    } else if (responsive) result = "mode_unknown";
+    if (issued) network_manager_publish_cellular(false);
+    char body[128];
+    int n = snprintf(body, sizeof body,
+        "{\"phase\":\"modem_recovery\",\"standby\":%s,\"cfun\":%d,\"result\":\"%s\"}",
+        offline ? "false" : "true", mode, result);
+    (void)event_journal_submit(RUNTIME_EVENT_NETWORK, body, (size_t)n, esp_timer_get_time()/1000);
+    ESP_LOGW("ml307", "Modem recovery standby=%d CFUN=%d %s", !offline, mode, result);
+    return issued;
+}
 static void worker(void *unused)
 {
     (void)unused;
+    int64_t next_sample = 0;
+    bool ping_issued = false;
     for(;;) {
         if(xSemaphoreTake(lease,pdMS_TO_TICKS(100))==pdTRUE) {
-            (void)probe();xSemaphoreGive(lease);
+            int64_t now = io_now(NULL);
+            report_sample = now >= next_sample;
+            if(report_sample) next_sample = now + 60000;
+            esp_err_t result = probe();
+            observe_auto_selection();
+            if (service_recovery_request()) {
+                report_sample = false;
+                ping_issued = false;
+                xSemaphoreGive(lease);
+                vTaskDelay(pdMS_TO_TICKS(15000));
+                continue;
+            }
+            (void)registration_diagnostic(false,NULL);
+            bool ready = result == ESP_OK && ml307_at_https_available();
+            if(!ready) ping_issued = false;
+            if(ready && (report_sample || !ping_issued)) {
+                /* TCP/IP manual 3.12: command OK accepts the request. Only
+                 * a subsequent +MPING: 0,... is an ICMP reply. The shared
+                 * socket parser delivers late URCs during subsequent reads. */
+                if(!ml307_socket_command(&socket_core,"AT+COPS?") && !ping_issued) {
+                    const char *command = "AT+MPING=\"223.5.5.5\",3,1,16";
+                    ESP_LOGI("ml307_diag","TX %s",command);
+                    ping_issued = ml307_socket_command(&socket_core,command)==0;
+                }
+            }
+            report_sample = false;
+            xSemaphoreGive(lease);
         }
-        vTaskDelay(pdMS_TO_TICKS(15000));
+        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(15000));
     }
+}
+bool ml307_at_try_status(ml307_status_t *out)
+{
+    if (!out || !status_lock || xSemaphoreTake(status_lock, 0) != pdTRUE) return false;
+    *out = status;
+    xSemaphoreGive(status_lock);
+    return true;
 }
 void ml307_at_status(ml307_status_t *out)
 {
@@ -369,11 +660,14 @@ esp_err_t ml307_at_start(void)
         .stop_bits=UART_STOP_BITS_1,.flow_ctrl=UART_HW_FLOWCTRL_DISABLE,.source_clk=UART_SCLK_DEFAULT};
     e=uart_driver_install(port,4096,0,0,NULL,0);
     if(e==ESP_OK)e=uart_param_config(port,&cfg);
+    /* The UART driver connects the RX matrix signal but does not select
+     * GPIO mode on the RX pad. Select it explicitly before attaching UART2. */
+    if(e==ESP_OK)esp_rom_gpio_pad_select_gpio((uint32_t)rx);
     if(e==ESP_OK)e=uart_set_pin(port,tx,rx,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE);
     if(e!=ESP_OK)return e;
     ml307_socket_init(&socket_core,&uart_io);socket_core.broken=true;
     started=true;
-    if(xTaskCreate(worker,"ml307_at",4096,NULL,2,NULL)!=pdPASS){started=false;return ESP_ERR_NO_MEM;}
+    if(xTaskCreate(worker,"ml307_at",4096,NULL,2,&modem_worker)!=pdPASS){started=false;return ESP_ERR_NO_MEM;}
     network_manager_set_cell_transport(ml307_tls_post);
     return ESP_OK;
 }

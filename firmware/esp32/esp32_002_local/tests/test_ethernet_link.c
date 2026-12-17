@@ -389,6 +389,7 @@ esp_err_t event_journal_submit(uint16_t type, const void *body, size_t len, uint
     return ESP_OK;
 }
 
+void https_release_idle_connection(void) {}
 esp_err_t https_post(const char *url, const char *json, const char *auth, char *out, size_t n, int *status)
 {
     (void)url; (void)json; (void)auth; (void)out; (void)n; (void)status;
@@ -460,9 +461,13 @@ static void dropped_dhcp_event(void)
     eth(ETHERNET_EVENT_CONNECTED);
     live_ipv4(0x0a000002);
     assert(!ethernet_link_session()); /* Raw address without DHCP provenance. */
+    ethernet_observation_t observation = ethernet_link_observation();
+    assert(observation.initialized && observation.link_up && !observation.address_ready && !observation.dhcp_bound);
     test_dhcp_supplied = true;
     live_ipv4(0x0a000002); /* lwIP confirms DHCP, ESP event queue drops GOT_IP. */
     uint32_t lease = ethernet_link_session();
+    observation = ethernet_link_observation();
+    assert(observation.address_ready && observation.dhcp_bound);
     assert(lease); /* No queued GOT_IP is delivered even on same-IP renewal. */
     live_ipv4(0x0a000002);
     assert(ethernet_link_session() == lease);
@@ -476,6 +481,8 @@ static void dropped_dhcp_event(void)
     assert(!ethernet_link_session());
     assert(ethernet_link_stop() == ESP_OK);
     clean();
+    observation = ethernet_link_observation();
+    assert(!observation.initialized && !observation.address_ready && !observation.link_up);
     puts("PASS DHCP-bound IPv4 callback survives dropped GOT_IP and stale events without reopening an old epoch");
 }
 

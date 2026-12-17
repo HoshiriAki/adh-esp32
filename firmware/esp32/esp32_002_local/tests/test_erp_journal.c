@@ -3,19 +3,25 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdatomic.h>
+#include <time.h>
 #include "../main/erp_journal.c"
 
 static unsigned char disk[sizeof(journal_store_t)], staged[sizeof(journal_store_t)];
 static size_t disk_size, staged_size;
 static int fault, sends, reports, adh_calls;
+static bool lose_receipt_response;
+static int64_t esp_timer_get_time(void) { return 0; }
 static bool session_allowed, utc_current, expire_session_at_final_guard;
 static atomic_bool quiesce_requested;
+static unsigned storage_faults;
+void erp_recovery_note_storage_fault(void) { ++storage_faults; }
 static uint32_t network_generation, session_generation;
 static erp_gateway_outcome_t reported_outcome;
 static erp_journal_t journal;
 static const char *TAG = "test";
 #define ESP_LOGE(tag_, ...) do { (void)(tag_); if (0) printf(__VA_ARGS__); } while (0)
 #define ESP_LOGW(tag_, ...) ESP_LOGE(tag_, __VA_ARGS__)
+#define ESP_LOGI(tag_, ...) ESP_LOGE(tag_, __VA_ARGS__)
 static const char *esp_err_to_name(esp_err_t e) { (void)e; return "mock"; }
 
 typedef enum { ADH_OPEN_ACCEPTED, ADH_OPEN_NOT_SENT, ADH_OPEN_UNKNOWN,
@@ -36,15 +42,16 @@ bool erp_gateway_valid_id(const char *id)
     return true;
 }
 esp_err_t erp_gateway_report(const char *id, erp_gateway_outcome_t outcome)
-{ assert(erp_gateway_valid_id(id)); ++reports; reported_outcome = outcome; return ESP_OK; }
-static adh_open_result_t adh_open_e100_if(uint8_t row, uint8_t column,
+{ assert(erp_gateway_valid_id(id)); ++reports; reported_outcome = outcome; return lose_receipt_response ? ESP_FAIL : ESP_OK; }
+static adh_open_result_t adh_open_e100_command(uint8_t row, uint8_t column, const char *id,
     bool (*guard)(const void *), const void *ctx)
 {
-    assert(row && column); ++adh_calls;
+    assert(row && column && erp_gateway_valid_id(id)); ++adh_calls;
     if (expire_session_at_final_guard) session_allowed = false;
     if (!guard(ctx)) return ADH_OPEN_NOT_SENT;
     ++sends; return physical_result;
 }
+static void adh_local_note_refusal(const char *id,const char *reason){assert(id && reason);}
 #include "worker_execute.h"
 
 esp_err_t nvs_open(const char *ns, int mode, nvs_handle_t *h)
@@ -73,6 +80,7 @@ static void reboot(void)
 { memset(&store, 0, sizeof store); loaded = false; fault = 0; assert(erp_journal_load(&journal) == ESP_OK); }
 static void fresh(void)
 {
+    lose_receipt_response=false; storage_faults=0;
     disk_size = staged_size = 0; sends = reports = adh_calls = 0;
     session_allowed = utc_current = true; expire_session_at_final_guard = false;
     network_generation = session_generation = 1;
@@ -87,6 +95,17 @@ static void settle(void) { erp_journal_t r = journal; r.pending = false; assert(
 
 int main(void)
 {
+    fresh();
+    erp_gateway_command_t reoffer=command(42,5000);
+    physical_result=ADH_OPEN_ACCEPTED;
+    assert(execute(&reoffer,1)==ESP_OK && sends==1 && journal.pending);
+    for(unsigned i=0;i<12;i++) {
+        if(i==3 || i==8) reboot();
+        assert(execute(&reoffer,1)==ESP_OK && sends==1);
+        assert(reported_outcome==ERP_GATEWAY_ACCEPTED);
+        if(i==4) settle();
+    }
+    puts("PASS R15 reoffer: original claim plus twelve duplicate deliveries and two resets produce just one physical call");
     fresh(); erp_gateway_command_t a = command(1, 1000), b = command(2, 2000);
     assert(execute(&a, 1) == ESP_OK); settle();
     physical_result = ADH_OPEN_ACCEPTED;
@@ -140,22 +159,43 @@ int main(void)
     disk[0] ^= 1; assert(erp_journal_load(&result) != ESP_OK);
     puts("PASS uncertain outcome remains spent unknown; expiry mutation/corrupt schema fail closed");
 
-    fresh(); a = command(1, 1000); session_allowed = false;
-    assert(execute(&a, 1) == ESP_OK);
-    assert(sends == 0 && adh_calls == 0 && disk_size == 0 && reports == 1 &&
-        reported_outcome == ERP_GATEWAY_NOT_SENT);
-    fresh(); a = command(1, 1000); utc_current = false;
-    assert(execute(&a, 1) == ESP_OK && sends == 0 && adh_calls == 0 && disk_size == 0);
-    fresh(); a = command(1, 1000); network_generation = 2;
-    assert(execute(&a, 1) == ESP_OK && sends == 0 && adh_calls == 0 && disk_size == 0);
-    /* All other guards pass: only explicit command-vs-claim generation binding
-     * can reject this stale command, because gateway expiry is UTC-only. */
-    fresh(); a = command(1, 1000); a.generation = 2;
-    assert(execute(&a, 1) == ESP_OK && sends == 0 && adh_calls == 0 && disk_size == 0);
-    fresh(); a = command(1, 1000); session_generation = 2;
-    assert(execute(&a, 1) == ESP_OK && sends == 0 && adh_calls == 0 && disk_size == 0);
-    puts("PASS real worker composes independent session/UTC/network guards and binds command generation");
-
+    for (int reason = 0; reason < 5; ++reason) {
+        fresh(); a=command(1,1000);
+        if(reason==0) session_allowed=false;
+        if(reason==1) utc_current=false;
+        if(reason==2) network_generation=2;
+        if(reason==3) a.generation=2;
+        if(reason==4) session_generation=2;
+        assert(execute(&a,1)==ESP_OK && !sends && !adh_calls && !reports);
+        assert(journal.pending && journal.outcome==ERP_GATEWAY_NOT_SENT && disk_size);
+        lose_receipt_response=true;
+        report_pending();
+        assert(reports==1 && reported_outcome==ERP_GATEWAY_NOT_SENT && journal.pending);
+        reboot();
+        lose_receipt_response=false; session_allowed=utc_current=true;
+        a.generation=network_generation=session_generation=1;
+        assert(execute(&a,1)==ESP_OK && !sends && !adh_calls);
+        assert(reports==2 && reported_outcome==ERP_GATEWAY_NOT_SENT);
+        report_pending(); assert(!journal.pending);
+        reboot(); assert(execute(&a,1)==ESP_OK && !sends && !adh_calls &&
+                         reported_outcome==ERP_GATEWAY_NOT_SENT);
+    }
+    puts("PASS all five pre-actuation refusals persist original not_sent before any HTTP; dropped reply, repeated ticket and two reboots never change the outcome or send FC10");
+    for(int blocked=0;blocked<=1;++blocked) for(int nvs_fault=1;nvs_fault<=3;++nvs_fault) {
+        fresh(); a=command(42,6000);
+        session_allowed=!blocked;fault=nvs_fault;
+        assert(execute(&a,1)!=ESP_OK && storage_faults==1 && !reports && !sends && !adh_calls);
+        reboot();session_allowed=true;physical_result=ADH_OPEN_ACCEPTED;
+        if(nvs_fault==3) {
+            assert(journal.pending && journal.outcome==(blocked ? ERP_GATEWAY_NOT_SENT : ERP_GATEWAY_UNKNOWN));
+            assert(execute(&a,1)==ESP_OK && !sends && !adh_calls && reported_outcome==journal.outcome);
+        } else {
+            assert(!journal.pending && !disk_size);
+            assert(execute(&a,1)==ESP_OK && sends==1 && journal.pending && journal.outcome==ERP_GATEWAY_ACCEPTED);
+            assert(execute(&a,1)==ESP_OK && sends==1 && reported_outcome==ERP_GATEWAY_ACCEPTED);
+        }
+    }
+    puts("PASS six storage fault outcomes: zero terminal report on unconfirmed commit; reload committed tombstone/unknown or execute an unreported and never-sent valid claim once");
     fresh(); a = command(1, 1000); expire_session_at_final_guard = true;
     assert(execute(&a, 1) == ESP_OK && sends == 0 && adh_calls == 1);
     assert(journal.pending && journal.outcome == ERP_GATEWAY_NOT_SENT);

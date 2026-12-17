@@ -153,7 +153,7 @@ esp_err_t ota_manager_install(const ota_manifest_t *m, const ota_policy_t *polic
     err = t->open(t->ctx, m->url, &stream);
     if (err != ESP_OK) goto cleanup;
     if (!stream || !t->valid(stream)) { err = ESP_ERR_INVALID_STATE; goto cleanup; }
-    err = esp_ota_begin(dest, m->image_size, &handle);
+    err = esp_ota_begin(dest, OTA_WITH_SEQUENTIAL_WRITES, &handle);
     if (err != ESP_OK) {
         /* IDF may allocate an out handle before a partition erase fails. */
         if (handle) esp_ota_abort(handle);

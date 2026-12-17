@@ -66,6 +66,7 @@ const esp_partition_t *esp_partition_find_first(int, int, const char *);
 esp_err_t esp_ota_get_state_partition(const esp_partition_t *, esp_ota_img_states_t *);
 esp_err_t esp_ota_mark_app_valid_cancel_rollback(void);
 esp_err_t esp_ota_mark_app_invalid_rollback_and_reboot(void);
+#define OTA_WITH_SEQUENTIAL_WRITES 0xfffffffeU
 esp_err_t esp_ota_begin(const esp_partition_t *, size_t, esp_ota_handle_t *);
 esp_err_t esp_ota_write(esp_ota_handle_t, const void *, size_t);
 esp_err_t esp_ota_end(esp_ota_handle_t);

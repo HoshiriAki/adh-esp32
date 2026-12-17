@@ -13,6 +13,7 @@ SRC=pathlib.Path(source)
 BUILD=pathlib.Path(os.getenv('ML307_MBED_BUILD',str(pathlib.Path(tempfile.gettempdir())/'ml307-mbedtls-native')))
 def run(cmd,**kw): return subprocess.run([str(c) for c in cmd],check=True,**kw)
 run([sys.executable, ROOT/'tests/test_ml307_resources.py'])
+run([sys.executable, ROOT/'tests/test_ml307_select_gates.py'])
 with tempfile.TemporaryDirectory(prefix='ml307-tests-') as directory:
  d=pathlib.Path(directory)
  headers={

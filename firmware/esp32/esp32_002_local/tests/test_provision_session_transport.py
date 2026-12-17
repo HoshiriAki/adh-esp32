@@ -2,7 +2,7 @@
 """Compile REAL erp_https.c; fake only ESP-IDF HTTP/lwIP/FreeRTOS boundaries.
 A late DNS callback runs after caller timeout, under ASan, to expose UAF/leaks.
 """
-import os, pathlib, subprocess, tempfile
+import os, pathlib, subprocess, sys, tempfile
 ROOT=pathlib.Path(__file__).resolve().parent
 headers={
 'esp_transport.h':'''#pragma once
@@ -52,6 +52,7 @@ typedef struct { int event_id; void *user_data; void *data; int data_len; } esp_
 enum {HTTP_EVENT_ON_CONNECTED, HTTP_EVENT_ON_DATA,HTTP_EVENT_ERROR,HTTP_METHOD_POST,HTTP_METHOD_GET};
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *);
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t,const char *,const char *);
+esp_err_t esp_http_client_set_url(esp_http_client_handle_t,const char *);
 esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t,const char *,int);
 esp_err_t esp_http_client_perform(esp_http_client_handle_t);
 bool esp_http_client_is_complete_data_received(esp_http_client_handle_t);
@@ -101,5 +102,8 @@ with tempfile.TemporaryDirectory(prefix='provision-http-') as tmp:
     for name,text in headers.items():
         p=out/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text)
     cmd=[os.environ.get('CC','cc'),'-DCONFIG_ESP_HTTP_CLIENT_ENABLE_CUSTOM_TRANSPORT=1','-std=c11','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie','-ffunction-sections','-fdata-sections',f'-I{out}',f'-I{ROOT / "network_stubs"}',f'-I{ROOT.parent / "main"}',str(ROOT/'test_provision_session_transport.c'),str(ROOT.parent/'main/erp_https.c'),'-pthread','-Wl,--gc-sections','-o',str(out/'test')]
+    if sys.platform == 'darwin':
+        cmd = [flag for flag in cmd if flag not in ('-fno-pie', '-no-pie', '-Wl,--gc-sections')]
+        cmd += ['-Wl,-dead_strip', '-Wno-deprecated-declarations']
     subprocess.run(cmd,check=True)
-    subprocess.run([str(out/'test')],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=1:halt_on_error=1'})
+    subprocess.run([str(out/'test')],check=True,env={**os.environ,'ASAN_OPTIONS':f'detect_leaks={int(sys.platform != "darwin")}:halt_on_error=1'})

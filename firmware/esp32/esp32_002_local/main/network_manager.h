@@ -54,3 +54,34 @@ void network_manager_set_cell_transport(network_post_fn post);
 /* Only a validated application response establishes server reachability. */
 bool network_manager_server_result(uint32_t generation, bool authenticated);
 bool network_manager_server_online(void);
+#if CONFIG_CAB_ETHERNET_ONLY
+/* Track only actual locker poll attempts. Session heartbeats cannot mask a
+ * continuously failing business endpoint. Called from the single ERP worker. */
+typedef struct {
+    const char *request, *stage; /* immutable literals, never endpoint/credential data */
+    uint64_t uptime_ms;
+    uint32_t duration_ms;
+    unsigned retries;
+    bool reused;
+} network_wired_failure_t;
+network_wired_failure_t network_manager_last_wired_failure(void);
+typedef struct {
+    uint32_t poll, result;
+    bool last_result;
+    unsigned attempt;
+    int main_dns_ms, backup_dns_ms, tcp_tls_ms, first_ms, valid_ms, total_ms;
+} network_cold_retry_stats_t;
+typedef struct {
+    uint32_t used, recovered, escalated, edge_poll, edge_result;
+    network_cold_retry_stats_t cold;
+} network_lease_retry_stats_t;
+network_lease_retry_stats_t network_manager_lease_retry_stats(void);
+/* Only the ERP worker completes the retry after parsing the business reply. */
+bool network_manager_finish_lease_retry(bool valid);
+void network_manager_note_poll(bool valid);
+bool network_manager_poll_stalled(unsigned now, unsigned limit);
+#endif
+
+/* Boot-monotonic seconds at the last validated active server acknowledgement. */
+uint32_t network_manager_last_ack_sec(void);
+network_transport_t network_manager_last_ack_route(void);

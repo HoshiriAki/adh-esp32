@@ -14,7 +14,10 @@
 #include <string.h>
 
 #define OTA_RESPONSE_MAX 3072
+#define OTA_RETRY_US (300LL * 1000000)
+#define OTA_METERED_POLL_US (3600LL * 1000000)
 static int64_t s_next_poll;
+static bool s_no_update;
 /* Trusted release policy is build input, never manifest/configuration data. */
 static const ota_policy_t policy = {
     .target = OTA_RELEASE_TARGET, .model = OTA_RELEASE_MODEL,
@@ -197,8 +200,14 @@ esp_err_t ota_service_tick(void)
     if (server_session_legacy_mode() || !server_session_ready())
         return service_result("waiting_session", ESP_ERR_INVALID_STATE);
     int64_t now = esp_timer_get_time();
-    if (now < s_next_poll) return ESP_OK;
-    s_next_poll = now + 300LL * 1000000;
+    /* Re-evaluate the delay on the current uplink so a cellular check does
+     * not suppress wired updates for an hour after a route change. */
+    int64_t next_poll = s_next_poll;
+    if (s_no_update && network_manager_transport() != NETWORK_ETHERNET)
+        next_poll += OTA_METERED_POLL_US - OTA_RETRY_US;
+    if (now < next_poll) return ESP_OK;
+    s_no_update = false;
+    s_next_poll = now + OTA_RETRY_US;
     uint32_t generation = server_session_generation();
     if (!server_session_command_allowed(generation)) return service_result("waiting_session", ESP_ERR_INVALID_STATE);
     cJSON *request = cJSON_CreateObject();
@@ -222,7 +231,7 @@ esp_err_t ota_service_tick(void)
     bool available;
     err = ota_service_parse_manifest(response, strlen(response), &available, &manifest);
     if (err != ESP_OK) { ota_event("manifest_decode_failed", 0, err, false); return service_result("manifest_rejected", err); }
-    if (!available) { s_next_poll = now + 3600LL * 1000000; return service_result("no_update", ESP_OK); }
+    if (!available) { s_no_update = true; return service_result("no_update", ESP_OK); }
     (void)service_result("installing", ESP_OK);
     /* An installer attempt, not a claim that manifest verification passed. */
     ota_event("install_started", manifest.release_counter, ESP_OK, false);

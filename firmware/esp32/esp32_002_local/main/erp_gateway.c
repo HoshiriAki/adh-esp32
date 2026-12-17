@@ -2,6 +2,10 @@
 #include "network_manager.h"
 #include "cJSON.h"
 #include "config_store.h"
+#if CONFIG_CAB_ETHERNET_ONLY
+#include "runtime_random.h"
+#include "esp_timer.h"
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -174,16 +178,44 @@ static bool decode_command(const cJSON *object, erp_gateway_command_t *command)
     return true;
 }
 
-static esp_err_t post(const char *suffix, const char *json, char response[RESPONSE_CAPACITY])
+static esp_err_t post(const char *suffix, const char *json, char response[RESPONSE_CAPACITY], int *status)
 {
     char url[256];
     int size = snprintf(url, sizeof url, "%s/api/lockers/gateway/%s/%s", base_url, site_id, suffix);
     if (size < 0 || size >= (int)sizeof url) return ESP_ERR_INVALID_SIZE;
-    int status;
-    esp_err_t error = network_manager_post(url, json, authorization, response, RESPONSE_CAPACITY, &status);
+    esp_err_t error = network_manager_post(url, json, authorization, response, RESPONSE_CAPACITY, status);
     if (error != ESP_OK) return error;
-    return status == 200 ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+    return *status == 200 ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
+
+#if CONFIG_CAB_ETHERNET_ONLY
+/* Only the worker polls. Keep a ticket across response loss, even across a
+ * renewed ERP session. A reboot abandons an unobserved claim; no actuation is
+ * reconstructed. Existing command UUID journal governs every physical send. */
+static char poll_ticket[37];
+static int64_t ticket_until, legacy_until, ticket_only_until;
+
+static esp_err_t prepare_poll(int64_t now)
+{
+    if (poll_ticket[0] && now < ticket_until) return ESP_OK;
+    uint8_t bytes[16];
+    esp_err_t e = runtime_random_fill(bytes, sizeof bytes);
+    if (e != ESP_OK) return e;
+    bytes[6] = (bytes[6] & 15) | 0x40;
+    bytes[8] = (bytes[8] & 63) | 0x80;
+
+    int at = 0;
+    const char *hex = "0123456789abcdef";
+    for (size_t i = 0; i < sizeof bytes; ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) poll_ticket[at++] = '-';
+        poll_ticket[at++] = hex[bytes[i] >> 4];
+        poll_ticket[at++] = hex[bytes[i] & 15];
+    }
+    poll_ticket[at] = 0;
+    ticket_until = now + 17000000;
+    return ESP_OK;
+}
+#endif
 
 esp_err_t erp_gateway_poll(erp_gateway_command_t *command, bool *available)
 {
@@ -194,7 +226,46 @@ esp_err_t erp_gateway_poll(erp_gateway_command_t *command, bool *available)
     /* Wire client only: session/physical authorization belongs to ERP worker. */
     const uint32_t generation = network_manager_generation();
     char response[RESPONSE_CAPACITY];
-    esp_err_t error = post("poll", "{}", response);
+    int status = 0;
+    const char *body = "{}";
+#if CONFIG_CAB_ETHERNET_ONLY
+    int64_t now = esp_timer_get_time();
+    bool ticketed = now >= legacy_until;
+    bool reoffer = ticketed && now >= ticket_only_until;
+    char ticket_body[96];
+    if (ticketed) {
+        esp_err_t prepared = prepare_poll(now);
+        if (prepared != ESP_OK) return prepared;
+    }
+    esp_err_t error;
+    for (;;) {
+        if (ticketed) {
+            snprintf(ticket_body, sizeof ticket_body, "{\"claimRequestId\":\"%s\"%s}",
+                poll_ticket, reoffer ? ",\"retryUnacknowledged\":true" : "");
+            body = ticket_body;
+        } else {
+            body = "{}";
+        }
+        error = post("poll", body, response, &status);
+        if (!ticketed || error != ESP_ERR_INVALID_RESPONSE || status != 400) break;
+        cJSON *rejection = parse_response(response);
+        bool unsupported = member_equals(rejection, "error", "invalid_request");
+        cJSON_Delete(rejection);
+        if (!unsupported) break;
+        /* A strict older decoder rejects the shape before claiming. Preserve
+         * the ticket while negotiating R14; never downgrade ambiguous delivery. */
+        if (reoffer) {
+            reoffer = false;
+            ticket_only_until = now + 60000000;
+        } else {
+            ticketed = false;
+            legacy_until = now + 60000000;
+            poll_ticket[0] = 0;
+        }
+    }
+#else
+    esp_err_t error = post("poll", body, response, &status);
+#endif
     if (error != ESP_OK) return error;
 
     cJSON *document = parse_response(response);
@@ -209,6 +280,14 @@ esp_err_t erp_gateway_poll(erp_gateway_command_t *command, bool *available)
         error = ESP_ERR_INVALID_RESPONSE;
     }
     cJSON_Delete(document);
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (!network_manager_finish_lease_retry(error == ESP_OK) && error == ESP_OK) {
+        *available = false;
+        memset(command, 0, sizeof *command);
+        error = ESP_ERR_INVALID_STATE;
+    }
+    if (error == ESP_OK) poll_ticket[0] = 0;
+#endif
     if (error != ESP_OK) network_manager_server_result(generation, false);
     return error;
 }
@@ -225,7 +304,8 @@ esp_err_t erp_gateway_report(const char *id, erp_gateway_outcome_t outcome)
     snprintf(suffix, sizeof suffix, "commands/%s/result", id);
     snprintf(body, sizeof body, "{\"outcome\":\"%s\"}", outcomes[outcome]);
     char response[RESPONSE_CAPACITY];
-    esp_err_t error = post(suffix, body, response);
+    int status = 0;
+    esp_err_t error = post(suffix, body, response, &status);
     if (error != ESP_OK) return error;
 
     cJSON *document = parse_response(response);
@@ -235,6 +315,9 @@ esp_err_t erp_gateway_report(const char *id, erp_gateway_outcome_t outcome)
         member_equals(operation, "status", "needs_review");
     bool received = terminal && member_equals(operation, "id", id);
     cJSON_Delete(document);
+#if CONFIG_CAB_ETHERNET_ONLY
+    received = network_manager_finish_lease_retry(received);
+#endif
     return received ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
 

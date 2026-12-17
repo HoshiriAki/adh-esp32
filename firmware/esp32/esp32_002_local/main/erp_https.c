@@ -1,6 +1,8 @@
 #include "erp_https.h"
+#include "esp_log.h"
 
 #include <limits.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <errno.h>
 #include "esp_transport.h"
@@ -14,6 +16,13 @@
 #include "esp_timer.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#if CONFIG_CAB_ETHERNET_ONLY
+#include "esp_tls_errors.h"
+#include <sys/time.h>
+#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+#include "erp_tls_resume.h"
+#endif
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -165,7 +174,7 @@ static esp_err_t native_dns_answer(const unsigned char *p, size_t n, const unsig
     }
     return ESP_ERR_INVALID_RESPONSE;
 }
-static esp_err_t native_dns_resolve(const native_binding_t *b, const char *host, uint32_t timeout_ms, char address[48])
+static esp_err_t native_dns_resolve(const native_binding_t *b, const char *host, uint32_t timeout_ms, char address[48], int *dns_ms)
 {
     unsigned char query[160] = {0}, reply[512];
     uint32_t id = esp_random(); query[0] = id >> 8; query[1] = id; query[2] = 1; query[5] = 1;
@@ -185,6 +194,7 @@ static esp_err_t native_dns_resolve(const native_binding_t *b, const char *host,
         if (!native_valid(b)) return ESP_ERR_INVALID_STATE;
         if (esp_timer_get_time() >= deadline) return ESP_ERR_TIMEOUT;
         if (esp_netif_get_dns_info(b->netif, server, &dns) != ESP_OK || dns.ip.type != ESP_IPADDR_TYPE_V4 || !dns.ip.u_addr.ip4.addr) continue;
+        int64_t resolver_started = dns_ms ? esp_timer_get_time() : 0;
         int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         if (fd < 0) return ESP_FAIL;
         struct sockaddr_in peer = {.sin_family = AF_INET, .sin_port = htons(53), .sin_addr.s_addr = dns.ip.u_addr.ip4.addr};
@@ -211,6 +221,8 @@ static esp_err_t native_dns_resolve(const native_binding_t *b, const char *host,
             } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) break;
         }
         close(fd);
+        if (dns_ms) dns_ms[server == ESP_NETIF_DNS_MAIN ? 0 : 1] =
+            (int)((esp_timer_get_time() - resolver_started) / 1000);
         if (!native_valid(b)) return ESP_ERR_INVALID_STATE;
         if (esp_timer_get_time() >= deadline) return ESP_ERR_TIMEOUT;
         if (result == ESP_OK) return ESP_OK;
@@ -223,7 +235,7 @@ esp_err_t https_dns_probe(const char *host, uint32_t timeout_ms)
     native_binding_t binding;
     esp_err_t e = native_capture(NETWORK_WIFI, &binding);
     char address[48];
-    return e == ESP_OK ? native_dns_resolve(&binding, host, timeout_ms, address) : e;
+    return e == ESP_OK ? native_dns_resolve(&binding, host, timeout_ms, address, NULL) : e;
 }
 #endif
 
@@ -233,7 +245,18 @@ esp_err_t https_dns_probe(const char *host, uint32_t timeout_ms)
 typedef struct {
     esp_transport_handle_t base;
     int64_t deadline;
-    bool expired;
+    bool expired, closed;
+#if CONFIG_CAB_ETHERNET_ONLY
+    uint32_t cold_reply_us;
+    bool measure_cold;
+#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+    bool resume_eligible, resume_offered, resume_recorded;
+    const char *resume_hostname;
+#endif
+    int64_t connect_started;
+    https_cold_timing_t cold;
+#endif
+    const char *stage;
 #if CONFIG_CAB_ETHERNET_W5500
     native_binding_t binding;
     bool bound, track_route;
@@ -253,39 +276,106 @@ static int deadline_budget(deadline_transport_t *d, int requested)
     int ms = (int)((us + 999) / 1000);
     return requested < 0 || requested > ms ? ms : requested;
 }
+/* HTTP headers and their short JSON body are separate writes in IDF. Keep
+ * Nagle from holding the body while the previous TLS record is unacknowledged. */
+#if CONFIG_CAB_ETHERNET_ONLY
+static void set_ethernet_nodelay(deadline_transport_t *d)
+{
+    if (!d->bound || d->binding.route != NETWORK_ETHERNET) return;
+    int fd = esp_transport_get_socket(d->base);
+    int enabled = 1;
+    if (fd < 0 || setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof enabled) < 0)
+        ESP_LOGW("erp_https", "TCP_NODELAY unavailable on Ethernet TLS socket");
+}
+#endif
 static int deadline_connect(esp_transport_handle_t t, const char *host, int port, int timeout)
 {
-    deadline_transport_t *d = esp_transport_get_context_data(t); int ms = deadline_budget(d, timeout);
-    return ms < 0 ? -1 : esp_transport_connect(d->base, host, port, ms);
+    deadline_transport_t *d = esp_transport_get_context_data(t); d->stage = "connect_tls";
+    int ms = deadline_budget(d, timeout);
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (d->measure_cold && d->connect_started < 0) d->connect_started = esp_timer_get_time();
+#endif
+    int ret = ms < 0 ? -1 : esp_transport_connect(d->base, host, port, ms);
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (ret == 0) {
+#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+        if (d->resume_offered && !erp_tls_resume_check(d->resume_hostname, 443, d->generation, d->binding.epoch)) return -1;
+#endif
+        if (d->measure_cold) d->cold.connect_ms = (int)((esp_timer_get_time() - d->connect_started) / 1000);
+        set_ethernet_nodelay(d);
+    }
+#endif
+    return ret;
 }
 static int deadline_async(esp_transport_handle_t t, const char *host, int port, int timeout)
 {
-    deadline_transport_t *d = esp_transport_get_context_data(t); int ms = deadline_budget(d, timeout);
-    return ms < 0 ? -1 : esp_transport_connect_async(d->base, host, port, ms);
+    deadline_transport_t *d = esp_transport_get_context_data(t); d->stage = "connect_tls";
+    int ms = deadline_budget(d, timeout);
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (d->measure_cold && d->connect_started < 0) d->connect_started = esp_timer_get_time();
+#endif
+    int ret = ms < 0 ? -1 : esp_transport_connect_async(d->base, host, port, ms);
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (ret == 1) {
+#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+        if (d->resume_offered && !erp_tls_resume_check(d->resume_hostname, 443, d->generation, d->binding.epoch)) return -1;
+#endif
+        if (d->measure_cold) d->cold.connect_ms = (int)((esp_timer_get_time() - d->connect_started) / 1000);
+        set_ethernet_nodelay(d);
+    }
+#endif
+    return ret;
+}
+/* The native TLS handshake reads internally. These decorators first see
+ * application response reads after esp_http_client has written the request. */
+static void begin_http_read(deadline_transport_t *d)
+{
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (d->cold_reply_us) {
+        if (d->measure_cold) d->cold.read_at_us = esp_timer_get_time();
+        const int64_t reply = esp_timer_get_time() + d->cold_reply_us;
+        if (reply < d->deadline) d->deadline = reply;
+        d->cold_reply_us = 0;
+    }
+#else
+    (void)d;
+#endif
 }
 static int deadline_read(esp_transport_handle_t t, char *buf, int len, int timeout)
 {
-    deadline_transport_t *d = esp_transport_get_context_data(t); int ms = deadline_budget(d, timeout);
-    return ms < 0 ? -1 : esp_transport_read(d->base, buf, len, ms);
+    deadline_transport_t *d = esp_transport_get_context_data(t); d->stage = "read";
+    begin_http_read(d);
+    int ms = deadline_budget(d, timeout);
+    int ret = ms < 0 ? -1 : esp_transport_read(d->base, buf, len, ms);
+#if CONFIG_CAB_ETHERNET_ONLY
+    if (ret > 0 && d->measure_cold && d->cold.first_ms < 0 && d->cold.read_at_us >= 0)
+        d->cold.first_ms = (int)((esp_timer_get_time() - d->cold.read_at_us) / 1000);
+#endif
+    return ret;
 }
 static int deadline_write(esp_transport_handle_t t, const char *buf, int len, int timeout)
 {
-    deadline_transport_t *d = esp_transport_get_context_data(t); int ms = deadline_budget(d, timeout);
+    deadline_transport_t *d = esp_transport_get_context_data(t); d->stage = "write";
+    int ms = deadline_budget(d, timeout);
     return ms < 0 ? -1 : esp_transport_write(d->base, buf, len, ms);
 }
 static int deadline_poll_read(esp_transport_handle_t t, int timeout)
 {
-    deadline_transport_t *d = esp_transport_get_context_data(t); int ms = deadline_budget(d, timeout);
+    deadline_transport_t *d = esp_transport_get_context_data(t); d->stage = "wait_read";
+    begin_http_read(d);
+    int ms = deadline_budget(d, timeout);
     return ms < 0 ? -1 : esp_transport_poll_read(d->base, ms);
 }
 static int deadline_poll_write(esp_transport_handle_t t, int timeout)
 {
-    deadline_transport_t *d = esp_transport_get_context_data(t); int ms = deadline_budget(d, timeout);
+    deadline_transport_t *d = esp_transport_get_context_data(t); d->stage = "wait_write";
+    int ms = deadline_budget(d, timeout);
     return ms < 0 ? -1 : esp_transport_poll_write(d->base, ms);
 }
 static int deadline_close(esp_transport_handle_t t)
 {
     deadline_transport_t *d = esp_transport_get_context_data(t);
+    d->closed = true;
     return esp_transport_close(d->base);
 }
 static int deadline_destroy(esp_transport_handle_t t)
@@ -340,11 +430,28 @@ static esp_err_t receive(esp_http_client_event_t *event)
     return response->error;
 }
 
+typedef struct {
+    esp_http_client_handle_t client;
+    esp_transport_handle_t custom;
+    deadline_transport_t bounded;
+    http_response_t response;
+    char hostname[128];
+    int64_t last_use;
+} post_connection_t;
+
+static void close_post_connection(post_connection_t *connection)
+{
+    if (connection->client) esp_http_client_cleanup(connection->client);
+    /* ESP-IDF closes the custom transport but leaves destruction to its caller. */
+    if (connection->custom) esp_transport_destroy(connection->custom);
+    *connection = (post_connection_t){0};
+}
+
 static esp_err_t post_native(const char *url, const char *json, const char *authorization,
                      char *response, size_t capacity, int *status, https_diagnostics_t *diagnostics,
-                     int selected_route)
+                     int selected_route, post_connection_t *connection, bool retain, int64_t latest_finish)
 {
-    if (diagnostics) memset(diagnostics, 0, sizeof *diagnostics);
+    if (diagnostics) *diagnostics = (https_diagnostics_t){.stage = "setup"};
 #if !CONFIG_ESP_HTTP_CLIENT_ENABLE_CUSTOM_TRANSPORT
     if (diagnostics) return ESP_ERR_NOT_SUPPORTED; /* Never silently lose deadline. */
 #if CONFIG_CAB_ETHERNET_W5500
@@ -359,138 +466,343 @@ static esp_err_t post_native(const char *url, const char *json, const char *auth
 
     response[0] = '\0';
     *status = 0;
-    http_response_t body = {.body = response, .capacity = capacity, .diagnostics = diagnostics};
-    char hostname[128], address[48], pinned_url[256];
-    const char *connect_url = url;
     bool pin = diagnostics != NULL;
-    deadline_transport_t bounded = {.deadline=esp_timer_get_time() + 20000000};
+    int64_t request_deadline = 0;
+#if CONFIG_CAB_ETHERNET_ONLY
+    /* Share one deadline across DNS and HTTP for normal ERP posts. Firmware
+     * image streaming and local provisioning have independent deadlines. */
+    if (selected_route == NETWORK_ETHERNET && (retain || latest_finish)) {
+        request_deadline = esp_timer_get_time() + 8000000;
+        if (latest_finish && latest_finish < request_deadline) request_deadline = latest_finish;
+    }
+#else
+    (void)latest_finish;
+#endif
 #if CONFIG_CAB_ETHERNET_W5500
-    esp_err_t capture = native_capture((network_transport_t)selected_route, &bounded.binding);
-    if (capture != ESP_OK) return capture;
-    bounded.bound = true; pin = true;
+    pin = true;
+#endif
+    const char *path = strchr(url + 8, '/');
+    const size_t name_len = path ? (size_t)(path - (url + 8)) : strlen(url + 8);
+    if (!name_len || name_len >= sizeof connection->hostname) return ESP_ERR_INVALID_ARG;
+#if CONFIG_CAB_ETHERNET_W5500
+#if CONFIG_CAB_ETHERNET_ONLY && CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+    if (retain && connection->client)
+        erp_tls_resume_check(connection->hostname, 443, network_manager_generation(), ethernet_link_session());
+#endif
+    if (connection->client && (strncmp(connection->hostname, url + 8, name_len) ||
+        connection->hostname[name_len] || !native_valid(&connection->bounded.binding) ||
+        !network_manager_is_current(connection->bounded.generation) ||
+        connection->bounded.binding.route != (network_transport_t)selected_route ||
+        esp_timer_get_time() - connection->last_use >= 15000000)) {
+        close_post_connection(connection);
+    }
 #else
     (void)selected_route;
 #endif
-    if (pin) {
-        /* Pin the bounded DNS result. Connecting to a numeric IP
-         * prevents esp-tls from entering another unbounded getaddrinfo. TLS SNI
-         * and verification name, and HTTP Host, remain the ORIGINAL authority. */
-        const char *path = strchr(url + 8, '/');
-        size_t n = path ? (size_t)(path - (url + 8)) : strlen(url + 8);
-        if (!n || n >= sizeof hostname) return ESP_ERR_INVALID_ARG;
-        memcpy(hostname, url + 8, n); hostname[n] = 0;
-        for (const char *c = hostname; *c; ++c) if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') ||
-            (*c >= '0' && *c <= '9') || *c == '.' || *c == '-')) return ESP_ERR_INVALID_ARG;
-#if CONFIG_CAB_ETHERNET_W5500
-        esp_err_t e = native_dns_resolve(&bounded.binding, hostname, 5000, address);
-#else
-        esp_err_t e = dns_resolve(hostname, 5000, address);
-#endif
-        if (e != ESP_OK) { if (diagnostics) diagnostics->dns_error = e; return e; }
-        bool v6 = strchr(address, ':') != NULL;
-        int written = snprintf(pinned_url, sizeof pinned_url, "https://%s%s%s%s", v6 ? "[" : "", address, v6 ? "]" : "", path ? path : "/");
-        if (written < 0 || written >= (int)sizeof pinned_url) return ESP_ERR_INVALID_SIZE;
-        connect_url = pinned_url;
+    deadline_transport_t *bounded = &connection->bounded;
+    http_response_t *body = &connection->response;
+    *body = (http_response_t){.body = response, .capacity = capacity, .diagnostics = diagnostics};
+    esp_err_t error = ESP_OK;
+    bounded->stage = "setup";
+#if CONFIG_CAB_ETHERNET_ONLY
+    const int64_t exchange_deadline = request_deadline;
+    const char *leaf = path ? strrchr(path, '/') : NULL;
+    uint32_t reply_us = 0;
+    if (request_deadline && leaf) {
+        if (!strcmp(leaf, "/result")) reply_us = 2000000;
+        if (!strcmp(leaf, "/poll") && strcmp(json, "{}")) reply_us = 1500000;
     }
-    /* Preserve the existing 20s TLS budget, separate from <=5s DNS. */
-    bounded.deadline = esp_timer_get_time() + 20000000;
-    esp_transport_handle_t custom = pin ? deadline_create(&bounded, hostname) : NULL;
-    if (pin && !custom) return ESP_ERR_NO_MEM;
-    esp_http_client_config_t config = {
-#if CONFIG_ESP_HTTP_CLIENT_ENABLE_CUSTOM_TRANSPORT
-        .transport = custom,
+    bool optional = request_deadline && leaf &&
+        (!strcmp(leaf, "/events") || !strcmp(leaf, "/manifest"));
+    if (connection->client && (reply_us || optional)) {
+        int64_t warm_deadline = esp_timer_get_time() + (reply_us ? reply_us : 2500000);
+        if (warm_deadline < request_deadline) request_deadline = warm_deadline;
+    }
+    bounded->cold_reply_us = connection->client ? 0 : reply_us;
+    bounded->measure_cold = !connection->client && reply_us && diagnostics && retain;
+    if (bounded->measure_cold) {
+        bounded->connect_started = -1;
+        bounded->cold = (https_cold_timing_t){.dns_ms={-1,-1}, .connect_ms=-1, .first_ms=-1, .read_at_us=-1};
+    }
 #endif
-        .url = connect_url,
-        .common_name = pin ? hostname : NULL,
-        .method = HTTP_METHOD_POST,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = 8000,
-        .is_async = pin,
-        .disable_auto_redirect = true,
-        .max_authorization_retries = -1,
-        .event_handler = receive,
-        .user_data = &body,
-    };
-    esp_http_client_handle_t client = esp_http_client_init(&config);
-    if (!client) { if (custom) esp_transport_destroy(custom); return ESP_ERR_NO_MEM; }
-    if (pin) body.deadline = bounded.deadline;
+    if (connection->client) {
+        if (diagnostics) diagnostics->reused = true;
+#if CONFIG_CAB_ETHERNET_W5500
+        /* Keep the same HTTP/1.1 connection, pinned peer, Host and TLS authority.
+         * Only update the path. On a stale socket the POST fails without replay. */
+        error = esp_http_client_set_url(connection->client, path ? path : "/");
+#endif
+    } else {
+        char address[48], pinned_url[256];
+        const char *connect_url = url;
+        memcpy(connection->hostname, url + 8, name_len);
+        connection->hostname[name_len] = 0;
+        char *hostname = connection->hostname;
+#if CONFIG_CAB_ETHERNET_W5500
+        if (diagnostics) diagnostics->stage = "bind";
+        error = native_capture((network_transport_t)selected_route, &bounded->binding);
+        if (error != ESP_OK) return error;
+        bounded->bound = true;
+        bounded->track_route = retain;
+        if (retain) bounded->generation = network_manager_generation();
+#endif
+        if (pin) {
+            /* Pin the bounded DNS result. Connecting to a numeric IP
+             * prevents esp-tls from entering another unbounded getaddrinfo. TLS SNI
+             * and verification name, and HTTP Host, remain the ORIGINAL authority. */
+            for (const char *c = hostname; *c; ++c) if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') ||
+                (*c >= '0' && *c <= '9') || *c == '.' || *c == '-')) return ESP_ERR_INVALID_ARG;
+            int64_t dns_started = esp_timer_get_time();
+            if (diagnostics) diagnostics->stage = "dns";
+#if CONFIG_CAB_ETHERNET_W5500
+            uint32_t dns_budget = 5000;
+            if (request_deadline) {
+                int64_t remaining = request_deadline - dns_started;
+                if (remaining <= 0) return ESP_ERR_TIMEOUT;
+                if (remaining < 5000000) dns_budget = (uint32_t)((remaining + 999) / 1000);
+            }
+            int *dns_ms = NULL;
+#if CONFIG_CAB_ETHERNET_ONLY
+            if (bounded->measure_cold) dns_ms = bounded->cold.dns_ms;
+#endif
+            esp_err_t e = native_dns_resolve(&bounded->binding, hostname, dns_budget, address, dns_ms);
+#else
+            esp_err_t e = dns_resolve(hostname, 5000, address);
+#endif
+            if (diagnostics) {
+                diagnostics->dns_ms = (uint32_t)((esp_timer_get_time() - dns_started) / 1000);
+                diagnostics->dns_error = e;
+            }
+            if (e != ESP_OK) return e;
+            if (diagnostics) diagnostics->stage = "setup";
+            bool v6 = strchr(address, ':') != NULL;
+            int written = snprintf(pinned_url, sizeof pinned_url, "https://%s%s%s%s", v6 ? "[" : "", address, v6 ? "]" : "", path ? path : "/");
+            if (written < 0 || written >= (int)sizeof pinned_url) return ESP_ERR_INVALID_SIZE;
+            connect_url = pinned_url;
+        }
+        /* Preserve the existing 20s TLS budget, separate from <=5s DNS. */
+        bounded->deadline = request_deadline ? request_deadline : esp_timer_get_time() + 20000000;
+        connection->custom = pin ? deadline_create(bounded, hostname) : NULL;
+        if (pin && !connection->custom) return ESP_ERR_NO_MEM;
+#if CONFIG_CAB_ETHERNET_ONLY && CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+        bounded->resume_eligible = retain && selected_route == NETWORK_ETHERNET && pin;
+        if (bounded->resume_eligible) {
+            bounded->resume_hostname = hostname;
+            erp_tls_resume_check(hostname, 443, bounded->generation, bounded->binding.epoch);
+            bounded->resume_offered = erp_tls_resume_offer(bounded->base);
+        }
+#endif
+        esp_http_client_config_t config = {
+#if CONFIG_ESP_HTTP_CLIENT_ENABLE_CUSTOM_TRANSPORT
+            .transport = connection->custom,
+#endif
+            .url = connect_url,
+            .common_name = pin ? hostname : NULL,
+            .method = HTTP_METHOD_POST,
+            .crt_bundle_attach = esp_crt_bundle_attach,
+            .timeout_ms = 8000,
+            .is_async = pin,
+            .disable_auto_redirect = true,
+            .max_authorization_retries = -1,
+            .event_handler = receive,
+            .user_data = body,
+        };
+        connection->client = esp_http_client_init(&config);
+        if (!connection->client) { close_post_connection(connection); return ESP_ERR_NO_MEM; }
+    }
+    esp_http_client_handle_t client = connection->client;
+    bounded->deadline = request_deadline ? request_deadline : esp_timer_get_time() + 20000000;
+    if (pin) body->deadline = bounded->deadline;
 
-    esp_err_t error = esp_http_client_set_header(client, "Content-Type", "application/json");
-    if (error == ESP_OK && pin) error = esp_http_client_set_header(client, "Host", hostname);
+    if (error == ESP_OK) error = esp_http_client_set_header(client, "Content-Type", "application/json");
+    if (error == ESP_OK && pin) error = esp_http_client_set_header(client, "Host", connection->hostname);
     if (error == ESP_OK && authorization && *authorization) {
         error = esp_http_client_set_header(client, "Authorization", authorization);
     }
     if (error == ESP_OK) error = esp_http_client_set_post_field(client, json, (int)length);
+#if CONFIG_CAB_ETHERNET_ONLY
+    /* Stamp each ticketed business poll once. Include a cold TLS handshake in
+     * the measured age so the server can fall back when the deadline is near. */
+    static const char sent_at_key[] = "X-ADH-Poll-Sent-At-Ms";
+    bool poll_stamped = false;
+    if (error == ESP_OK && retain && selected_route == NETWORK_ETHERNET && path &&
+        strncmp(path, "/api/lockers/gateway/", sizeof("/api/lockers/gateway/") - 1) == 0 &&
+        leaf && !strcmp(leaf, "/poll") && strcmp(json, "{}")) {
+        struct timeval tv;
+        if (gettimeofday(&tv, NULL) == 0 && tv.tv_sec >= 1735689600 && tv.tv_sec < 10000000000LL) {
+            char stamp[24];
+            if (snprintf(stamp, sizeof stamp, "%lld", (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000) == 13)
+                poll_stamped = esp_http_client_set_header(client, sent_at_key, stamp) == ESP_OK;
+        }
+    }
+#endif
+    bounded->stage = "http_sdk";
     if (error == ESP_OK && !pin) error = esp_http_client_perform(client);
     else if (error == ESP_OK) {
         do {
-            if (esp_timer_get_time() >= body.deadline) { error = ESP_ERR_TIMEOUT; break; }
+            if (esp_timer_get_time() >= bounded->deadline) { error = ESP_ERR_TIMEOUT; break; }
             error = esp_http_client_perform(client);
-            if (body.error != ESP_OK) { error = body.error; break; }
-            if (esp_timer_get_time() >= body.deadline) { error = ESP_ERR_TIMEOUT; break; }
+            if (body->error != ESP_OK) { error = body->error; break; }
+            int64_t finished = esp_timer_get_time();
+            if (finished >= bounded->deadline) {
+#if CONFIG_CAB_ETHERNET_ONLY
+                /* A bounded socket read can finish at the edge of its budget.
+                 * Keep a verified reply already delivered by this perform call.
+                 * Never issue another read, relax the outer retry deadline, or
+                 * override an incomplete message or an actual transport failure. */
+                if (reply_us && !bounded->expired && error == ESP_OK && body->used &&
+                    finished < exchange_deadline && finished - bounded->deadline <= 20000 &&
+                    esp_http_client_get_status_code(client) == 200 &&
+                    esp_http_client_is_complete_data_received(client)) {
+                    if (diagnostics) diagnostics->complete_at_edge = true;
+                    break;
+                }
+#endif
+                error = ESP_ERR_TIMEOUT;
+                break;
+            }
             if (error == ESP_ERR_HTTP_EAGAIN) vTaskDelay(1);
         } while (error == ESP_ERR_HTTP_EAGAIN);
     }
-    if (body.error != ESP_OK) {
-        error = body.error;
+    if (body->error != ESP_OK) {
+        error = body->error;
     } else if (error == ESP_OK && !esp_http_client_is_complete_data_received(client)) {
         error = ESP_ERR_INVALID_RESPONSE;
     }
+#if CONFIG_CAB_ETHERNET_ONLY
+    /* IDF retains headers on this handle for the next result or telemetry POST. */
+    if (poll_stamped && esp_http_client_delete_header(client, sent_at_key) != ESP_OK) retain = false;
+#endif
     *status = esp_http_client_get_status_code(client);
     if (diagnostics) {
+#if CONFIG_CAB_ETHERNET_ONLY
+        if (bounded->measure_cold) {
+            diagnostics->cold = bounded->cold;
+            diagnostics->cold_measured = true;
+        }
+#endif
+        diagnostics->received_bytes = body->used;
+        diagnostics->stage = error == ESP_OK && !bounded->expired ? "http_complete" : bounded->stage;
+    }
+    if (diagnostics && (error != ESP_OK || bounded->expired)) {
         /* Read before cleanup destroys the TLS error handle. Hostname and time
          * verification remain enabled (no insecure/skip_common_name options). */
         esp_http_client_get_and_clear_last_tls_error(client, &diagnostics->tls_error, &diagnostics->certificate_flags);
         /* Custom wrapper has its own error storage. Actual certificate errors
          * belong to native TLS base; read them before destroying either handle. */
         int tls_error = 0, flags = 0;
-        esp_tls_get_and_clear_last_error(esp_transport_get_error_handle(bounded.base), &tls_error, &flags);
+        esp_err_t native_error = esp_tls_get_and_clear_last_error(esp_transport_get_error_handle(bounded->base), &tls_error, &flags);
+#if CONFIG_CAB_ETHERNET_ONLY
+        /* These SDK reasons are socket-level connect/timeout errors. A generic
+         * failure during TLS handshake is not enough to preserve the lease. */
+        diagnostics->tcp_connect_failure = error == ESP_ERR_HTTP_CONNECT &&
+            !strcmp(bounded->stage, "connect_tls") &&
+            (native_error == ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST ||
+             native_error == ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT);
+#else
+        (void)native_error;
+#endif
         if (tls_error) diagnostics->tls_error = tls_error;
         if (flags) diagnostics->certificate_flags = flags;
-        if (bounded.expired) error = ESP_ERR_TIMEOUT;
+        if (bounded->expired) error = ESP_ERR_TIMEOUT;
     }
-    if (bounded.expired) error = ESP_ERR_TIMEOUT;
+    if (bounded->expired) error = ESP_ERR_TIMEOUT;
 #if CONFIG_CAB_ETHERNET_W5500
-    if (!native_valid(&bounded.binding)) error = ESP_ERR_INVALID_STATE;
+    if (!native_valid(&bounded->binding)) {
+        if (diagnostics) diagnostics->stage = "link_changed";
+        error = ESP_ERR_INVALID_STATE;
+    }
 #endif
-    esp_http_client_cleanup(client);
-    /* IDF5.5.6 cleanup closes custom transport but destroys only its INTERNAL
-     * transport_list (1049..1052); caller owns this decorator and native base. */
-    if (custom) esp_transport_destroy(custom);
+#if CONFIG_CAB_ETHERNET_ONLY && CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
+    if (bounded->resume_eligible) {
+        /* IDF copied the imported session in TLS setup. Drop the borrower
+         * before any cache invalidation/replacement while retaining this socket. */
+        if (bounded->base) erp_tls_resume_detach(bounded->base);
+        if (*status == 401 || *status == 403 || !native_valid(&bounded->binding) ||
+            !network_manager_is_current(bounded->generation) ||
+            (diagnostics && (diagnostics->certificate_flags || diagnostics->tls_error)) ||
+            (error != ESP_OK && bounded->stage && !strcmp(bounded->stage, "connect_tls") &&
+             !(diagnostics && diagnostics->tcp_connect_failure))) {
+            erp_tls_resume_forget();
+        } else if (!bounded->resume_recorded && error == ESP_OK && *status == 200 && !bounded->closed) {
+            bounded->resume_recorded = true; /* Mbed TLS exports a session once. */
+            erp_tls_resume_record(bounded->base, bounded->resume_offered, connection->hostname, 443,
+                                  bounded->generation, bounded->binding.epoch);
+        }
+    }
+#endif
+    if (retain && error == ESP_OK && *status == 200 && !bounded->closed) {
+        /* The IDF borrows the POST field; release the caller's pointer when idle. */
+        (void)esp_http_client_set_post_field(client, "", 0);
+        *body = (http_response_t){0};
+        connection->last_use = esp_timer_get_time();
+    } else {
+        close_post_connection(connection);
+    }
     return error;
 }
 
 #if CONFIG_CAB_ETHERNET_W5500
+static post_connection_t erp_connection;
+static atomic_flag erp_post_in_use = ATOMIC_FLAG_INIT;
+
+void https_release_idle_connection(void)
+{
+    if (!atomic_flag_test_and_set(&erp_post_in_use)) {
+        close_post_connection(&erp_connection);
+        atomic_flag_clear(&erp_post_in_use);
+    }
+}
+
 esp_err_t https_post_wifi(const char *url, const char *json, const char *authorization,
                      char *response, size_t capacity, int *status)
-{ return post_native(url, json, authorization, response, capacity, status, NULL, NETWORK_WIFI); }
+{ return post_native(url, json, authorization, response, capacity, status, NULL, NETWORK_WIFI, &(post_connection_t){0}, false, 0); }
 esp_err_t https_post_ethernet(const char *url, const char *json, const char *authorization,
                      char *response, size_t capacity, int *status)
 {
-    return post_native(url, json, authorization, response, capacity, status, NULL, NETWORK_ETHERNET);
+    return post_native(url, json, authorization, response, capacity, status, NULL, NETWORK_ETHERNET, &(post_connection_t){0}, false, 0);
 }
+esp_err_t https_post_observed_until(const char *url, const char *json, const char *authorization,
+                     char *response, size_t capacity, int *status, https_diagnostics_t *diagnostics, int64_t latest_finish)
+{
+    network_transport_t route = network_manager_transport();
+    if (route != NETWORK_ETHERNET && route != NETWORK_WIFI) return ESP_ERR_INVALID_STATE;
+    /* Worker traffic is sequential. Independent concurrent callers still get an
+     * isolated connection; no candidate, diagnostics or OTA stream shares it. */
+    const char *origin = erp_gateway_origin();
+    const size_t n = origin ? strlen(origin) : 0;
+    if (authorization && *authorization && n && url && !strncmp(origin, url, n) && url[n] == '/' &&
+        !atomic_flag_test_and_set(&erp_post_in_use)) {
+        esp_err_t e = post_native(url, json, authorization, response, capacity, status, diagnostics,
+                                  route, &erp_connection, true, latest_finish);
+        atomic_flag_clear(&erp_post_in_use);
+        return e;
+    }
+    return post_native(url, json, authorization, response, capacity, status, diagnostics, route, &(post_connection_t){0}, false, latest_finish);
+}
+esp_err_t https_post_observed(const char *url, const char *json, const char *authorization,
+                     char *response, size_t capacity, int *status, https_diagnostics_t *diagnostics)
+{ return https_post_observed_until(url,json,authorization,response,capacity,status,diagnostics,0); }
 #endif
 esp_err_t https_post(const char *url, const char *json, const char *authorization,
                      char *response, size_t capacity, int *status)
 {
 #if CONFIG_CAB_ETHERNET_W5500
-    network_transport_t route = network_manager_transport();
-    if (route == NETWORK_ETHERNET) return https_post_ethernet(url, json, authorization, response, capacity, status);
-    if (route != NETWORK_WIFI) return ESP_ERR_INVALID_STATE;
-    return https_post_wifi(url, json, authorization, response, capacity, status);
+    return https_post_observed(url, json, authorization, response, capacity, status, NULL);
 #else
-    return post_native(url, json, authorization, response, capacity, status, NULL, NETWORK_WIFI);
+    return post_native(url, json, authorization, response, capacity, status, NULL, NETWORK_WIFI, &(post_connection_t){0}, false, 0);
 #endif
 }
 esp_err_t https_post_diagnosed(const char *url, const char *json, const char *authorization,
                      char *response, size_t capacity, int *status, https_diagnostics_t *diagnostics)
-{ return post_native(url, json, authorization, response, capacity, status, diagnostics, NETWORK_WIFI); }
+{ return post_native(url, json, authorization, response, capacity, status, diagnostics, NETWORK_WIFI, &(post_connection_t){0}, false, 0); }
 
 typedef struct {
     esp_http_client_handle_t client;
     ml307_tls_stream_t *cell;
     network_transport_t route;
     uint32_t generation;
+    uint32_t received;
     int64_t deadline;
 #if CONFIG_CAB_ETHERNET_W5500
     deadline_transport_t bounded;
@@ -517,6 +829,14 @@ static void stream_close(void *opaque)
 {
     ota_stream_t *s = opaque;
     if (s) {
+#if CONFIG_CAB_ETHERNET_W5500
+        if (s->route == NETWORK_ETHERNET)
+            ESP_LOGI("ota_http", "close bytes=%lu deadline=%d gen=%lu/%lu current=%d eth=%lu/%lu",
+                (unsigned long)s->received, s->bounded.expired,
+                (unsigned long)s->generation, (unsigned long)network_manager_generation(),
+                network_manager_is_current(s->generation), (unsigned long)s->bounded.binding.epoch,
+                (unsigned long)ethernet_link_session());
+#endif
         if (s->cell) ml307_tls_close(s->cell);
         if (s->client) { esp_http_client_close(s->client); esp_http_client_cleanup(s->client); }
 #if CONFIG_CAB_ETHERNET_W5500
@@ -560,7 +880,7 @@ static esp_err_t stream_open(void *ctx, const char *url, void **out)
     if (host_len >= sizeof s->hostname) { free(s); return ESP_ERR_INVALID_ARG; }
     memcpy(s->hostname, origin + 8, host_len); s->hostname[host_len] = 0;
     char address[48];
-    esp_err_t resolved = native_dns_resolve(&s->bounded.binding, s->hostname, 5000, address);
+    esp_err_t resolved = native_dns_resolve(&s->bounded.binding, s->hostname, 5000, address, NULL);
     if (resolved != ESP_OK) { free(s); return resolved; }
     int written = snprintf(s->pinned_url, sizeof s->pinned_url, "https://%s%s", address, url + n);
     if (written < 0 || written >= (int)sizeof s->pinned_url) { free(s); return ESP_ERR_INVALID_SIZE; }
@@ -592,17 +912,26 @@ static int stream_read(void *opaque, void *buffer, size_t size)
 {
     ota_stream_t *s = opaque;
     if (!stream_valid(s) || !buffer || !size || size > INT_MAX) return -1;
+    int n;
+    if (s->route == NETWORK_CELLULAR) {
+        n = ml307_tls_read(s->cell, buffer, size);
+    } else {
+        /* A slow TLS record may need several socket waits. Keep the same GET
+         * and byte offset; abort on route changes, sustained stalls or expiry. */
+        const int64_t idle_deadline = esp_timer_get_time() + 30000000;
 #if CONFIG_CAB_ETHERNET_W5500
-    if (s->route != NETWORK_CELLULAR) {
-        int64_t read_deadline = esp_timer_get_time() + 1500000;
-        s->bounded.deadline = read_deadline < s->deadline ? read_deadline : s->deadline;
+        s->bounded.deadline = idle_deadline < s->deadline ? idle_deadline : s->deadline;
+#endif
+        do {
+            n = esp_http_client_read(s->client, buffer, (int)size);
+        } while (n == -ESP_ERR_HTTP_EAGAIN && stream_valid(s) && esp_timer_get_time() < idle_deadline);
     }
-#endif
-    int n = s->route == NETWORK_CELLULAR ? ml307_tls_read(s->cell, buffer, size) : esp_http_client_read(s->client, buffer, (int)size);
-#if CONFIG_CAB_ETHERNET_W5500
-    if (s->route != NETWORK_CELLULAR && esp_timer_get_time() >= s->bounded.deadline) s->bounded.expired = true;
-#endif
-    if (!stream_valid(s) || n < 0 || (n == 0 && s->route != NETWORK_CELLULAR && !esp_http_client_is_complete_data_received(s->client))) return -1;
+    if (!stream_valid(s) || n < 0 || (n == 0 && s->route != NETWORK_CELLULAR &&
+        !esp_http_client_is_complete_data_received(s->client))) {
+        ESP_LOGW("ota_http", "read stopped at %lu bytes, ret=%d errno=%d", (unsigned long)s->received, n, errno);
+        return -1;
+    }
+    s->received += (uint32_t)n;
     return n;
 }
 ota_transport_t https_ota_transport(void)

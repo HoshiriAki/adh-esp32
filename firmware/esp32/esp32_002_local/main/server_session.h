@@ -27,10 +27,13 @@ esp_err_t server_session_provision_probe(const char *origin, const char *site,
 esp_err_t server_session_init(void);
 esp_err_t server_session_tick(bool adh_online, bool adh_qualified, bool adh_busy);
 bool server_session_ready(void);
+#if CONFIG_CAB_ETHERNET_ONLY
+int64_t server_session_retry_until(uint32_t generation);
+#endif
 uint32_t server_session_generation(void);
 bool server_session_command_allowed(uint32_t generation);
 const char *server_session_id(void);
 bool server_session_legacy_mode(void);
-void server_session_legacy_response(uint32_t generation);
+void server_session_poll_response(uint32_t generation);
 /* Authenticated shared device endpoints; same origin and ERP credentials. */
 esp_err_t server_session_post(const char *operation, const char *json, char *response, unsigned capacity);

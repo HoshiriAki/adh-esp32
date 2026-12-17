@@ -24,14 +24,19 @@ typedef enum {
 // Last completed ADH API attempt, shared by ERP and local callers, including
 // preflight refusals. RAM-only/boot-local; accepted never means door confirmed.
 typedef struct {
+    char refusal_id[37];
+    const char *refusal_reason; /* Static literal, retained across later successes. */
+    uint64_t refusal_ms;
     bool available;
     uint8_t row;
     uint8_t column;
     adh_open_result_t result;
     uint64_t uptime_ms;
+    uint32_t fc10_ack_count; /* Validated E100 FC10 ACKs on this boot; saturates. */
     uint32_t unknown_count; // Saturates at UINT32_MAX; never wraps.
 } adh_local_operation_status_t;
 
+void adh_local_note_refusal(const char *command_id, const char *reason);
 void adh_local_operation_status(adh_local_operation_status_t *out);
 esp_err_t adh_local_start(void);
 // Nonblocking exclusive ownership; acquire/release must run in the same task.
@@ -43,6 +48,9 @@ void adh_local_maintenance_release(void);
 void adh_local_status(adh_local_status_t *out);
 adh_open_result_t adh_open_e100(uint8_t row, uint8_t column);
 
+/* Same guarded operation, with the ERP-validated command UUID for its event. */
+adh_open_result_t adh_open_e100_command(uint8_t row, uint8_t column, const char *command_id,
+                                 bool (*may_send)(const void *), const void *context);
 // The guard is evaluated after the identity check and before the only FC10.
 adh_open_result_t adh_open_e100_if(uint8_t row, uint8_t column,
                                  bool (*may_send)(const void *), const void *context);

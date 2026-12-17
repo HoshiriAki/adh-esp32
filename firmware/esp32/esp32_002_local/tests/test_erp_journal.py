@@ -42,7 +42,7 @@ def main():
     env["PATH"] = str(Path(cc).resolve().parent) + os.pathsep + env.get("PATH", "")
     worker = (ROOT / "main/erp_worker.c").read_text(encoding="utf-8")
     # Test the actual implementation, not a separately maintained model.
-    logic = worker[worker.index("static esp_err_t persist("):worker.index("static void report_pending(")]
+    logic = worker[worker.index("static esp_err_t persist("):worker.index("static void worker(")]
     with tempfile.TemporaryDirectory(prefix="erp-journal-test-") as tmp:
         out = Path(tmp)
         for name, text in STUBS.items():

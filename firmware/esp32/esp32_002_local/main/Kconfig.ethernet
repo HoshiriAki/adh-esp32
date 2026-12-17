@@ -18,6 +18,20 @@ menu "Optional W5500 Ethernet (hardware qualification required)"
             Confirm module revision, voltage, maximum SPI clock, reset and INT
             wiring (or explicitly no INT), and board resource conflicts first.
             Without this gate start allocates nothing and returns unsupported.
+    config CAB_ETHERNET_ONLY
+        bool "Use W5500 as the only runtime network"
+        depends on CAB_ETHERNET_HARDWARE_CONFIRMED && CAB_ERP_GATEWAY
+        default n
+        help
+            Run the device service and OTA exclusively over Ethernet. No modem
+            driver/AT UART is included. Physical setup remains available.
+    config CAB_ETHERNET_CELLULAR_ONLY
+        bool "Use Ethernet first and cellular as the only runtime backup"
+        depends on CAB_ETHERNET_W5500 && CAB_ERP_GATEWAY && !CAB_ETHERNET_ONLY
+        default n
+        help
+            For provisioned cabinets without site Wi-Fi. Boot the server worker
+            even when Ethernet has no lease yet. Physical setup stays available.
     if CAB_ETHERNET_W5500
     config CAB_ETHERNET_SPI_HOST
         int "Exclusive SPI host (2 or 3; no shared bus takeover)"
